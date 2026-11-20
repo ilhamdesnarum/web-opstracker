@@ -514,3 +514,37 @@ export const formatHumanErrorMessage = (err, defaultMsg = 'Terjadi kesalahan pad
   return `${defaultMsg}: ${rawMsg}`;
 };
 
+// Helper pembersih karakter tersembunyi / unicode dan penyeragaman format 3-digit pada kode ODP/ODC
+export const cleanOdpStr = (str) => {
+  if (!str) return '';
+  let clean = String(str)
+    .replace(/[\u200B-\u200D\uFEFF\u200E\u200F]/g, '')
+    .trim()
+    .toUpperCase();
+
+  // Standarisasi nomor ODC/ODP 1 atau 2 digit menjadi 3 digit (contoh: _96_L1 -> _096_L1, _6_L1 -> _006_L1, _96 -> _096)
+  clean = clean.replace(/_\s*(\d{1,2})\s*(_L\d+|_P\d+|_|$)/gi, (match, num, suffix) => {
+    return '_' + num.padStart(3, '0') + suffix;
+  });
+
+  return clean;
+};
+
+// Helper pencocokan nama stasiun (termasuk alias Tawang / Semarang Tawang)
+export const isStationMatch = (stationA, stationB) => {
+  const a = String(stationA || '').trim().toLowerCase();
+  const b = String(stationB || '').trim().toLowerCase();
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if ((a === 'semarang tawang' && b === 'tawang') || (a === 'tawang' && b === 'semarang tawang')) return true;
+  return false;
+};
+
+// Helper normalisasi nama tahap pembangunan (dash, non-breaking space, trim, lowercase)
+export const normalizeTahapStr = (str) => {
+  return String(str || '')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/[\u00A0\s]+/g, ' ')
+    .trim()
+    .toLowerCase();
+};

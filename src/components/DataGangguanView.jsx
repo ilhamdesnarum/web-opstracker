@@ -1,0 +1,2293 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import ReactDOM from 'react-dom';
+import Icon from './Icon';
+import GangguanCalendarTable from './GangguanCalendarTable';
+import GangguanAnalytics from './GangguanAnalytics';
+import { supabase } from '../supabaseClient';
+import { logActivity } from '../services/activityLogService';
+import { toProperCase, standardizeDate, calculateTTR } from '../utils';
+import { fetchPartnerVisits } from '../services/partnerVisitService';
+import { getTodayWibDateString } from '../services/partnerBastService';
+import { getCachedData } from '../utils/cacheManager';
+import { sendTelegramVisitDM } from '../services/telegramNotificationService';
+import { deduplicateVisitData } from '../utils/supabaseParsers';
+
+export default function DataGangguanView({
+  visitData,
+  pelangganData = [],
+  petugasList = [],
+  onRefresh,
+  onLocalVisitUpdate,
+  onPartnerVisitRefresh,
+  onLocalWoDispatchAdd,
+  onLocalWoDispatchUpdate,
+  onLocalWoDispatchDelete
+}) {
+  const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [stationFilter, setStationFilter] = useState('');
+  const [timeFilter, setTimeFilter] = useState('hari_ini');
+  const [tipeVisitFilter, setTipeVisitFilter] = useState(''); // '' | 'PARTNER' | 'PROAKTIF'
+
+  // EFEK PENANGKAP NAVIGASI RIWAYAT DARI MODAL INPUT VISIT
+  useEffect(() => {
+    const historyId = sessionStorage.getItem('otas_history_search');
+    if (historyId) {
+      setSearchTerm(historyId);
+      setStatusFilter('DONE');
+      setStationFilter('');
+      setTimeFilter('');
+      setTipeVisitFilter('');
+      sessionStorage.removeItem('otas_history_search');
+    }
+  }, []);
+
+  // STATE UNTUK CUSTOM DROPDOWN
+  const [isStatusDropdownOpen, setIsStatusDropdownOpen] = useState(false);
+  const [isStationDropdownOpen, setIsStationDropdownOpen] = useState(false);
+  const [isTimeDropdownOpen, setIsTimeDropdownOpen] = useState(false);
+  const [isTipeDropdownOpen, setIsTipeDropdownOpen] = useState(false);
+
+  // ========== STATE PARTNER VISIT INTEGRATION (WEB MITRA) ==========
+  const [partnerVisits, setPartnerVisits] = useState([]);
+  const [isPartnerLoading, setIsPartnerLoading] = useState(false);
+  const [partnerLastSync, setPartnerLastSync] = useState(null);
+  const [partnerError, setPartnerError] = useState(null);
+  const [partnerFilterMode, setPartnerFilterMode] = useState('need_input'); // 'need_input' | 'open' | 'all'
+  const [isPartnerCardCollapsed, setIsPartnerCardCollapsed] = useState(false);
+
+  const loadPartnerVisits = async () => {
+    setIsPartnerLoading(true);
+    setPartnerError(null);
+    try {
+      const res = await fetchPartnerVisits();
+      if (res && res.success) {
+        const partnerList = res.data || [];
+        setPartnerVisits(partnerList);
+        setPartnerLastSync(res.lastSync || new Date());
+        if (typeof onPartnerVisitRefresh === 'function') onPartnerVisitRefresh();
+
+        // REKONSILIASI OTOMATIS: Update no_wo dan tipe_visit di Supabase jika ada tiket pelanggan yang terbit WO di Web Partner
+        if (partnerList.length > 0 && Array.isArray(visitData)) {
+          partnerList.forEach(async (pt) => {
+            const pId = String(pt.customerId || '').trim().toUpperCase();
+            const normPId = pId.replace(/O/g, '0');
+            const pName = String(pt.customerName || '').trim().toLowerCase();
+            if ((!pId && !pName) || !pt.ticketNumber) return;
+
+            const targetVisits = visitData.filter(v => {
+              const vId = String(v.idPelanggan || '').trim().toUpperCase();
+              const vNormId = vId.replace(/O/g, '0');
+              const vName = String(v.namaPelanggan || '').trim().toLowerCase();
+              const isMatch = (pId && (vId === pId || vNormId === normPId)) || (pName && pName !== 'tanpa nama' && vName === pName);
+              const needsUpdate = (!v.noWo || !v.no_wo || v.tipeVisit === 'PROAKTIF');
+              return isMatch && needsUpdate;
+            });
+
+            for (const targetVisit of targetVisits) {
+              if (targetVisit && targetVisit.id) {
+                try {
+                  await supabase.from('log_visit')
+                    .update({ no_wo: pt.ticketNumber, tipe_visit: 'WO_VISIT' })
+                    .eq('id', targetVisit.id);
+                } catch (_e) { }
+              }
+            }
+          });
+        }
+      } else {
+        setPartnerError(res?.error || 'Gagal memuat data dari Partner API');
+      }
+    } catch (err) {
+      setPartnerError(err.message || 'Terjadi kesalahan jaringan');
+    } finally {
+      setIsPartnerLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadPartnerVisits();
+  }, []);
+
+  // Cek apakah tiket pelanggan ini sudah tercatat di OpsTracker
+  const isTicketAlreadyInOpsTracker = (partnerTicket) => {
+    const custId = String(partnerTicket.customerId || '').trim().toLowerCase();
+    if (!custId) return false;
+    const ticketDate = partnerTicket.dateFormatted || '';
+    const todayStr = getTodayWibDateString();
+
+    return (visitData || []).some(v => {
+      const vCustId = String(v.idPelanggan || '').trim().toLowerCase();
+      if (vCustId !== custId) return false;
+
+      // Cek apakah tanggal visit di OpsTracker cocok dengan tanggal tiket partner
+      const vDate = v.timestamp ? standardizeDate(v.timestamp) : '';
+      if (ticketDate && vDate === ticketDate) return true;
+      if (vDate === todayStr) return true;
+
+      // Jika tiket berstatus OPEN / aktif di OpsTracker
+      const isDone = ['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(String(v.status || '').toUpperCase());
+      if (!isDone) return true;
+
+      return false;
+    });
+  };
+
+  // Handler pemicu otomatis form input tiket baru
+  const handleTriggerNewTicketFromPartner = (partnerTicket) => {
+    const custId = String(partnerTicket.customerId || '').trim();
+
+    // 1. Cari pelanggan di database lokal
+    const matchedCust = (pelangganData || []).find(p =>
+      String(p.idPelanggan || '').trim().toLowerCase() === custId.toLowerCase()
+    );
+
+    if (matchedCust) {
+      setNewTicketSelectedPelanggan(matchedCust);
+    } else {
+      setNewTicketSelectedPelanggan({
+        idPelanggan: custId,
+        namaPelanggan: partnerTicket.customerName,
+        stasiun: partnerTicket.stationName,
+        odpAktual: partnerTicket.odp,
+        telepon: partnerTicket.customerPhone,
+        alamat: partnerTicket.customerAddress
+      });
+    }
+
+    // 2. Mapping jenis keluhan
+    let matchedKeluhan = 'Tindak Lanjut Visit Teknisi';
+    const rawCategory = (
+      (partnerTicket.problemCategory || '') + ' ' +
+      (partnerTicket.subProblemCategory || '') + ' ' +
+      (partnerTicket.problemDescription || '') + ' ' +
+      (partnerTicket.notes || '')
+    ).toLowerCase();
+
+    if (rawCategory.includes('los') || rawCategory.includes('merah')) {
+      matchedKeluhan = 'Modem LOS / Nyala Merah';
+    } else if (rawCategory.includes('mati') || rawCategory.includes('no internet') || rawCategory.includes('tidak ada internet')) {
+      matchedKeluhan = 'Tidak Ada Internet';
+    } else if (rawCategory.includes('putus-putus') || rawCategory.includes('lambat') || rawCategory.includes('slow')) {
+      matchedKeluhan = 'Koneksi Putus-Putus / Lambat';
+    } else if (rawCategory.includes('kabel') || rawCategory.includes('jatuh')) {
+      matchedKeluhan = 'Kabel Putus / Jatuh';
+    } else if (rawCategory.includes('ganti ont') || rawCategory.includes('modem rusak') || rawCategory.includes('perangkat')) {
+      matchedKeluhan = 'Perangkat Mati / Modem Rusak';
+    }
+
+    setNewTicketKeluhan(matchedKeluhan);
+
+    // 3. Isi deskripsi / catatan dengan keluhan dari Partner (misal 'Internet Mati')
+    let cleanProblem = '';
+    if (partnerTicket.problemCategory) {
+      cleanProblem = String(partnerTicket.problemCategory).replace(/^\d+[\.\-\s]*/, '').trim();
+    }
+    if (!cleanProblem && partnerTicket.notes) {
+      cleanProblem = String(partnerTicket.notes).trim();
+    }
+    if (!cleanProblem && partnerTicket.problemDescription) {
+      cleanProblem = String(partnerTicket.problemDescription).trim();
+    }
+    if (!cleanProblem) {
+      cleanProblem = matchedKeluhan || 'Internet Mati';
+    }
+
+    setNewTicketCatatan(cleanProblem);
+
+    // 4. Tugaskan teknisi hanya jika di Web Partner sudah ada teknisi lapangan spesifik
+    const fieldTechName = (partnerTicket.teknisiName && partnerTicket.teknisiName !== '-')
+      ? String(partnerTicket.teknisiName).trim()
+      : '';
+
+    if (fieldTechName) {
+      const candidate = fieldTechName.toLowerCase();
+      const matchedPtg = (petugasList || []).find(ptg => {
+        const ptgNama = String(ptg.nama || '').trim().toLowerCase();
+        if (ptgNama.length < 3 || ptgNama === 'ba') return false;
+        return candidate.includes(ptgNama) || ptgNama.includes(candidate);
+      });
+      if (matchedPtg) {
+        setNewTicketPetugas(matchedPtg.nama || matchedPtg.username);
+      } else {
+        setNewTicketPetugas(fieldTechName);
+      }
+    } else {
+      // Belum ada teknisi lapangan di partner -> biarkan kosong agar operator memilih sendiri
+      setNewTicketPetugas('');
+    }
+
+    setNewTicketPetugasSearch('');
+    setNewTicketSearch('');
+    setNewTicketNoWo(partnerTicket.ticketNumber || '');
+    setNewTicketTipeVisit('WO_VISIT');
+    setNewTicketIsKeluhanOpen(false);
+    setNewTicketIsPetugasOpen(false);
+    setNewTicketError('');
+    setShowNewTicketModal(true);
+  };
+
+  const todayWib = useMemo(() => getTodayWibDateString(), []);
+
+  // Filter list yang memenuhi kriteria tampilan WO Visit Open:
+  // 1. Tiket OPEN dari rentang H-2 s/d Hari Ini (tetap dimonitor jika belum selesai)
+  // 2. Tiket SELESAI HANYA yang selesai pada Hari Ini saja
+  const validPartnerVisits = useMemo(() => {
+    const list = partnerVisits || [];
+    return list.filter(t => {
+      if (t.isOpen) {
+        // Tiket open dari H-2, H-1, maupun Hari Ini semuanya ditampilkan
+        return true;
+      }
+      if (t.isDone) {
+        // Tiket selesai HANYA jika selesai pada hari ini
+        const doneDate = t.doneDateFormatted || t.dateFormatted || '';
+        return doneDate === todayWib;
+      }
+      return false;
+    });
+  }, [partnerVisits, todayWib]);
+
+  const partnerStats = useMemo(() => {
+    const list = validPartnerVisits || [];
+    const openTickets = list.filter(t => t.isOpen);
+    const needInputCount = openTickets.filter(t => !isTicketAlreadyInOpsTracker(t)).length;
+    const doneTodayCount = list.filter(t => t.isDone).length;
+    const recordedCount = openTickets.filter(t => isTicketAlreadyInOpsTracker(t)).length;
+    const total = list.length; // Total tiket valid (Open H-2 s/d hari ini + Selesai hari ini)
+    return { total, openTickets, needInputCount, recordedCount, doneTodayCount };
+  }, [validPartnerVisits, visitData]);
+
+  const displayedPartnerVisits = useMemo(() => {
+    const list = validPartnerVisits || [];
+    if (partnerFilterMode === 'need_input') {
+      return list.filter(t => t.isOpen && !isTicketAlreadyInOpsTracker(t));
+    }
+    if (partnerFilterMode === 'open') {
+      return list.filter(t => t.isOpen);
+    }
+    // Tab 'all' -> menampilkan seluruh list valid (semua tiket open H-2 s/d hari ini + selesai hari ini saja)
+    return list;
+  }, [validPartnerVisits, partnerFilterMode, visitData]);
+
+  // Pagination State for Data Gangguan
+  const [currentPageVisit, setCurrentPageVisit] = useState(1);
+  const ITEMS_PER_PAGE_VISIT = 10;
+
+  // STATE UNTUK MODAL SELESAI & HAPUS
+  const [isResolving, setIsResolving] = useState(false);
+  const [resolveTarget, setResolveTarget] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [isProcessing, setIsProcessing] = useState(false);
+
+  const [resolveTindakan, setResolveTindakan] = useState('');
+  const [resolveMaterial, setResolveMaterial] = useState('');
+  const [resolveError, setResolveError] = useState('');
+
+  // ========== STATE MODAL INPUT TIKET BARU ==========
+  const [showNewTicketModal, setShowNewTicketModal] = useState(false);
+  const [newTicketSearch, setNewTicketSearch] = useState('');
+  const [newTicketSelectedPelanggan, setNewTicketSelectedPelanggan] = useState(null);
+  const [newTicketKeluhan, setNewTicketKeluhan] = useState('');
+  const [newTicketCatatan, setNewTicketCatatan] = useState('');
+  const [newTicketPetugas, setNewTicketPetugas] = useState('');
+  const [newTicketPetugasSearch, setNewTicketPetugasSearch] = useState('');
+  const [newTicketNoWo, setNewTicketNoWo] = useState('');
+  const [newTicketTipeVisit, setNewTicketTipeVisit] = useState('PROAKTIF');
+  const [newTicketIsKeluhanOpen, setNewTicketIsKeluhanOpen] = useState(false);
+  const [newTicketIsPetugasOpen, setNewTicketIsPetugasOpen] = useState(false);
+  const [newTicketIsSaving, setNewTicketIsSaving] = useState(false);
+  const [newTicketError, setNewTicketError] = useState('');
+  const [newTicketSuccess, setNewTicketSuccess] = useState(false);
+
+  const keluhanOptions = [
+    "Modem LOS / Nyala Merah",
+    "Tidak Ada Internet",
+    "Koneksi Putus-Putus / Lambat",
+    "Kabel Putus / Jatuh",
+    "Perangkat Mati / Modem Rusak",
+    "Tindak Lanjut Visit Teknisi",
+    "Lainnya"
+  ];
+
+  const filteredPelangganSuggestions = useMemo(() => {
+    if (!newTicketSearch.trim() || newTicketSearch.length < 2) return [];
+    const q = newTicketSearch.toLowerCase();
+    return (pelangganData || []).filter(p =>
+      String(p.idPelanggan || '').toLowerCase().includes(q) ||
+      String(p.namaPelanggan || '').toLowerCase().includes(q)
+    ).slice(0, 8);
+  }, [newTicketSearch, pelangganData]);
+
+  const filteredPetugasList = useMemo(() => {
+    if (!newTicketPetugasSearch.trim()) return petugasList;
+    const q = newTicketPetugasSearch.toLowerCase();
+    return (petugasList || []).filter(ptg =>
+      String(ptg.nama || '').toLowerCase().includes(q) ||
+      String(ptg.username || '').toLowerCase().includes(q)
+    );
+  }, [newTicketPetugasSearch, petugasList]);
+
+  const resetNewTicketModal = () => {
+    setNewTicketSearch('');
+    setNewTicketSelectedPelanggan(null);
+    setNewTicketKeluhan('');
+    setNewTicketCatatan('');
+    setNewTicketPetugas('');
+    setNewTicketPetugasSearch('');
+    setNewTicketNoWo('');
+    setNewTicketTipeVisit('PROAKTIF');
+    setNewTicketIsKeluhanOpen(false);
+    setNewTicketIsPetugasOpen(false);
+    setNewTicketIsSaving(false);
+    setNewTicketError('');
+    setNewTicketSuccess(false);
+  };
+
+  const handleNewTicketSubmit = async () => {
+    if (newTicketIsSaving) return;
+    if (!newTicketSelectedPelanggan) { setNewTicketError('Pilih pelanggan terlebih dahulu!'); return; }
+    if (!newTicketKeluhan) { setNewTicketError('Keluhan pelanggan wajib dipilih!'); return; }
+    if (!newTicketCatatan.trim()) { setNewTicketError('Deskripsi / catatan wajib diisi!'); return; }
+
+    const cleanNoWo = String(newTicketNoWo || '').trim();
+    const cleanTipeVisit = newTicketTipeVisit || (cleanNoWo ? 'WO_VISIT' : 'PROAKTIF');
+    const p = newTicketSelectedPelanggan;
+
+    // PROTEKTOR 1: Cek apakah nomor WO sudah terdaftar sebelumnya
+    if (cleanNoWo) {
+      const isWoExist = (visitData || []).some(v => (v.noWo === cleanNoWo || v.no_wo === cleanNoWo));
+      if (isWoExist) {
+        setNewTicketError(`Nomor WO "${cleanNoWo}" sudah pernah tercatat di OpsTracker!`);
+        return;
+      }
+    }
+
+    // PROTEKTOR 2: Cek apakah pelanggan masih memiliki tiket visit OPEN yang belum selesai
+    const activeOpenTicket = (visitData || []).find(v =>
+      String(v.idPelanggan).trim().toUpperCase() === String(p.idPelanggan).trim().toUpperCase() &&
+      !['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(String(v.status || '').toUpperCase())
+    );
+    if (activeOpenTicket) {
+      setNewTicketError(`Pelanggan ${p.idPelanggan} (${p.namaPelanggan}) masih memiliki tiket visit aktif (OPEN) yang belum selesai!`);
+      return;
+    }
+
+    setNewTicketIsSaving(true);
+    setNewTicketError('');
+
+    let usernamePetugas = newTicketPetugas;
+    const listTeknisi = (petugasList && petugasList.length > 0) ? petugasList : (getCachedData('otas_teknisi_cache') || []);
+    if (newTicketPetugas && listTeknisi.length > 0) {
+      const tk = listTeknisi.find(t => t.nama === newTicketPetugas || t.username === newTicketPetugas);
+      if (tk && tk.username) {
+        usernamePetugas = tk.username.startsWith('@') ? tk.username : '@' + tk.username;
+      }
+    }
+
+    const now = new Date();
+    const localTimestamp = now.getFullYear() + '-' +
+      String(now.getMonth() + 1).padStart(2, '0') + '-' +
+      String(now.getDate()).padStart(2, '0') + ' ' +
+      String(now.getHours()).padStart(2, '0') + ':' +
+      String(now.getMinutes()).padStart(2, '0') + ':' +
+      String(now.getSeconds()).padStart(2, '0');
+
+    const payload = {
+      idPelanggan: p.idPelanggan || '',
+      namaPelanggan: p.namaPelanggan || '',
+      stasiun: p.stasiun || '',
+      keluhan: newTicketKeluhan,
+      catatan: newTicketCatatan,
+      snOnt: p.snOnt || '',
+      odpAktual: p.odpAktual || p.kodeOdp || '',
+      portOdp: p.portOdp || '',
+      nomorHp: p.nomorHp || '',
+      latitude: p.latitude || '',
+      longitude: p.longitude || '',
+      petugas: usernamePetugas,
+      status: 'OPEN',
+      timestamp: localTimestamp,
+      noWo: cleanNoWo,
+      no_wo: cleanNoWo,
+      tipeVisit: cleanTipeVisit,
+      tipe_visit: cleanTipeVisit
+    };
+
+    // Kirim notifikasi DM Telegram langsung ke teknisi yang ditugaskan
+    sendTelegramVisitDM(payload, listTeknisi);
+
+    try {
+      if (onLocalVisitUpdate) {
+        await onLocalVisitUpdate('add', payload);
+      } else {
+        const { error: sbErr } = await supabase.from('log_visit').insert({
+          timestamp: localTimestamp,
+          id_pelanggan: payload.idPelanggan,
+          nama_pelanggan: payload.namaPelanggan,
+          stasiun: payload.stasiun,
+          keluhan: payload.keluhan,
+          catatan: payload.catatan,
+          status_visit: 'OPEN',
+          odp: payload.odpAktual,
+          port: payload.portOdp,
+          sn_ont: payload.snOnt,
+          nomor_hp: payload.nomorHp,
+          latitude: payload.latitude,
+          longitude: payload.longitude,
+          petugas: payload.petugas,
+          no_wo: cleanNoWo || null,
+          tipe_visit: cleanTipeVisit
+        });
+        if (sbErr) throw sbErr;
+
+        logActivity({
+          module: 'Data Gangguan',
+          action: 'BUAT_TIKET_GANGGUAN',
+          description: `Membuat tiket gangguan pelanggan ${payload.idPelanggan || '-'} (${payload.namaPelanggan || 'Pelanggan'}) - Keluhan: ${payload.keluhan || '-'}${payload.petugas ? ` - Teknisi: ${payload.petugas}` : ''}`,
+          metadata: payload
+        });
+      }
+
+      // DUAL WRITE: Sinkronkan ke log_wo_dispatch jika ada penugasan petugas
+      if (usernamePetugas) {
+        const woVisitPayload = {
+          tanggal_wo: localTimestamp.split(' ')[0],
+          tipe_wo: 'VISIT',
+          id_pelanggan: payload.idPelanggan,
+          nama_pelanggan: payload.namaPelanggan,
+          stasiun: payload.stasiun,
+          alamat: p.alamat || null,
+          nomor_hp: payload.nomorHp || null,
+          odp: payload.odpAktual || null,
+          port: payload.portOdp || null,
+          sn_ont: payload.snOnt || null,
+          latitude: payload.latitude ? String(payload.latitude).replace(/^'+/, '').trim() : null,
+          longitude: payload.longitude ? String(payload.longitude).replace(/^'+/, '').trim() : null,
+          petugas: payload.petugas,
+          petugas_username: usernamePetugas,
+          status_wo: 'DISPATCHED',
+          catatan: `[${payload.keluhan}] ${payload.catatan}`
+        };
+
+        const { data: woData, error: woErr } = await supabase
+          .from('log_wo_dispatch')
+          .insert([woVisitPayload])
+          .select();
+
+        if (woErr) console.warn("Supabase log_wo_dispatch insert warning:", woErr);
+        if (onLocalWoDispatchAdd) {
+          onLocalWoDispatchAdd(woData && woData[0] ? woData[0] : woVisitPayload);
+        }
+
+        logActivity({
+          module: 'Penugasan WO',
+          action: 'TUGASKAN_WO_VISIT',
+          description: `Menugaskan WO Visit kepada teknisi ${usernamePetugas} untuk pelanggan ${payload.idPelanggan} (${payload.namaPelanggan}) - Keluhan: ${payload.keluhan}`,
+          metadata: woVisitPayload
+        });
+      }
+
+      setNewTicketIsSaving(false);
+      setNewTicketSuccess(true);
+      setTimeout(() => {
+        setShowNewTicketModal(false);
+        resetNewTicketModal();
+        if (typeof onRefresh === 'function') onRefresh();
+        loadPartnerVisits();
+      }, 1500);
+    } catch (err) {
+      console.warn("Supabase insert error:", err);
+      setNewTicketIsSaving(false);
+      setNewTicketError('Gagal menyimpan tiket: ' + (err.message || err));
+    }
+  };
+
+  const statusOptionsList = [
+    { val: '', label: 'Semua Tiket' },
+    { val: 'OPEN', label: 'Tiket Aktif (OPEN)' },
+    { val: 'DONE', label: 'Tiket Selesai (DONE)' }
+  ];
+
+  const tipeOptionsList = [
+    { val: '', label: 'Semua Tipe WO' },
+    { val: 'PARTNER', label: 'WO Partner' },
+    { val: 'PROAKTIF', label: 'WO Proaktif' }
+  ];
+
+  const timeOptionsList = [
+    { val: '', label: 'Semua Waktu' },
+    { val: 'hari_ini', label: 'Hari Ini' },
+    { val: 'minggu_ini', label: 'Minggu Ini' },
+    { val: 'bulan_ini', label: 'Bulan Ini' }
+  ];
+
+  const uniqueStations = useMemo(() => {
+    const defaultStations = ["Alastua", "Brumbung", "Kalibodri", "Kaliwungu", "Kradenan", "Krengseng", "Randublatung", "Semarang Tawang", "Sulur", "Wadu", "Weleri"];
+    const rawStations = (visitData || []).map(v => v.stasiun).filter(Boolean);
+    const properStations = rawStations.map(st => toProperCase(st));
+    return [...new Set([...defaultStations, ...properStations])].sort();
+  }, [visitData]);
+
+  const enrichedVisitData = useMemo(() => {
+    if (!visitData || !Array.isArray(visitData)) return [];
+    const customerMap = {};
+    (pelangganData || []).forEach(p => {
+      if (p.idPelanggan) customerMap[String(p.idPelanggan).trim().toUpperCase()] = p;
+    });
+
+    const partnerMap = new Map();
+    const partnerNameMap = new Map();
+    (partnerVisits || []).forEach(pv => {
+      const pId = String(pv.customerId || '').trim().toUpperCase();
+      if (pId) {
+        partnerMap.set(pId, pv);
+        const normId = pId.replace(/O/g, '0');
+        partnerMap.set(normId, pv);
+      }
+      const pName = String(pv.customerName || '').trim().toLowerCase();
+      if (pName && pName !== 'tanpa nama') {
+        partnerNameMap.set(pName, pv);
+      }
+    });
+
+    const cleanVisits = deduplicateVisitData(visitData);
+    return cleanVisits.map(item => {
+      const custId = String(item.idPelanggan || '').trim().toUpperCase();
+      const normCustId = custId.replace(/O/g, '0');
+      const custName = String(item.namaPelanggan || '').trim().toLowerCase();
+      const customer = customerMap[custId] || customerMap[normCustId];
+      const partnerTicket = partnerMap.get(custId) || partnerMap.get(normCustId) || partnerNameMap.get(custName);
+
+      const resolvedNoWo = item.noWo || item.no_wo || (partnerTicket ? partnerTicket.ticketNumber : '');
+      const rawTipe = item.tipeVisit || item.tipe_visit || '';
+      const resolvedTipeVisit = (resolvedNoWo || String(rawTipe).toUpperCase().includes('WO')) ? 'WO_VISIT' : (rawTipe || 'PROAKTIF');
+
+      let res = {
+        ...item,
+        noWo: resolvedNoWo,
+        no_wo: resolvedNoWo,
+        tipeVisit: resolvedTipeVisit,
+        tipe_visit: resolvedTipeVisit
+      };
+
+      if (customer) {
+        res = {
+          ...res,
+          nomorHp: item.nomorHp || customer.nomorHp || '',
+          latitude: item.latitude || customer.latitude || '',
+          longitude: item.longitude || customer.longitude || '',
+          odpAktual: item.odpAktual || customer.odpAktual || customer.kodeOdp || '',
+          portOdp: item.portOdp || item.port || customer.portOdp || '',
+          snOnt: item.snOnt || customer.snOnt || '',
+          alamat: item.alamat || customer.alamat || ''
+        };
+      }
+      return res;
+    });
+  }, [visitData, pelangganData, partnerVisits]);
+
+  const parseTimestampMs = (tStr) => {
+    if (!tStr) return 0;
+    const str = String(tStr).trim();
+    const dmyMatch = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+    if (dmyMatch) {
+      const d = parseInt(dmyMatch[1], 10);
+      const m = parseInt(dmyMatch[2], 10) - 1;
+      const y = parseInt(dmyMatch[3], 10);
+      const hh = parseInt(dmyMatch[4] || '0', 10);
+      const mm = parseInt(dmyMatch[5] || '0', 10);
+      const ss = parseInt(dmyMatch[6] || '0', 10);
+      return new Date(y, m, d, hh, mm, ss).getTime();
+    }
+    const ymdMatch = str.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+    if (ymdMatch) {
+      const y = parseInt(ymdMatch[1], 10);
+      const m = parseInt(ymdMatch[2], 10) - 1;
+      const d = parseInt(ymdMatch[3], 10);
+      const hh = parseInt(ymdMatch[4] || '0', 10);
+      const mm = parseInt(ymdMatch[5] || '0', 10);
+      const ss = parseInt(ymdMatch[6] || '0', 10);
+      return new Date(y, m, d, hh, mm, ss).getTime();
+    }
+    const parsed = Date.parse(str);
+    return isNaN(parsed) ? 0 : parsed;
+  };
+
+  const baseFilteredData = useMemo(() => {
+    if (!enrichedVisitData || !Array.isArray(enrichedVisitData)) return [];
+    const today = new Date();
+    const todayStr = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
+
+    const day = today.getDay();
+    const diff = today.getDate() - day + (day === 0 ? -6 : 1);
+    const startOfWeek = new Date(today);
+    startOfWeek.setDate(diff);
+    const startOfWeekStr = startOfWeek.getFullYear() + '-' + String(startOfWeek.getMonth() + 1).padStart(2, '0') + '-' + String(startOfWeek.getDate()).padStart(2, '0');
+    const startOfMonthStr = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-01';
+
+    return enrichedVisitData.filter(item => {
+      const matchSearch = String(item.namaPelanggan || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+        String(item.idPelanggan || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+        String(item.keluhan || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+        String(item.petugas || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+        String(item.odpAktual || '').toLowerCase().includes(searchTerm.toLowerCase());
+
+      const itemStatus = String(item.status || '').toUpperCase();
+      const matchStatus = statusFilter === '' ? true : (statusFilter === 'DONE' ? (['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(itemStatus)) : (!['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(itemStatus)));
+      const matchStation = stationFilter === '' ? true : String(item.stasiun || '').toLowerCase() === stationFilter.toLowerCase();
+
+      let matchTime = true;
+      const itemDateStr = item.timestamp ? standardizeDate(item.timestamp) : '';
+
+      if (timeFilter === 'hari_ini') matchTime = itemDateStr === todayStr;
+      else if (timeFilter === 'minggu_ini') matchTime = itemDateStr >= startOfWeekStr && itemDateStr <= todayStr;
+      else if (timeFilter === 'bulan_ini') matchTime = itemDateStr >= startOfMonthStr && itemDateStr <= todayStr;
+
+      return matchSearch && matchStatus && matchStation && matchTime;
+    });
+  }, [enrichedVisitData, searchTerm, statusFilter, stationFilter, timeFilter]);
+
+  const { totalWoPartnerCount, totalProaktifCount } = useMemo(() => {
+    let wo = 0;
+    let proaktif = 0;
+    (baseFilteredData || []).forEach(item => {
+      const isWo = Boolean(item.noWo || item.no_wo) || String(item.tipeVisit || item.tipe_visit || '').toUpperCase().includes('WO');
+      if (isWo) wo++;
+      else proaktif++;
+    });
+    return { totalWoPartnerCount: wo, totalProaktifCount: proaktif };
+  }, [baseFilteredData]);
+
+  const filteredData = useMemo(() => {
+    const result = baseFilteredData.filter(item => {
+      const isWoPartner = Boolean(item.noWo || item.no_wo) || String(item.tipeVisit || item.tipe_visit || '').toUpperCase().includes('WO');
+      return tipeVisitFilter === '' ? true : (tipeVisitFilter === 'PARTNER' ? isWoPartner : !isWoPartner);
+    });
+
+    // Urutkan dari yang paling baru (Newest timestamp first)
+    return result.sort((a, b) => {
+      const tB = parseTimestampMs(b.timestamp);
+      const tA = parseTimestampMs(a.timestamp);
+      return tB - tA;
+    });
+  }, [baseFilteredData, tipeVisitFilter]);
+
+  // Reset pagination when filters change
+  useEffect(() => {
+    setCurrentPageVisit(1);
+  }, [searchTerm, statusFilter, stationFilter, timeFilter, tipeVisitFilter]);
+
+  // Pagination Variables
+  const totalPagesVisit = Math.ceil(filteredData.length / ITEMS_PER_PAGE_VISIT);
+  const startIndexVisit = (currentPageVisit - 1) * ITEMS_PER_PAGE_VISIT;
+  const endIndexVisit = startIndexVisit + ITEMS_PER_PAGE_VISIT;
+  const currentDataVisit = filteredData.slice(startIndexVisit, endIndexVisit);
+
+  const handleResolve = async () => {
+    if (!resolveTarget) return;
+    if (!resolveTindakan.trim()) {
+      setResolveError('Form Tindakan Perbaikan wajib diisi!');
+      return;
+    }
+
+    setIsResolving(true);
+    setResolveError('');
+
+    const payload = {
+      id: resolveTarget.id,
+      timestamp: resolveTarget.timestamp,
+      idPelanggan: resolveTarget.idPelanggan,
+      namaPelanggan: resolveTarget.namaPelanggan,
+      stasiun: resolveTarget.stasiun,
+      tindakan: resolveTindakan,
+      material: resolveMaterial,
+      penyebab: resolveTarget.penyebab || '',
+      petugas: resolveTarget.petugas || ''
+    };
+
+    try {
+      // 1. Eksekusi update langsung ke Supabase dan state lokal untuk log_visit
+      if (onLocalVisitUpdate) {
+        await onLocalVisitUpdate('resolve', payload);
+      }
+
+      // 2. DUAL WRITE: Update juga di log_wo_dispatch agar WO selesai & hilang dari badge aktif di Database Pelanggan
+      const nowIso = new Date().toISOString();
+      const woUpdatePayload = {
+        status_wo: 'DONE',
+        tindakan: resolveTindakan,
+        material: resolveMaterial || null,
+        waktu_close: nowIso,
+        updated_at: nowIso
+      };
+
+      const { error: woCloseErr } = await supabase
+        .from('log_wo_dispatch')
+        .update(woUpdatePayload)
+        .eq('id_pelanggan', payload.idPelanggan)
+        .eq('status_wo', 'DISPATCHED');
+
+      if (woCloseErr) console.warn("Supabase log_wo_dispatch close warning:", woCloseErr);
+
+      if (onLocalWoDispatchUpdate) {
+        onLocalWoDispatchUpdate(payload.idPelanggan, woUpdatePayload);
+      }
+
+      // 3. Sukses, tutup modal
+      setTimeout(() => {
+        setIsResolving(false);
+        setResolveTarget(null);
+        setResolveTindakan('');
+        setResolveMaterial('');
+      }, 300);
+    } catch (err) {
+      console.error("Gagal menyelesaikan tiket:", err);
+      setIsResolving(false);
+      setResolveError(err.message || 'Gagal menyimpan perubahan.');
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    setIsProcessing(true);
+
+    try {
+      // 1. Eksekusi hapus di Supabase dan state lokal untuk log_visit
+      if (onLocalVisitUpdate) {
+        await onLocalVisitUpdate('delete', deleteTarget);
+      }
+
+      // 2. DUAL WRITE: Hapus penugasan terkait di log_wo_dispatch jika berstatus DISPATCHED
+      if (deleteTarget.idPelanggan) {
+        const { error: woDelErr } = await supabase
+          .from('log_wo_dispatch')
+          .delete()
+          .eq('id_pelanggan', deleteTarget.idPelanggan)
+          .eq('tipe_wo', 'VISIT')
+          .eq('status_wo', 'DISPATCHED');
+
+        if (woDelErr) console.warn("Supabase log_wo_dispatch delete warning:", woDelErr);
+
+        if (onLocalWoDispatchDelete) {
+          onLocalWoDispatchDelete(deleteTarget.idPelanggan);
+        }
+      }
+
+      // 3. Sukses, tutup modal
+      setTimeout(() => {
+        setDeleteTarget(null);
+        setIsProcessing(false);
+      }, 300);
+    } catch (err) {
+      console.error("Gagal menghapus tiket:", err);
+      setIsProcessing(false);
+      alert('Gagal menghapus data: ' + (err.message || 'Error'));
+    }
+  };
+
+  // STATE UNTUK COLLAPSE SECTION KALENDER & ANALISA
+  const [isCalendarOpen, setIsCalendarOpen] = useState(true);
+  const [isAnalyticsOpen, setIsAnalyticsOpen] = useState(true);
+
+  // HANDLER CROSS-FILTER DARI KALENDER KE TABEL TIKET
+  const handleFilterFromCalendar = (stationName, dateStr) => {
+    if (stationName) setStationFilter(stationName);
+    if (dateStr) {
+      setSearchTerm(dateStr);
+      setTimeFilter('');
+    }
+    const el = document.getElementById('section-tickets');
+    if (el) el.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  // KPI METRICS PERHITUNGAN
+  const kpiStats = useMemo(() => {
+    const list = enrichedVisitData || [];
+    const total = list.length;
+    const done = list.filter(v => ['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(String(v.status || '').toUpperCase())).length;
+    const open = list.filter(v => !['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(String(v.status || '').toUpperCase())).length;
+    const pct = total > 0 ? ((done / total) * 100).toFixed(1) : '0';
+
+    const now = new Date();
+    const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const thisMonth = list.filter(v => {
+      const d = standardizeDate(v.timestamp);
+      return d && d.startsWith(ym);
+    }).length;
+
+    // Hitung rata-rata durasi TTR
+    let totalMin = 0;
+    let countMin = 0;
+    list.forEach(v => {
+      const isDone = ['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(String(v.status || '').toUpperCase());
+      if (isDone && v.timestamp && v.waktuClose) {
+        const tOpen = parseTimestampMs(v.timestamp);
+        const tClose = parseTimestampMs(v.waktuClose);
+        if (tOpen && tClose && tClose >= tOpen) {
+          const diff = Math.floor((tClose - tOpen) / 60000);
+          if (diff >= 0 && diff < 10080) {
+            totalMin += diff;
+            countMin++;
+          }
+        }
+      }
+    });
+
+    let avgTTR = '-';
+    if (countMin > 0) {
+      const avg = Math.round(totalMin / countMin);
+      if (avg < 60) avgTTR = `${avg} Menit`;
+      else avgTTR = `${Math.floor(avg / 60)}j ${avg % 60}m`;
+    }
+
+    return { total, done, open, pct, thisMonth, avgTTR };
+  }, [enrichedVisitData]);
+
+  const toggleDropdown = (dropdownName) => {
+    setIsStatusDropdownOpen(dropdownName === 'status' ? !isStatusDropdownOpen : false);
+    setIsStationDropdownOpen(dropdownName === 'station' ? !isStationDropdownOpen : false);
+    setIsTimeDropdownOpen(dropdownName === 'time' ? !isTimeDropdownOpen : false);
+    setIsTipeDropdownOpen(dropdownName === 'tipe' ? !isTipeDropdownOpen : false);
+  };
+
+  const handleFilterActiveTickets = () => {
+    if (statusFilter === 'OPEN') {
+      // Toggle off jika sudah aktif
+      setStatusFilter('');
+      setTimeFilter('hari_ini');
+    } else {
+      // Filter ke semua tiket aktif (semua waktu agar semua tiket aktif terlihat)
+      setStatusFilter('OPEN');
+      setTimeFilter('');
+      setStationFilter('');
+      setSearchTerm('');
+      setCurrentPageVisit(1);
+    }
+    setTimeout(() => {
+      document.getElementById('section-tickets')?.scrollIntoView({ behavior: 'smooth' });
+    }, 60);
+  };
+
+  return (
+    <div className="max-w-[1440px] w-full mx-auto flex flex-col page-enter relative pb-12 space-y-5">
+
+      {/* POPUP KONFIRMASI HAPUS (MODAL MERAH) */}
+      {deleteTarget && ReactDOM.createPortal(
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-slate-900/60 animate-fade" onClick={() => !isProcessing && setDeleteTarget(null)}></div>
+          <div className="bg-white rounded-3xl shadow-2xl p-0 relative z-10 max-w-sm w-full animate-modal overflow-hidden border border-slate-100 text-center">
+
+            {/* LOADING OVERLAY DI DALAM MODAL HAPUS */}
+            {isProcessing && (
+              <div className="absolute inset-0 bg-white/95 z-50 flex flex-col items-center justify-center animate-fade">
+                <div className="w-12 h-12 border-4 border-rose-100 border-t-rose-600 rounded-full animate-spin mb-3 shadow-md"></div>
+                <h3 className="text-sm font-bold text-slate-800">Menghapus Data...</h3>
+                <p className="text-[10px] font-semibold text-slate-500 mt-1 flex items-center gap-1.5 animate-pulse">
+                  <Icon name="refresh-cw" size={10} className="animate-spin" />
+                  Mensinkronisasi dengan server
+                </p>
+              </div>
+            )}
+
+            <div className="bg-rose-600 p-6 text-center relative overflow-hidden">
+              <div className="w-14 h-14 bg-white/20 rounded-full flex items-center justify-center mx-auto mb-3 border border-white/30">
+                <Icon name="trash-2" size={28} className="text-white" />
+              </div>
+              <h3 className="text-xl font-black text-white tracking-wide">Hapus Tiket Visit</h3>
+            </div>
+            <div className="p-7">
+              <p className="text-sm text-slate-600 mb-6 font-medium leading-relaxed">
+                Hapus tiket visit pelanggan <b className="text-slate-800">{deleteTarget.namaPelanggan}</b>? Tindakan ini akan menghapus log dari database.
+              </p>
+              <div className="flex gap-3">
+                <button onClick={() => setDeleteTarget(null)} disabled={isProcessing} className="flex-1 py-3 rounded-xl font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 transition-colors disabled:opacity-50">Batal</button>
+                <button onClick={handleDelete} disabled={isProcessing} className="flex-1 py-3 rounded-xl font-bold text-white bg-rose-600 hover:bg-rose-700 shadow-md shadow-rose-500/30 transition-all active:scale-95 disabled:opacity-50">Ya, Hapus</button>
+              </div>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* POPUP KONFIRMASI SELESAIKAN TIKET */}
+      {resolveTarget && ReactDOM.createPortal(
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-slate-900/60 animate-fade" onClick={() => !isResolving && setResolveTarget(null)}></div>
+          <div className="bg-white rounded-3xl shadow-2xl p-0 relative z-10 max-w-lg w-full animate-modal overflow-hidden border border-slate-100">
+
+            {/* LOADING OVERLAY DI DALAM MODAL SELESAI */}
+            {isResolving && (
+              <div className="absolute inset-0 bg-white/95 z-50 flex flex-col items-center justify-center animate-fade">
+                <div className="w-12 h-12 border-4 border-emerald-100 border-t-emerald-600 rounded-full animate-spin mb-3 shadow-md"></div>
+                <h3 className="text-sm font-bold text-slate-800">Menyimpan Perbaikan...</h3>
+                <p className="text-[10px] font-semibold text-slate-500 mt-1 flex items-center gap-1.5 animate-pulse">
+                  <Icon name="refresh-cw" size={10} className="animate-spin" />
+                  Mensinkronisasi dengan server
+                </p>
+              </div>
+            )}
+
+            <div className="bg-emerald-600 p-6 text-center relative overflow-hidden">
+              <div className="w-14 h-14 bg-white/20 rounded-full flex items-center justify-center mx-auto mb-3 relative z-10 border border-white/30"><Icon name="check-circle" size={28} className="text-white" /></div>
+              <h3 className="text-xl font-black text-white relative z-10 tracking-wide">Penyelesaian Tiket</h3>
+            </div>
+            <div className="p-7">
+              {resolveError && <div className="bg-rose-50 border border-rose-200 text-rose-600 text-xs p-3 rounded-xl mb-5 flex items-start"><Icon name="alert-circle" size={16} className="mr-2 shrink-0" /><span>{resolveError}</span></div>}
+              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 mb-5 text-left flex justify-between items-center">
+                <div><span className="text-[10px] font-bold text-slate-400 font-mono mb-1 block">{resolveTarget.idPelanggan}</span><p className="font-bold text-slate-800 text-sm">{resolveTarget.namaPelanggan}</p></div>
+                <div className="text-right"><span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-1 block">Keluhan</span><span className="text-[10px] font-bold text-rose-700 bg-rose-100 border border-rose-200 px-2 py-1 rounded uppercase">{resolveTarget.keluhan}</span></div>
+              </div>
+              <div className="space-y-4 mb-7 text-left">
+                <div><label className="text-[11px] font-bold text-slate-600 uppercase mb-1.5 block">Tindakan Perbaikan <span className="text-rose-500">*</span></label>
+                  <textarea value={resolveTindakan} onChange={(e) => setResolveTindakan(e.target.value)} disabled={isResolving} placeholder="Tindakan yang dilakukan teknisi..." className="w-full p-3 bg-white border border-slate-200 rounded-xl text-sm focus:border-emerald-500 outline-none disabled:bg-slate-50 disabled:text-slate-400" rows="3"></textarea></div>
+                <div><label className="text-[11px] font-bold text-slate-600 uppercase mb-1.5 block">Material Digunakan</label>
+                  <input type="text" value={resolveMaterial} onChange={(e) => setResolveMaterial(e.target.value)} disabled={isResolving} placeholder="Misal: 50m Dropcore, 2 Fastcon..." className="w-full p-3 bg-white border border-slate-200 rounded-xl text-sm outline-none disabled:bg-slate-50 disabled:text-slate-400" /></div>
+              </div>
+              <div className="flex gap-3">
+                <button onClick={() => setResolveTarget(null)} disabled={isResolving} className="flex-1 py-3.5 rounded-xl font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 transition-colors disabled:opacity-50">Batal</button>
+                <button onClick={handleResolve} disabled={isResolving} className="flex-1 py-3.5 rounded-xl font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-lg flex items-center justify-center gap-2 disabled:opacity-50">Simpan & Selesai</button>
+              </div>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* ============================================================ */}
+      {/* MODAL INPUT TIKET BARU */}
+      {/* ============================================================ */}
+      {showNewTicketModal && ReactDOM.createPortal(
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-slate-950/70 animate-fade" onClick={() => !newTicketIsSaving && (setShowNewTicketModal(false), resetNewTicketModal())}></div>
+
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-xl relative z-10 animate-modal flex flex-col border border-slate-100 overflow-hidden">
+
+            {/* Loading Overlay */}
+            {newTicketIsSaving && (
+              <div className="absolute inset-0 bg-white/95 z-[100] flex flex-col items-center justify-center rounded-2xl">
+                {/* Animated ring */}
+                <div className="relative w-20 h-20 mb-6">
+                  <div className="absolute inset-0 rounded-full border-4 border-amber-100"></div>
+                  <div className="absolute inset-0 rounded-full border-4 border-transparent border-t-amber-500 animate-spin"></div>
+                  <div className="absolute inset-2 rounded-full bg-amber-50 flex items-center justify-center">
+                    <Icon name="headset" size={22} className="text-amber-500" />
+                  </div>
+                </div>
+                <h3 className="text-base font-bold text-slate-800 mb-1">Menyimpan Tiket...</h3>
+                <p className="text-xs text-slate-400 font-medium animate-pulse flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping inline-block"></span>
+                  Mensinkronisasi dengan server
+                </p>
+              </div>
+            )}
+
+            {/* Success Overlay */}
+            {newTicketSuccess && (
+              <div className="absolute inset-0 bg-white/95 z-[100] flex flex-col items-center justify-center rounded-2xl">
+                <div className="relative mb-5">
+                  <div className="w-20 h-20 rounded-full bg-emerald-100 flex items-center justify-center shadow-inner">
+                    <Icon name="check-circle" size={40} className="text-emerald-500" />
+                  </div>
+                  <div className="absolute -bottom-1 -right-1 w-7 h-7 bg-emerald-500 rounded-full flex items-center justify-center shadow-md">
+                    <Icon name="check" size={14} className="text-white" />
+                  </div>
+                </div>
+                <h3 className="text-lg font-bold text-slate-800 mb-1">Tiket Berhasil Dibuat!</h3>
+                <p className="text-sm text-slate-500">Tiket visit telah tercatat ke sistem.</p>
+              </div>
+            )}
+
+            {/* Header Modal */}
+            <div className="bg-gradient-to-r from-amber-500 to-orange-500 p-5 relative overflow-hidden">
+              <div className="absolute top-0 right-0 opacity-10 transform translate-x-4 -translate-y-2">
+                <Icon name="headset" size={100} className="text-white" />
+              </div>
+              <div className="flex items-center justify-between relative z-10">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 bg-white/20 rounded-xl flex items-center justify-center border border-white/30">
+                    <Icon name="plus-circle" size={22} className="text-white" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-bold text-white tracking-tight leading-none">Input Tiket Baru</h2>
+                    <p className="text-amber-100 text-[11px] font-medium mt-0.5">Buat tiket visit / gangguan pelanggan</p>
+                  </div>
+                </div>
+                <button onClick={() => { setShowNewTicketModal(false); resetNewTicketModal(); }} disabled={newTicketIsSaving} className="p-2 text-white/70 hover:text-white hover:bg-white/20 rounded-lg transition-colors">
+                  <Icon name="x" size={20} />
+                </button>
+              </div>
+            </div>
+
+            {/* Body Modal */}
+            <div className="p-6 pb-24 space-y-5 overflow-y-auto custom-scrollbar max-h-[70vh]">
+
+              {newTicketError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-3 animate-fade">
+                  <Icon name="alert-circle" size={16} className="text-rose-500 shrink-0 mt-0.5" />
+                  <p className="text-xs font-medium text-rose-700">{newTicketError}</p>
+                </div>
+              )}
+
+              {/* 1. PENCARIAN PELANGGAN */}
+              <div className="relative z-[80]">
+                <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">
+                  Cari Pelanggan <span className="text-rose-500">*</span>
+                </label>
+                {newTicketSelectedPelanggan ? (
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 flex items-start justify-between gap-3 animate-fade">
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 bg-emerald-100 rounded-full flex items-center justify-center shrink-0">
+                        <Icon name="user-check" size={18} className="text-emerald-600" />
+                      </div>
+                      <div>
+                        <p className="font-bold text-slate-800 text-sm">{newTicketSelectedPelanggan.namaPelanggan}</p>
+                        <p className="text-[10px] font-mono text-slate-400 mt-0.5">
+                          {newTicketSelectedPelanggan.idPelanggan}{newTicketSelectedPelanggan.stasiun ? ` • ${toProperCase(newTicketSelectedPelanggan.stasiun)}` : ''}
+                        </p>
+                        {newTicketSelectedPelanggan.odpAktual && <p className="text-[10px] text-slate-400">ODP: {newTicketSelectedPelanggan.odpAktual}</p>}
+                      </div>
+                    </div>
+                    <button onClick={() => { setNewTicketSelectedPelanggan(null); setNewTicketSearch(''); }} className="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-colors shrink-0">
+                      <Icon name="x" size={14} />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="relative">
+                    <Icon name="search" size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      value={newTicketSearch}
+                      onChange={e => setNewTicketSearch(e.target.value)}
+                      placeholder="Ketik ID atau nama pelanggan (min. 2 karakter)..."
+                      className="w-full pl-9 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 focus:bg-white transition-all"
+                      autoFocus
+                    />
+                    {filteredPelangganSuggestions.length > 0 && (
+                      <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 shadow-xl rounded-xl py-1.5 z-[90] animate-dropdown overflow-y-auto max-h-52 custom-scrollbar">
+                        {filteredPelangganSuggestions.map((p, i) => (
+                          <div
+                            key={i}
+                            onClick={() => { setNewTicketSelectedPelanggan(p); setNewTicketSearch(''); }}
+                            className="px-4 py-3 cursor-pointer hover:bg-amber-50 border-b border-slate-50 last:border-0 flex flex-col group transition-all"
+                          >
+                            <span className="font-bold text-slate-800 text-sm group-hover:text-amber-700">{p.namaPelanggan}</span>
+                            <span className="text-[10px] text-slate-400 font-mono mt-0.5">
+                              {p.idPelanggan}{p.stasiun ? ` • ${toProperCase(p.stasiun)}` : ''}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {newTicketSearch.length >= 2 && filteredPelangganSuggestions.length === 0 && (
+                      <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 shadow-xl rounded-xl p-4 z-[90] text-center">
+                        <p className="text-xs text-slate-400 italic">Pelanggan tidak ditemukan.</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* KLASIFIKASI WO: PROAKTIF vs WO PARTNER */}
+              <div>
+                <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">
+                  Klasifikasi Tiket Visit <span className="text-rose-500">*</span>
+                </label>
+                <div className="grid grid-cols-2 gap-2 bg-slate-100 p-1 rounded-xl border border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => { setNewTicketTipeVisit('PROAKTIF'); setNewTicketNoWo(''); }}
+                    className={`py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${newTicketTipeVisit === 'PROAKTIF'
+                      ? 'bg-purple-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+                      }`}
+                  >
+                    <Icon name="zap" size={13} />
+                    <span>WO Proaktif</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewTicketTipeVisit('WO_VISIT')}
+                    className={`py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${newTicketTipeVisit === 'WO_VISIT'
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+                      }`}
+                  >
+                    <Icon name="ticket" size={13} />
+                    <span>WO Partner</span>
+                  </button>
+                </div>
+
+                {newTicketTipeVisit === 'WO_VISIT' && (
+                  <div className="mt-2.5 animate-fade">
+                    <label className="text-[10px] font-bold text-slate-500 mb-1 block uppercase tracking-wider">
+                      Nomor WO Partner <span className="text-slate-400 font-normal">(Dari Portal Mitra)</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={newTicketNoWo}
+                      onChange={e => setNewTicketNoWo(e.target.value)}
+                      placeholder="Misal: 7ca5b796-SU816"
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-semibold text-slate-800 focus:outline-none focus:border-blue-500 focus:bg-white"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* 2. PILIH KELUHAN */}
+              <div className="relative z-[70]">
+                <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">
+                  Keluhan Pelanggan <span className="text-rose-500">*</span>
+                </label>
+                {newTicketIsKeluhanOpen && <div className="fixed inset-0 z-[65]" onClick={() => setNewTicketIsKeluhanOpen(false)}></div>}
+                <div
+                  onClick={() => setNewTicketIsKeluhanOpen(!newTicketIsKeluhanOpen)}
+                  className={`w-full p-3 bg-white border ${newTicketIsKeluhanOpen ? 'border-amber-500 ring-2 ring-amber-500/20' : 'border-slate-200'} rounded-xl text-sm font-semibold text-slate-700 flex justify-between items-center cursor-pointer shadow-sm transition-all`}
+                >
+                  <span className={newTicketKeluhan ? 'text-slate-800' : 'text-slate-400 font-normal'}>{newTicketKeluhan || '-- Pilih jenis keluhan --'}</span>
+                  <Icon name={newTicketIsKeluhanOpen ? 'chevron-up' : 'chevron-down'} size={16} className="text-slate-400 shrink-0 ml-2" />
+                </div>
+                {newTicketIsKeluhanOpen && (
+                  <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-100 shadow-2xl rounded-xl py-1.5 z-[75] animate-dropdown overflow-y-auto max-h-48 custom-scrollbar">
+                    {keluhanOptions.map((opt, i) => (
+                      <div
+                        key={i}
+                        onClick={() => { setNewTicketKeluhan(opt); setNewTicketIsKeluhanOpen(false); }}
+                        className={`px-4 py-2.5 text-sm cursor-pointer transition-colors flex items-center ${newTicketKeluhan === opt ? 'bg-amber-50 text-amber-700 font-bold' : 'text-slate-600 hover:bg-slate-50 font-medium'}`}
+                      >
+                        {opt}{newTicketKeluhan === opt && <Icon name="check" size={14} className="ml-auto text-amber-600" />}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* 3. PENUGASAN PETUGAS */}
+              <div className="relative z-[60]">
+                <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">
+                  Tugaskan Teknisi <span className="text-slate-400 font-normal text-[10px] normal-case">(Opsional)</span>
+                </label>
+                {newTicketIsPetugasOpen && <div className="fixed inset-0 z-[55]" onClick={() => setNewTicketIsPetugasOpen(false)}></div>}
+
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={newTicketIsPetugasOpen ? newTicketPetugasSearch : (newTicketPetugas || '')}
+                    onChange={(e) => {
+                      setNewTicketPetugasSearch(e.target.value);
+                      if (!newTicketIsPetugasOpen) setNewTicketIsPetugasOpen(true);
+                    }}
+                    onFocus={() => {
+                      setNewTicketPetugasSearch('');
+                      setNewTicketIsPetugasOpen(true);
+                    }}
+                    placeholder="-- Ketik atau pilih nama teknisi --"
+                    className={`w-full p-3 pr-10 bg-white border ${newTicketIsPetugasOpen ? 'border-blue-500 ring-2 ring-blue-500/20' : 'border-slate-200'} rounded-xl text-sm font-semibold focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 shadow-sm transition-all text-slate-700 cursor-text`}
+                  />
+                  <div
+                    className="absolute right-0 top-0 bottom-0 px-4 flex items-center cursor-pointer"
+                    onClick={() => setNewTicketIsPetugasOpen(!newTicketIsPetugasOpen)}
+                  >
+                    <Icon name={newTicketIsPetugasOpen ? 'chevron-up' : 'chevron-down'} size={16} className="text-slate-400" />
+                  </div>
+                </div>
+
+                {newTicketIsPetugasOpen && (
+                  <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-100 shadow-2xl rounded-xl py-1.5 z-[65] animate-dropdown overflow-y-auto max-h-48 custom-scrollbar">
+                    <div onClick={() => { setNewTicketPetugas(''); setNewTicketPetugasSearch(''); setNewTicketIsPetugasOpen(false); }} className={`px-4 py-2.5 text-sm cursor-pointer flex items-center ${!newTicketPetugas ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-500 hover:bg-slate-50'}`}>
+                      -- Kosongkan / Belum Ditugaskan --
+                      {!newTicketPetugas && <Icon name="check" size={14} className="ml-auto text-blue-600" />}
+                    </div>
+                    {filteredPetugasList.map((ptg, i) => (
+                      <div
+                        key={i}
+                        onClick={() => { setNewTicketPetugas(ptg.nama); setNewTicketPetugasSearch(''); setNewTicketIsPetugasOpen(false); }}
+                        className={`px-4 py-2.5 text-sm cursor-pointer flex items-center transition-colors ${newTicketPetugas === ptg.nama ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-600 hover:bg-slate-50 font-medium'}`}
+                      >
+                        <div className="flex flex-col">
+                          <span>{ptg.nama}</span>
+                          <span className="text-[10px] text-slate-400 font-normal">
+                            {ptg.username || ''}{ptg.username && ptg.stasiun ? ' • ' : ''}{ptg.stasiun ? toProperCase(ptg.stasiun) : ''}
+                          </span>
+                        </div>
+                        {newTicketPetugas === ptg.nama && <Icon name="check" size={14} className="ml-auto text-blue-600" />}
+                      </div>
+                    ))}
+                    {filteredPetugasList.length === 0 && (
+                      <div className="px-4 py-3 text-sm text-slate-400 italic text-center">
+                        Teknisi tidak ditemukan
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* 4. DESKRIPSI / CATATAN */}
+              <div>
+                <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">
+                  Deskripsi / Catatan <span className="text-rose-500">*</span>
+                </label>
+                <textarea
+                  rows="4"
+                  value={newTicketCatatan}
+                  onChange={e => setNewTicketCatatan(e.target.value)}
+                  placeholder="Catat detail keluhan pelanggan, situasi di lapangan, atau instruksi kepada teknisi..."
+                  className="w-full p-3 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 transition-all resize-none"
+                />
+              </div>
+            </div>
+
+            {/* Footer Modal */}
+            <div className="p-5 border-t border-slate-100 flex items-center justify-end gap-3 bg-white shrink-0">
+              <button
+                onClick={() => { setShowNewTicketModal(false); resetNewTicketModal(); }}
+                disabled={newTicketIsSaving}
+                className="px-5 py-2.5 text-sm font-bold text-slate-500 hover:bg-slate-100 rounded-xl transition-colors disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                onClick={handleNewTicketSubmit}
+                disabled={newTicketIsSaving || !newTicketSelectedPelanggan || !newTicketKeluhan || !newTicketCatatan.trim()}
+                className="px-6 py-2.5 text-sm font-bold text-white bg-amber-500 hover:bg-amber-600 rounded-xl shadow-md shadow-amber-500/30 transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+              >
+                <Icon name="save" size={16} />
+                Buat Tiket
+              </button>
+            </div>
+
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* ============================================================ */}
+      {/* 1. SECTION KPI STATS & QUICK JUMP ANCHORS */}
+      {/* ============================================================ */}
+      <div id="section-kpi" className="space-y-3 shrink-0">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+          {/* Card 1: Total Tiket */}
+          <div
+            onClick={() => {
+              setStatusFilter('');
+              setTimeFilter('');
+              setStationFilter('');
+              setSearchTerm('');
+              setCurrentPageVisit(1);
+              setTimeout(() => document.getElementById('section-tickets')?.scrollIntoView({ behavior: 'smooth' }), 60);
+            }}
+            className="bg-white rounded-xl p-3 sm:p-5 shadow-sm border border-slate-100 flex items-center justify-between hover:shadow-md transition-all cursor-pointer"
+          >
+            <div className="min-w-0">
+              <p className="text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider">Total Tiket</p>
+              <p className="text-xl sm:text-2xl font-black text-slate-800 tracking-tight mt-0.5">{kpiStats.total}</p>
+              <p className="text-[10px] text-blue-600 font-bold mt-1 flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
+                {kpiStats.thisMonth} Tiket Bulan Ini
+              </p>
+            </div>
+            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 border border-blue-100/60 shadow-2xs">
+              <Icon name="headset" size={20} />
+            </div>
+          </div>
+
+          {/* Card 2: Tingkat Selesai */}
+          <div
+            onClick={() => {
+              if (statusFilter === 'DONE') {
+                setStatusFilter('');
+                setTimeFilter('hari_ini');
+              } else {
+                setStatusFilter('DONE');
+                setTimeFilter('');
+                setStationFilter('');
+                setSearchTerm('');
+                setCurrentPageVisit(1);
+              }
+              setTimeout(() => document.getElementById('section-tickets')?.scrollIntoView({ behavior: 'smooth' }), 60);
+            }}
+            className="bg-white rounded-xl p-3 sm:p-5 shadow-sm border border-slate-100 flex items-center justify-between hover:shadow-md transition-all cursor-pointer"
+          >
+            <div className="min-w-0">
+              <p className="text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider">Tingkat Selesai</p>
+              <p className="text-xl sm:text-2xl font-black text-emerald-600 tracking-tight mt-0.5">{kpiStats.pct}%</p>
+              <p className="text-[10px] text-slate-500 font-semibold mt-1">
+                {kpiStats.done} dari {kpiStats.total} Selesai
+              </p>
+            </div>
+            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 border border-emerald-100/60 shadow-2xs">
+              <Icon name="check-circle" size={20} />
+            </div>
+          </div>
+
+          {/* Card 3: Rata-rata TTR */}
+          <div className="bg-white rounded-xl p-3 sm:p-5 shadow-sm border border-slate-100 flex items-center justify-between hover:shadow-md transition-all">
+            <div className="min-w-0">
+              <p className="text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider">Rata-rata TTR</p>
+              <p className="text-xl sm:text-2xl font-black text-purple-600 tracking-tight mt-0.5">{kpiStats.avgTTR}</p>
+              <p className="text-[10px] text-slate-500 font-semibold mt-1">
+                Waktu Penyelesaian
+              </p>
+            </div>
+            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0 border border-purple-100/60 shadow-2xs">
+              <Icon name="clock" size={20} />
+            </div>
+          </div>
+
+          {/* Card 4: Tiket Aktif / Open */}
+          <div
+            onClick={handleFilterActiveTickets}
+            className="bg-white rounded-xl p-3 sm:p-5 shadow-sm border border-slate-100 flex items-center justify-between hover:shadow-md transition-all cursor-pointer"
+          >
+            <div className="min-w-0">
+              <p className="text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider">Tiket Aktif (OPEN)</p>
+              <p className={`text-xl sm:text-2xl font-black tracking-tight mt-0.5 ${kpiStats.open > 0 ? 'text-rose-600' : 'text-slate-800'}`}>
+                {kpiStats.open}
+              </p>
+              <p className={`text-[10px] font-bold mt-1 ${kpiStats.open > 0 ? 'text-rose-500' : 'text-emerald-600'}`}>
+                {kpiStats.open > 0 ? 'Perlu Ditindaklanjuti' : 'Semua Selesai'}
+              </p>
+            </div>
+            <div className={`w-10 h-10 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center shrink-0 border shadow-2xs ${kpiStats.open > 0 ? 'bg-rose-50 text-rose-600 border-rose-200' : 'bg-slate-50 text-slate-400 border-slate-200'}`}>
+              <Icon name="alert-triangle" size={20} />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* ============================================================ */}
+      {/* 1.5. SECTION TIKET VISIT PARTNER (WEB MITRA) */}
+      {/* ============================================================ */}
+      <div id="section-partner-visits" className="bg-white rounded-2xl shadow-sm border border-slate-200/80 mb-5 overflow-hidden transition-all duration-200">
+        {/* Top Header Banner */}
+        <div className="p-4 sm:p-5 border-b border-slate-100 bg-linear-to-r from-amber-500/5 via-orange-500/5 to-transparent flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-600 flex items-center justify-center shrink-0 border border-amber-500/20 shadow-2xs">
+              <Icon name="radio" size={20} className="text-amber-600 animate-pulse" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-base sm:text-lg font-black text-slate-800 tracking-tight">
+                  WO Visit Open
+                </h2>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-300">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                  Portal Mitra
+                </span>
+                {partnerStats.needInputCount > 0 && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200 animate-pulse">
+                    <Icon name="alert-circle" size={12} />
+                    {partnerStats.needInputCount} Perlu Diinput ke OpsTracker
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Sinkronisasi tiket kunjungan mitra untuk input dan penanganan cepat teknisi
+                {partnerLastSync && (
+                  <span className="text-slate-400 ml-1.5 font-medium">
+                    • Terakhir dicek {partnerLastSync.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })} WIB
+                  </span>
+                )}
+              </p>
+            </div>
+          </div>
+
+          {/* Action buttons & counters */}
+          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap justify-between sm:justify-end">
+            {/* Quick filter pills */}
+            <div className="flex items-center p-0.5 bg-slate-100 rounded-xl border border-slate-200/60 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setPartnerFilterMode('need_input')}
+                className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${partnerFilterMode === 'need_input'
+                  ? 'bg-white text-amber-700 shadow-2xs font-extrabold'
+                  : 'text-slate-600 hover:text-slate-800'
+                  }`}
+              >
+                <span>Perlu Input</span>
+                <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${partnerStats.needInputCount > 0
+                  ? 'bg-rose-500 text-white font-black'
+                  : 'bg-slate-200 text-slate-600'
+                  }`}>
+                  {partnerStats.needInputCount}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPartnerFilterMode('open')}
+                className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${partnerFilterMode === 'open'
+                  ? 'bg-white text-blue-700 shadow-2xs font-extrabold'
+                  : 'text-slate-600 hover:text-slate-800'
+                  }`}
+              >
+                <span>WO Open</span>
+                <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-200 text-slate-600">
+                  {partnerStats.openTickets.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPartnerFilterMode('all')}
+                className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${partnerFilterMode === 'all'
+                  ? 'bg-white text-slate-900 shadow-2xs font-extrabold'
+                  : 'text-slate-600 hover:text-slate-800'
+                  }`}
+              >
+                <span>Semua</span>
+                <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-200 text-slate-600">
+                  {partnerStats.total}
+                </span>
+              </button>
+            </div>
+
+            {/* Refresh Button */}
+            <button
+              type="button"
+              onClick={loadPartnerVisits}
+              disabled={isPartnerLoading}
+              title="Sinkronkan Ulang dari Web Partner"
+              className="p-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 active:scale-95 transition-all disabled:opacity-50 cursor-pointer"
+            >
+              <Icon name="refresh-cw" size={16} className={isPartnerLoading ? 'animate-spin text-amber-600' : ''} />
+            </button>
+
+            {/* Collapse toggle */}
+            <button
+              type="button"
+              onClick={() => setIsPartnerCardCollapsed(!isPartnerCardCollapsed)}
+              title={isPartnerCardCollapsed ? "Buka Kartu" : "Tutup Kartu"}
+              className="p-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition-all cursor-pointer"
+            >
+              <Icon name={isPartnerCardCollapsed ? "chevron-down" : "chevron-up"} size={16} />
+            </button>
+          </div>
+        </div>
+
+        {/* Card Body */}
+        {!isPartnerCardCollapsed && (
+          <div className="p-4 sm:p-5">
+            {/* Error / Maintenance State */}
+            {partnerError && (
+              <div className={`mb-4 p-3.5 rounded-xl flex items-center justify-between text-xs border ${partnerError.includes('503') || partnerError.includes('pemeliharaan')
+                ? 'bg-amber-50/80 border-amber-200 text-amber-800'
+                : 'bg-rose-50 border-rose-200 text-rose-700'
+                }`}>
+                <div className="flex items-center gap-2.5">
+                  <Icon
+                    name={partnerError.includes('503') || partnerError.includes('pemeliharaan') ? 'alert-circle' : 'alert-triangle'}
+                    size={18}
+                    className={partnerError.includes('503') || partnerError.includes('pemeliharaan') ? 'text-amber-600 shrink-0' : 'text-rose-600 shrink-0'}
+                  />
+                  <div>
+                    <span className="font-bold">{partnerError}</span>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Pencatatan dan operasional tiket di OpsTracker tetap berjalan normal.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={loadPartnerVisits}
+                  className="px-2.5 py-1 bg-white border border-slate-300 rounded-lg font-bold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer shrink-0 ml-3"
+                >
+                  Cek Ulang
+                </button>
+              </div>
+            )}
+
+            {/* Loading State */}
+            {isPartnerLoading && (partnerVisits || []).length === 0 ? (
+              <div className="py-10 flex flex-col items-center justify-center text-slate-400 gap-3">
+                <Icon name="loader" size={26} className="animate-spin text-amber-500" />
+                <p className="text-xs font-semibold">Mengambil data tiket visit hari ini dari Web Partner...</p>
+              </div>
+            ) : displayedPartnerVisits.length === 0 ? (
+              <div className="py-8 text-center flex flex-col items-center justify-center bg-slate-50/70 border border-dashed border-slate-200 rounded-xl px-4">
+                <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mb-2">
+                  <Icon name="check" size={20} />
+                </div>
+                <p className="text-sm font-bold text-slate-700">
+                  {partnerFilterMode === 'need_input'
+                    ? 'Semua tiket visit yang open sudah tercatat di OpsTracker!'
+                    : partnerFilterMode === 'open'
+                      ? 'Tidak ada tiket WO visit yang masih open saat ini.'
+                      : 'Tidak ada tiket visit pada kategori filter ini.'}
+                </p>
+                <p className="text-xs text-slate-400 mt-1">
+                  {partnerFilterMode === 'need_input' && partnerStats.total > 0
+                    ? `Total ${partnerStats.total} tiket aktif/selesai hari ini terpantau (${partnerStats.recordedCount} tercatat di OpsTracker).`
+                    : 'Seluruh tiket kunjungan gangguan termonitor dengan baik.'}
+                </p>
+                {partnerFilterMode === 'need_input' && partnerStats.total > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setPartnerFilterMode('all')}
+                    className="mt-3 px-3 py-1.5 text-xs font-bold text-blue-600 bg-white border border-blue-200 rounded-lg hover:bg-blue-50 transition-colors cursor-pointer"
+                  >
+                    Lihat Semua ({partnerStats.total} Tiket)
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+                {displayedPartnerVisits.map((item) => {
+                  const isRecorded = isTicketAlreadyInOpsTracker(item);
+                  return (
+                    <div
+                      key={item.id}
+                      className={`p-4 rounded-xl border transition-all duration-150 flex flex-col justify-between ${isRecorded
+                        ? 'bg-slate-50/60 border-slate-200/80 opacity-85 hover:opacity-100'
+                        : 'bg-white border-amber-300/80 shadow-xs hover:shadow-md hover:border-amber-400'
+                        }`}
+                    >
+                      <div>
+                        {/* Header item: ID Pelanggan + Status Partner */}
+                        <div className="flex items-center justify-between gap-2 mb-2">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="px-2 py-0.5 rounded-md font-mono text-xs font-black bg-blue-50 text-blue-700 border border-blue-200">
+                              {item.customerId || '-'}
+                            </span>
+                            {item.stationName && (
+                              <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                                {item.stationName}
+                              </span>
+                            )}
+                          </div>
+                          <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${item.badgeColor || 'bg-slate-100 text-slate-700'}`}>
+                            {item.statusLabel}
+                          </span>
+                        </div>
+
+                        {/* Nama Pelanggan */}
+                        <div className="mb-2">
+                          <h3 className="text-sm font-black text-slate-800 tracking-tight leading-snug">
+                            {item.customerName || 'Pelanggan Tanpa Nama'}
+                          </h3>
+                          <div className="text-[11px] text-slate-400 flex items-center gap-2 mt-0.5 flex-wrap">
+                            <span>WO: {item.ticketNumber}</span>
+                            {item.dateFormatted && (
+                              <>
+                                <span>•</span>
+                                <span className={item.dateFormatted !== todayWib ? 'font-bold text-amber-600' : ''}>
+                                  {item.dateFormatted === todayWib ? 'Hari Ini' : item.dateFormatted}
+                                </span>
+                              </>
+                            )}
+                            {item.timeFormatted && (
+                              <>
+                                <span>•</span>
+                                <span>{item.timeFormatted}</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Kendala / Masalah */}
+                        <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100 mb-3 text-xs">
+                          <div className="font-bold text-slate-700 flex items-center gap-1.5">
+                            <Icon name="alert-circle" size={13} className="text-rose-500 shrink-0" />
+                            <span className="line-clamp-1">{item.problemCategory || 'Kategori tidak spesifik'}</span>
+                          </div>
+                          {(item.problemDescription || item.notes) && (
+                            <p className="text-[11px] text-slate-500 mt-1 line-clamp-2 italic">
+                              "{item.problemDescription || item.notes}"
+                            </p>
+                          )}
+                          {item.odp && (
+                            <div className="mt-1.5 pt-1.5 border-t border-slate-200/60 flex items-center gap-2 text-[10px] text-slate-500 font-mono">
+                              <span>ODP: <strong className="text-slate-700">{item.odp}</strong>{item.port ? ` / P${item.port}` : ''}</span>
+                              {item.snOnt && <span>• SN: {item.snOnt}</span>}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Info Teknisi / Lead */}
+                        <div className="text-[11px] text-slate-500 mb-3 flex items-center justify-between">
+                          <span className="truncate">
+                            Lead: <strong className="text-slate-700">{item.leadName || '-'}</strong>
+                          </span>
+                          {item.teknisiName && item.teknisiName !== '-' && (
+                            <span className="truncate">
+                              Teknisi: <strong className="text-slate-700">{item.teknisiName}</strong>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Action Button */}
+                      <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                        {isRecorded ? (
+                          <div className="w-full py-1.5 px-3 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5">
+                            <Icon name="check" size={14} className="text-emerald-600" />
+                            <span>Sudah Tercatat di OpsTracker</span>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleTriggerNewTicketFromPartner(item)}
+                            className="w-full py-2 px-3 rounded-xl bg-linear-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-[0.98] text-white text-xs font-bold shadow-2xs hover:shadow transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <Icon name="zap" size={14} className="text-white fill-white" />
+                            <span>Input ke OpsTracker</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+      {/* 2. UNIFIED CONTAINER: DAFTAR TIKET VISIT GANGGUAN */}
+      {/* ============================================================ */}
+      <div id="section-tickets" className="bg-white rounded-2xl shadow-sm border border-slate-200/80 relative z-20 flex flex-col mb-5">
+        {/* HEADER KARTU: Judul + Counter + Tombol Input Baru */}
+        <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white rounded-t-2xl">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 shadow-xs border border-blue-100/80">
+              <Icon name="list" size={20} />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-base sm:text-lg font-black text-slate-800 tracking-tight">
+                  Daftar Tiket Visit Gangguan
+                </h2>
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200/70">
+                  {filteredData.length} Tiket
+                </span>
+                {totalProaktifCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setTipeVisitFilter(prev => prev === 'PROAKTIF' ? '' : 'PROAKTIF')}
+                    title="Klik untuk filter tiket Proaktif"
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold transition-all flex items-center gap-1.5 active:scale-95 cursor-pointer ${tipeVisitFilter === 'PROAKTIF'
+                      ? 'bg-purple-600 text-white shadow-xs'
+                      : 'bg-purple-50 text-purple-700 border border-purple-200/80 hover:bg-purple-100/80'
+                      }`}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full ${tipeVisitFilter === 'PROAKTIF' ? 'bg-white' : 'bg-purple-500'}`}></span>
+                    <span>{totalProaktifCount} Proaktif</span>
+                  </button>
+                )}
+                {totalWoPartnerCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setTipeVisitFilter(prev => prev === 'PARTNER' ? '' : 'PARTNER')}
+                    title="Klik untuk filter tiket WO Partner"
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold transition-all flex items-center gap-1.5 active:scale-95 cursor-pointer ${tipeVisitFilter === 'PARTNER'
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'bg-blue-50 text-blue-700 border border-blue-200/80 hover:bg-blue-100/80'
+                      }`}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full ${tipeVisitFilter === 'PARTNER' ? 'bg-white' : 'bg-blue-500'}`}></span>
+                    <span>{totalWoPartnerCount} WO Partner</span>
+                  </button>
+                )}
+              </div>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Monitoring dan kelola penanganan tiket perbaikan gangguan teknisi
+              </p>
+            </div>
+          </div>
+
+          <button
+            id="btn-input-tiket-baru"
+            onClick={() => setShowNewTicketModal(true)}
+            className="flex items-center justify-center gap-2 px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-white text-xs sm:text-sm font-bold rounded-xl shadow-md shadow-amber-500/25 transition-all active:scale-95 whitespace-nowrap shrink-0 w-full sm:w-auto"
+          >
+            <Icon name="plus-circle" size={17} />
+            <span>Input Tiket Baru</span>
+          </button>
+        </div>
+
+        {/* TOOLBAR FILTER & PENCARIAN */}
+        <div className="p-3.5 sm:p-4 bg-slate-50/70 border-b border-slate-100 flex flex-col lg:flex-row gap-3 items-start lg:items-center justify-between relative z-30">
+          {/* Pencarian Teks */}
+          <div className="relative w-full lg:w-96 shrink-0">
+            <Icon name="search" className="absolute left-3.5 top-1/2 transform -translate-y-1/2 text-slate-400" size={16} />
+            <input
+              type="text"
+              placeholder="Cari ID, Nama Pelanggan, atau Keluhan..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-9 pr-4 py-2.5 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm shadow-xs transition-all placeholder:text-slate-400"
+            />
+          </div>
+
+          {/* Custom Filters */}
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5 w-full lg:w-auto">
+            {/* 1. FILTER STASIUN */}
+            <div className={`relative w-full sm:w-36 lg:w-44 ${isStationDropdownOpen ? 'z-[62]' : 'z-[60]'}`}>
+              {isStationDropdownOpen && <div className="fixed inset-0 z-[55]" onClick={() => setIsStationDropdownOpen(false)}></div>}
+              <div
+                onClick={() => toggleDropdown('station')}
+                className={`w-full px-3 py-2.5 sm:px-3.5 bg-white border ${isStationDropdownOpen ? 'border-blue-500 ring-2' : 'border-slate-200'} rounded-lg text-xs font-semibold flex justify-between items-center cursor-pointer shadow-xs relative z-[56]`}
+              >
+                <div className="flex items-center gap-1.5 sm:gap-2 truncate">
+                  <Icon name="map-pin" size={14} className="text-slate-400 shrink-0" />
+                  <span className="truncate text-slate-700">{stationFilter || 'Semua Stasiun'}</span>
+                </div>
+                <Icon name={isStationDropdownOpen ? "chevron-up" : "chevron-down"} size={14} className="text-slate-400 shrink-0 ml-1" />
+              </div>
+
+              {isStationDropdownOpen && (
+                <div className="absolute right-0 sm:left-0 top-full mt-1.5 min-w-[150px] w-full sm:w-max bg-white border border-slate-100 shadow-xl rounded-xl py-1.5 z-[60] animate-dropdown overflow-y-auto max-h-56">
+                  <div onClick={() => { setStationFilter(''); setIsStationDropdownOpen(false); }} className={`px-4 py-2 text-xs cursor-pointer transition-colors flex items-center whitespace-nowrap ${stationFilter === '' ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-600 hover:bg-slate-50'}`}>
+                    Semua Stasiun {stationFilter === '' && <Icon name="check" size={12} className="ml-auto pl-3 text-blue-600" />}
+                  </div>
+                  {uniqueStations.map(st => (
+                    <div key={st} onClick={() => { setStationFilter(st); setIsStationDropdownOpen(false); }} className={`px-4 py-2 text-xs cursor-pointer transition-colors flex items-center whitespace-nowrap ${stationFilter === st ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-600 hover:bg-slate-50'}`}>
+                      {st} {stationFilter === st && <Icon name="check" size={12} className="ml-auto pl-3 text-blue-600" />}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* 2. FILTER WAKTU */}
+            <div className={`relative w-full sm:w-36 lg:w-44 ${isTimeDropdownOpen ? 'z-[62]' : 'z-[60]'}`}>
+              {isTimeDropdownOpen && <div className="fixed inset-0 z-[55]" onClick={() => setIsTimeDropdownOpen(false)}></div>}
+              <div
+                onClick={() => toggleDropdown('time')}
+                className={`w-full px-3 py-2.5 sm:px-3.5 bg-white border ${isTimeDropdownOpen ? 'border-blue-500 ring-2' : 'border-slate-200'} rounded-lg text-xs font-semibold flex justify-between items-center cursor-pointer shadow-xs relative z-[56]`}
+              >
+                <div className="flex items-center gap-1.5 sm:gap-2 truncate">
+                  <Icon name="calendar" size={14} className="text-slate-400 shrink-0" />
+                  <span className="truncate text-slate-700">{timeOptionsList.find(o => o.val === timeFilter)?.label || 'Semua Waktu'}</span>
+                </div>
+                <Icon name={isTimeDropdownOpen ? "chevron-up" : "chevron-down"} size={14} className="text-slate-400 shrink-0 ml-1" />
+              </div>
+
+              {isTimeDropdownOpen && (
+                <div className="absolute right-0 sm:left-0 top-full mt-1.5 min-w-[150px] w-full sm:w-max bg-white border border-slate-100 shadow-xl rounded-xl py-1.5 z-[60] animate-dropdown overflow-hidden">
+                  {timeOptionsList.map(opt => (
+                    <div key={opt.val} onClick={() => { setTimeFilter(opt.val); setIsTimeDropdownOpen(false); }} className={`px-4 py-2 text-xs cursor-pointer transition-colors flex items-center whitespace-nowrap ${timeFilter === opt.val ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-600 hover:bg-slate-50'}`}>
+                      {opt.label} {timeFilter === opt.val && <Icon name="check" size={12} className="ml-auto pl-3 text-blue-600" />}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* 3. FILTER STATUS */}
+            <div className={`relative w-full sm:w-40 lg:w-48 col-span-2 sm:col-span-1 ${isStatusDropdownOpen ? 'z-[62]' : 'z-[60]'}`}>
+              {isStatusDropdownOpen && <div className="fixed inset-0 z-[55]" onClick={() => setIsStatusDropdownOpen(false)}></div>}
+              <div
+                onClick={() => toggleDropdown('status')}
+                className={`w-full px-3 py-2.5 sm:px-3.5 bg-white border ${isStatusDropdownOpen ? 'border-blue-500 ring-2' : 'border-slate-200'} rounded-lg text-xs font-bold flex justify-between items-center cursor-pointer shadow-xs relative z-[56]`}
+              >
+                <span className="truncate text-slate-700">
+                  {statusOptionsList.find(o => o.val === statusFilter)?.label || 'Semua Tiket'}
+                </span>
+                <Icon name={isStatusDropdownOpen ? "chevron-up" : "chevron-down"} size={14} className="text-slate-400 shrink-0 ml-2" />
+              </div>
+
+              {isStatusDropdownOpen && (
+                <div className="absolute right-0 sm:left-0 top-full mt-1.5 min-w-[150px] w-full sm:w-max bg-white border border-slate-100 shadow-xl rounded-xl py-1.5 z-[60] animate-dropdown overflow-hidden">
+                  {statusOptionsList.map(opt => (
+                    <div key={opt.val} onClick={() => { setStatusFilter(opt.val); setIsStatusDropdownOpen(false); }} className={`px-4 py-2.5 text-xs cursor-pointer transition-colors flex items-center whitespace-nowrap ${statusFilter === opt.val ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-600 hover:bg-slate-50'}`}>
+                      {opt.label} {statusFilter === opt.val && <Icon name="check" size={14} className="ml-auto pl-3 text-blue-600" />}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* 4. FILTER TIPE WO */}
+            <div className={`relative w-full sm:w-36 lg:w-44 col-span-2 sm:col-span-1 ${isTipeDropdownOpen ? 'z-[62]' : 'z-[60]'}`}>
+              {isTipeDropdownOpen && <div className="fixed inset-0 z-[55]" onClick={() => setIsTipeDropdownOpen(false)}></div>}
+              <div
+                onClick={() => toggleDropdown('tipe')}
+                className={`w-full px-3 py-2.5 sm:px-3.5 bg-white border ${isTipeDropdownOpen ? 'border-blue-500 ring-2' : 'border-slate-200'} rounded-lg text-xs font-bold flex justify-between items-center cursor-pointer shadow-xs relative z-[56]`}
+              >
+                <div className="flex items-center gap-1.5 truncate">
+                  <Icon name={tipeVisitFilter === 'PARTNER' ? "ticket" : (tipeVisitFilter === 'PROAKTIF' ? "zap" : "layers")} size={14} className={tipeVisitFilter === 'PARTNER' ? "text-blue-500 shrink-0" : (tipeVisitFilter === 'PROAKTIF' ? "text-purple-500 shrink-0" : "text-slate-400 shrink-0")} />
+                  <span className="truncate text-slate-700">
+                    {tipeOptionsList.find(o => o.val === tipeVisitFilter)?.label || 'Semua Tipe WO'}
+                  </span>
+                </div>
+                <Icon name={isTipeDropdownOpen ? "chevron-up" : "chevron-down"} size={14} className="text-slate-400 shrink-0 ml-1" />
+              </div>
+
+              {isTipeDropdownOpen && (
+                <div className="absolute right-0 sm:left-0 top-full mt-1.5 min-w-[150px] w-full sm:w-max bg-white border border-slate-100 shadow-xl rounded-xl py-1.5 z-[60] animate-dropdown overflow-hidden">
+                  {tipeOptionsList.map(opt => (
+                    <div key={opt.val} onClick={() => { setTipeVisitFilter(opt.val); setIsTipeDropdownOpen(false); }} className={`px-4 py-2.5 text-xs cursor-pointer transition-colors flex items-center whitespace-nowrap ${tipeVisitFilter === opt.val ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-600 hover:bg-slate-50'}`}>
+                      {opt.label} {tipeVisitFilter === opt.val && <Icon name="check" size={14} className="ml-auto pl-3 text-blue-600" />}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+
+        {/* TAMPILAN MOBILE: KARTU TIKET KHUSUS MOBILE */}
+        <div className="sm:hidden p-2.5 sm:p-3 space-y-2.5 sm:space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-0">
+          {currentDataVisit.map((item, idx) => {
+            let waLink = "";
+            if (item.nomorHp) {
+              let no = String(item.nomorHp).replace(/\D/g, '');
+              if (no.startsWith('0')) no = '62' + no.substring(1);
+              waLink = `https://wa.me/${no}`;
+            }
+
+            const tStr = String(item.timestamp || '');
+            let displayDate = '-';
+            let displayTime = '';
+            if (tStr) {
+              const parts = tStr.split(/[T ]/);
+              const parsedDate = parts[0] ? standardizeDate(parts[0]) : '';
+              if (parsedDate) {
+                const dateParts = parsedDate.split('-');
+                if (dateParts.length === 3) {
+                  const y = dateParts[0];
+                  const m = parseInt(dateParts[1], 10);
+                  const d = parseInt(dateParts[2], 10);
+                  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Ags', 'Sep', 'Okt', 'Nov', 'Des'];
+                  displayDate = `${d} ${months[m - 1]} ${y}`;
+                } else {
+                  displayDate = parsedDate;
+                }
+              }
+              if (parts[1]) {
+                displayTime = parts[1].substring(0, 5) + ' WIB';
+              }
+            }
+
+            const isDone = ['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(String(item.status || '').toUpperCase());
+            const ttrString = isDone ? calculateTTR(item.timestamp, item.waktuClose) : null;
+
+            return (
+              <div key={idx} className="bg-white p-3 rounded-xl border border-slate-200/80 shadow-sm space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h4 className="text-xs font-bold text-slate-800 truncate">{item.namaPelanggan || 'Tanpa Nama'}</h4>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <span className="text-[9px] font-mono font-bold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">{item.idPelanggan || '-'}</span>
+                      <span className="text-[8.5px] uppercase font-bold text-slate-400">{toProperCase(item.stasiun)}</span>
+                    </div>
+                    <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                      {(() => {
+                        const woNum = item.noWo || item.no_wo || '';
+                        const isWo = Boolean(woNum) || String(item.tipeVisit || item.tipe_visit || '').toUpperCase().includes('WO');
+                        return isWo ? (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[8.5px] font-bold font-mono bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
+                            {woNum ? `WO: ${woNum}` : 'WO'}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[8.5px] font-bold font-mono uppercase bg-purple-50 text-purple-700 border border-purple-200 shrink-0">
+                            PROAKTIF
+                          </span>
+                        );
+                      })()}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isDone && ttrString && (
+                      <span className="px-1.5 py-0.5 rounded text-[8px] font-bold bg-emerald-100/90 text-emerald-800 border border-emerald-300/80 flex items-center gap-1">
+                        <Icon name="clock" size={9} className="text-emerald-600" /> TTR: {ttrString}
+                      </span>
+                    )}
+                    <span className={`px-2 py-0.5 rounded text-[8px] font-bold uppercase tracking-wider ${isDone ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'}`}>
+                      {isDone ? 'DONE' : 'OPEN'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between text-[9px] text-slate-500 pt-1 border-t border-slate-50">
+                  <div className="flex items-center gap-1">
+                    <Icon name="clock" size={10} className="text-blue-500" />
+                    <span>{displayDate} {displayTime && `\u2022 ${displayTime}`}</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <Icon name="user" size={10} className="text-purple-500" />
+                    <span className="font-semibold text-slate-700">{item.petugas || 'Belum Ada'}</span>
+                  </div>
+                </div>
+
+                {/* Keluhan & Catatan */}
+                <div className="text-[10px] text-slate-700 bg-slate-50 p-2.5 rounded-lg border border-slate-100 space-y-1">
+                  <div className="flex items-center gap-1 text-rose-600 font-bold">
+                    <Icon name="alert-triangle" size={11} />
+                    <span>{item.keluhan || 'Gangguan'}</span>
+                  </div>
+                  <p className="text-[9.5px] text-slate-600 leading-snug">{item.catatan || '-'}</p>
+                </div>
+
+                {/* Tindakan jika selesai */}
+                {isDone && (item.tindakan || item.perbaikan) && (
+                  <div className="text-[10px] text-emerald-800 bg-emerald-50/70 p-2.5 rounded-lg border border-emerald-100 space-y-0.5">
+                    <div className="flex items-center gap-1 font-bold text-[8.5px] uppercase tracking-wider text-emerald-700">
+                      <Icon name="check-circle" size={11} />
+                      <span>Tindakan:</span>
+                    </div>
+                    <p className="text-[9.5px] font-medium leading-snug">{item.tindakan || item.perbaikan}</p>
+                    {(item.material || item.usedMaterials) && (
+                      <p className="text-[9px] text-slate-500 pt-1 border-t border-emerald-100/60 mt-1">Material: {item.material || item.usedMaterials}</p>
+                    )}
+                  </div>
+                )}
+
+                {/* Aksi & Kontak */}
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-50">
+                  <div className="flex items-center gap-2">
+                    {waLink && (
+                      <a href={waLink} target="_blank" rel="noreferrer" className="p-1.5 bg-emerald-50 text-emerald-600 rounded-lg text-[10px] font-bold flex items-center gap-1 border border-emerald-200">
+                        <Icon name="phone" size={11} /> WA
+                      </a>
+                    )}
+                    {item.latitude && item.longitude && (
+                      <a href={`https://maps.google.com/?q=${item.latitude},${item.longitude}`} target="_blank" rel="noreferrer" className="p-1.5 bg-blue-50 text-blue-600 rounded-lg text-[10px] font-bold flex items-center gap-1 border border-blue-200">
+                        <Icon name="map-pin" size={11} /> Peta
+                      </a>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    {!isDone ? (
+                      <button
+                        onClick={() => setResolveTarget(item)}
+                        className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-[10px] font-bold flex items-center gap-1 shadow-sm active:scale-95 transition-all"
+                      >
+                        <Icon name="check-circle" size={11} /> Selesaikan
+                      </button>
+                    ) : null}
+                    <button
+                      onClick={() => setDeleteTarget(item)}
+                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                      title="Hapus Tiket"
+                    >
+                      <Icon name="trash-2" size={13} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+          {currentDataVisit.length === 0 && enrichedVisitData.length === 0 && (
+            <div className="py-12 text-center text-slate-400 bg-slate-50 rounded-xl border border-slate-100">
+              <Icon name="inbox" size={32} className="mx-auto mb-2 text-slate-300" />
+              <p className="text-xs font-bold text-slate-500">Belum ada data tiket gangguan di server</p>
+            </div>
+          )}
+          {currentDataVisit.length === 0 && enrichedVisitData.length > 0 && (
+            <div className="py-12 text-center text-slate-400 bg-slate-50 rounded-xl border border-slate-100">
+              <Icon name="search" size={32} className="mx-auto mb-2 text-slate-300" />
+              <p className="text-xs font-bold text-slate-500">Tidak ada data tiket yang sesuai filter saat ini</p>
+            </div>
+          )}
+        </div>
+
+        {/* TAMPILAN DESKTOP: TABEL PENUH */}
+        <div className="hidden sm:block overflow-x-auto flex-1 custom-scrollbar">
+          <table className="w-full text-sm text-left">
+            <thead className="bg-slate-50 text-slate-500 font-bold border-b text-xs uppercase sticky top-0 z-10">
+              <tr>
+                <th className="px-4 py-3">WAKTU</th>
+                <th className="px-4 py-3">PELANGGAN</th>
+                <th className="px-4 py-3">KONTAK & LOKASI</th>
+                <th className="px-4 py-3">KELUHAN & CATATAN</th>
+                <th className="px-4 py-3">PERBAIKAN</th>
+                <th className="px-4 py-3">DATA TEKNIS</th>
+                <th className="px-4 py-3 text-center">PETUGAS</th>
+                <th className="px-4 py-3 text-center">STATUS & AKSI</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {currentDataVisit.map((item, idx) => {
+
+                let waLink = "";
+                if (item.nomorHp) {
+                  let no = String(item.nomorHp).replace(/\D/g, '');
+                  if (no.startsWith('0')) no = '62' + no.substring(1);
+                  waLink = `https://wa.me/${no}`;
+                }
+
+                const tStr = String(item.timestamp || '');
+                let displayDate = '-';
+                let displayTime = '';
+                if (tStr) {
+                  const parts = tStr.split(/[T ]/);
+                  const parsedDate = parts[0] ? standardizeDate(parts[0]) : '';
+                  if (parsedDate) {
+                    const dateParts = parsedDate.split('-');
+                    if (dateParts.length === 3) {
+                      const y = dateParts[0];
+                      const m = parseInt(dateParts[1], 10);
+                      const d = parseInt(dateParts[2], 10);
+                      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Ags', 'Sep', 'Okt', 'Nov', 'Des'];
+                      displayDate = `${d} ${months[m - 1]} ${y}`;
+                    } else {
+                      displayDate = parsedDate;
+                    }
+                  }
+                  if (parts[1]) {
+                    displayTime = parts[1].substring(0, 5) + ' WIB';
+                  }
+                }
+
+                const isItemDone = ['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(String(item.status || '').toUpperCase());
+                const ttrItemString = isItemDone ? calculateTTR(item.timestamp, item.waktuClose) : null;
+
+                return (
+                  <tr key={idx} className="hover:bg-slate-50/70 group transition-colors">
+                    <td className="px-4 py-3 whitespace-nowrap align-top text-xs text-slate-500">
+                      <div className="font-bold text-slate-800">{displayDate}</div>
+                      {displayTime && (
+                        <div className="flex items-center mt-0.5 text-blue-600 font-semibold"><Icon name="clock" size={10} className="mr-1 text-blue-400" /> {displayTime}</div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 align-top">
+                      <div className="font-bold text-slate-800 text-[13px]">{item.namaPelanggan || 'Tanpa Nama'}</div>
+                      <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                        {item.idPelanggan || '-'} | {toProperCase(item.stasiun)}
+                      </div>
+                      <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                        {(() => {
+                          const woNum = item.noWo || item.no_wo || '';
+                          const isWo = Boolean(woNum) || String(item.tipeVisit || item.tipe_visit || '').toUpperCase().includes('WO');
+                          return isWo ? (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9.5px] font-bold font-mono bg-blue-50 text-blue-700 border border-blue-200/90 shadow-2xs">
+                              {woNum ? `WO: ${woNum}` : 'WO'}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9.5px] font-bold font-mono uppercase bg-purple-50 text-purple-700 border border-purple-200/90 shadow-2xs">
+                              PROAKTIF
+                            </span>
+                          );
+                        })()}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 align-top">
+                      <div className="flex flex-col gap-1.5">
+                        {waLink ? (
+                          <a href={waLink} target="_blank" rel="noreferrer" className="flex items-center text-[11px] text-emerald-600 hover:text-emerald-700 font-semibold transition-colors">
+                            <Icon name="phone" size={10} className="mr-1.5" /> {item.nomorHp}
+                          </a>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 flex items-center"><Icon name="phone" size={10} className="mr-1.5" /> -</span>
+                        )}
+                        {item.latitude && item.longitude ? (
+                          <a href={`https://maps.google.com/?q=${item.latitude},${item.longitude}`} target="_blank" rel="noreferrer" className="flex items-center text-[11px] text-blue-600 hover:text-blue-700 font-semibold transition-colors">
+                            <Icon name="map-pin" size={10} className="mr-1.5" /> Lihat Peta
+                          </a>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 flex items-center"><Icon name="map-pin" size={10} className="mr-1.5" /> -</span>
+                        )}
+                      </div>
+                    </td>
+
+                    <td className="px-4 py-3 align-top min-w-[200px] max-w-[250px]">
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-rose-50 text-rose-700 font-bold text-[9px] uppercase tracking-wider rounded border border-rose-200 mb-2">
+                        <Icon name="alert-triangle" size={10} /> {item.keluhan || 'Tanpa Keluhan'}
+                      </div>
+                      <p className="text-[11px] font-medium text-slate-600 leading-snug whitespace-normal break-words bg-slate-50 p-2.5 rounded-lg border border-slate-100">
+                        {item.catatan || '-'}
+                      </p>
+                    </td>
+
+                    <td className="px-4 py-3 align-top min-w-[200px] max-w-[260px]">
+                      {isItemDone && (item.tindakan || item.perbaikan) ? (
+                        <div className="bg-emerald-50/70 rounded-lg border border-emerald-200/80 p-2 space-y-1.5 shadow-2xs">
+                          {/* Tindakan */}
+                          <div className="flex items-center gap-2">
+                            <span className="w-[62px] py-0.5 text-center text-[8.5px] font-bold text-emerald-700 uppercase tracking-wider shrink-0 bg-emerald-100/80 border border-emerald-200 rounded">
+                              Tindakan
+                            </span>
+                            <span className="text-[11px] font-semibold text-emerald-950 break-words whitespace-normal leading-tight flex-1">
+                              {item.tindakan || item.perbaikan}
+                            </span>
+                          </div>
+
+                          {/* Material Digunakan jika ada */}
+                          {(item.material || item.usedMaterials) && (
+                            <div className="flex items-center gap-2 pt-1.5 border-t border-emerald-200/60">
+                              <span className="w-[62px] py-0.5 text-center text-[8.5px] font-bold text-slate-500 uppercase tracking-wider shrink-0 bg-white border border-slate-200 rounded">
+                                Material
+                              </span>
+                              <span className="text-[11px] font-medium text-slate-700 break-words whitespace-normal leading-tight flex-1">
+                                {item.material || item.usedMaterials}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg border border-dashed border-slate-200 bg-slate-50/50 text-slate-400 text-[10px]">
+                          <Icon name="clock" size={11} className="text-slate-400 shrink-0" />
+                          <span className="font-medium">Belum Diselesaikan</span>
+                        </div>
+                      )}
+                    </td>
+
+                    <td className="px-4 py-3 align-top">
+                      <div className="flex flex-col gap-1 text-[10px] font-mono text-slate-600 bg-slate-50 p-2 rounded-md border border-slate-100 w-max">
+                        <div className="flex justify-between gap-3 border-b border-slate-200 pb-1">
+                          <span className="text-slate-400 font-sans font-bold">ODP</span>
+                          <span className="font-bold text-slate-800 ml-2">{item.kodeOdp || item.odpAktual || '-'} (P.{item.port || item.portOdp || '-'})</span>
+                        </div>
+                        <div className="flex justify-between gap-3">
+                          <span className="text-slate-400 font-sans font-bold">SN</span>
+                          <span className="font-bold text-slate-800 ml-2">{item.snOnt || '-'}</span>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 align-top text-center">
+                      {item.petugas ? (
+                        <div className="flex flex-col items-center mt-1">
+                          <div className="w-7 h-7 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center font-bold text-[11px] mb-1">
+                            {String(item.petugas).charAt(0).toUpperCase()}
+                          </div>
+                          <span className="text-[10px] font-bold text-slate-800">{item.petugas}</span>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col items-center mt-2 opacity-50">
+                          <Icon name="user-minus" size={14} className="text-slate-400 mb-1" />
+                          <span className="text-[9px] font-medium text-slate-400">Belum Ada</span>
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-center align-top w-32">
+                      <div className="flex flex-col gap-2">
+                        {!isItemDone ? (
+                          <button
+                            onClick={() => setResolveTarget(item)}
+                            className="flex items-center justify-center gap-2 w-full py-1.5 bg-amber-50 hover:bg-emerald-50 text-amber-600 hover:text-emerald-600 border border-amber-200 hover:border-emerald-300 rounded-lg transition-all group shadow-sm hover:shadow-md"
+                            title="Klik untuk menyelesaikan tiket"
+                          >
+                            <Icon name="clock" size={14} className="group-hover:hidden" />
+                            <Icon name="check-circle" size={14} className="hidden group-hover:block" />
+                            <span className="text-[9px] font-bold uppercase tracking-wider group-hover:hidden">Tiket Aktif</span>
+                            <span className="text-[9px] font-bold uppercase tracking-wider hidden group-hover:block">Selesaikan</span>
+                          </button>
+                        ) : (
+                          <div className="flex flex-col items-center justify-center gap-1 w-full py-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-[10px] font-bold uppercase shadow-2xs">
+                            <div className="flex items-center gap-1 font-black">
+                              <Icon name="check" size={12} /> Selesai
+                            </div>
+                            {ttrItemString && (
+                              <span className="text-[8.5px] font-bold text-emerald-800 bg-emerald-100/90 border border-emerald-300/80 px-1.5 py-0.5 rounded flex items-center gap-1 normal-case tracking-normal">
+                                <Icon name="clock" size={8} className="text-emerald-600" /> <strong className="font-bold">TTR:</strong> {ttrItemString}
+                              </span>
+                            )}
+                          </div>
+                        )}
+
+                        <button
+                          onClick={() => setDeleteTarget(item)}
+                          className="flex items-center justify-center gap-2 w-full py-1 text-slate-300 hover:text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-100 rounded-lg transition-all text-[9px] font-bold uppercase opacity-0 group-hover:opacity-100"
+                        >
+                          <Icon name="trash-2" size={12} /> Hapus Tiket
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+              {currentDataVisit.length === 0 && enrichedVisitData.length === 0 && (
+                <tr>
+                  <td colSpan="8" className="px-4 py-16 text-center">
+                    <div className="flex flex-col items-center justify-center text-slate-400">
+                      <Icon name="inbox" size={32} className="mb-3 text-slate-300" />
+                      <p className="text-sm font-bold text-slate-500">Belum ada data tiket gangguan di server</p>
+                    </div>
+                  </td>
+                </tr>
+              )}
+              {currentDataVisit.length === 0 && enrichedVisitData.length > 0 && (
+                <tr>
+                  <td colSpan="8" className="px-4 py-16 text-center">
+                    <div className="flex flex-col items-center justify-center text-slate-400">
+                      <Icon name="search" size={32} className="mb-3 text-slate-300" />
+                      <p className="text-sm font-bold text-slate-500">Tidak ada data tiket yang sesuai filter saat ini</p>
+                    </div>
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* PAGINATION FOOTER */}
+        {filteredData.length > 0 && (
+          <div className="bg-white border-t border-slate-100 p-2.5 sm:p-4 flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-4 shrink-0 z-10">
+            <div className="text-[11px] sm:text-xs text-slate-500 font-medium text-center sm:text-left">
+              <span>Menampilkan {filteredData.length > 0 ? startIndexVisit + 1 : 0} - {Math.min(endIndexVisit, filteredData.length)} dari total {filteredData.length} data tiket</span>
+            </div>
+
+            <div className="flex items-center gap-1 sm:gap-1.5 bg-slate-50/80 p-1 sm:p-1.5 rounded-lg border border-slate-100">
+              <button
+                onClick={() => setCurrentPageVisit(prev => Math.max(prev - 1, 1))}
+                disabled={currentPageVisit === 1}
+                className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-md bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-blue-600 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-sm"
+              >
+                <Icon name="chevron-left" size={13} />
+              </button>
+
+              <div className="flex items-center px-0.5 sm:px-1 gap-0.5 sm:gap-1">
+                {Array.from({ length: Math.min(5, totalPagesVisit) }, (_, i) => {
+                  let pageNum;
+                  if (totalPagesVisit <= 5) {
+                    pageNum = i + 1;
+                  } else if (currentPageVisit <= 3) {
+                    pageNum = i + 1;
+                  } else if (currentPageVisit >= totalPagesVisit - 2) {
+                    pageNum = totalPagesVisit - 4 + i;
+                  } else {
+                    pageNum = currentPageVisit - 2 + i;
+                  }
+
+                  return (
+                    <button
+                      key={pageNum}
+                      onClick={() => setCurrentPageVisit(pageNum)}
+                      className={`w-7 h-7 sm:w-8 sm:h-8 text-xs font-bold rounded-md transition-all ${currentPageVisit === pageNum
+                        ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
+                        : 'text-slate-600 hover:bg-white hover:border hover:border-slate-200'
+                        }`}
+                    >
+                      {pageNum}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                onClick={() => setCurrentPageVisit(prev => Math.min(prev + 1, totalPagesVisit))}
+                disabled={currentPageVisit === totalPagesVisit}
+                className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-md bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-blue-600 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-sm"
+              >
+                <Icon name="chevron-right" size={13} />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* ============================================================ */}
+      {/* 3. SECTION KALENDER GANGGUAN PER STASIUN */}
+      {/* ============================================================ */}
+      <div id="section-calendar" className="pt-1">
+        <GangguanCalendarTable
+          visitData={enrichedVisitData}
+          onFilterTicketList={handleFilterFromCalendar}
+        />
+      </div>
+
+      {/* ============================================================ */}
+      {/* 4. SECTION ANALISA & GRAFIK TREN BULANAN */}
+      {/* ============================================================ */}
+      <div id="section-analytics" className="pt-1">
+        <GangguanAnalytics
+          visitData={enrichedVisitData}
+        />
+      </div>
+
+    </div>
+  );
+}

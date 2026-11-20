@@ -1,0 +1,2849 @@
+import { cleanOdpStr, isStationMatch, getWoDispatchBadgeProps } from '../utils';
+import { getGlobalStatusStr } from '../utils/customerHelpers';
+import { getCachedData, setCachedData } from '../utils/cacheManager';
+import { parseSupabasePetugasDocument } from '../utils/supabaseParsers';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import ReactDOM from 'react-dom';
+import { supabase } from '../supabaseClient';
+import { logActivity } from '../services/activityLogService';
+import Icon from './Icon';
+import {
+  formatDateDisplay,
+  toProperCase,
+  cleanDbDate,
+  extractKendalaData,
+  extractPendingData,
+  extractSuspendData
+} from '../utils/customerHelpers.js';
+import {
+  sendTelegramVisitDM,
+  sendTelegramAktivasiDM,
+  sendTelegramDismantleDM
+} from '../services/telegramNotificationService.js';
+import { CustomerCoverageModal } from './CoverageModals.jsx';
+
+// MODAL AKSI (ADD, EDIT, LOG GANGGUAN, DETAIL PELANGGAN)
+// ==========================================
+function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, visitData = [], onGoToHistory, onLocalPelangganUpdate, onLocalVisitUpdate, onLocalWoDispatchAdd, onLocalWoDispatchDelete, woDispatchData = [], petugasList = [], odpData = [], detailPoData = [], currentUser }) {
+  const todayDateStr = useMemo(() => new Date().toISOString().split('T')[0], []);
+
+  const activeUser = useMemo(() => {
+    if (currentUser) return currentUser;
+    try {
+      const stored = localStorage.getItem('otas_user');
+      return stored ? JSON.parse(stored) : null;
+    } catch {
+      return null;
+    }
+  }, [currentUser]);
+
+  const activeReporter = useMemo(() => {
+    if (!activeUser) return 'Superuser';
+    if (activeUser.name || activeUser.nama_lengkap) {
+      return activeUser.name || activeUser.nama_lengkap;
+    }
+    if (activeUser.username) {
+      return activeUser.username.startsWith('@') ? activeUser.username : `@${activeUser.username}`;
+    }
+    return 'Superuser';
+  }, [activeUser]);
+
+  // Cari WO dispatch aktif untuk pelanggan ini dari data.activeWo atau woDispatchData
+  const activeDispatch = useMemo(() => {
+    if (data?.activeWo) {
+      return {
+        id: data.activeWo.id || null,
+        petugas: data.activeWo.petugas || '',
+        username: data.activeWo.username || (data.activeWo.petugas?.startsWith('@') ? data.activeWo.petugas : `@${data.activeWo.petugas}`),
+        tanggal: data.activeWo.tanggal || '',
+        tipe: String(data.activeWo.tipe || 'AKTIVASI').toUpperCase(),
+        status: String(data.activeWo.status || 'DISPATCHED').toUpperCase(),
+        catatan: data.activeWo.catatan || '',
+        alasanDismantle: data.activeWo.alasanDismantle || ''
+      };
+    }
+    const targetId = String(data?.idPelanggan || data?.id_pelanggan || '').trim().toUpperCase();
+    if (!targetId || !woDispatchData || !Array.isArray(woDispatchData)) return null;
+    const found = woDispatchData.find(w => {
+      const wid = String(w.id_pelanggan || w.idPelanggan || '').trim().toUpperCase();
+      const stat = String(w.status_wo || w.statusWo || 'DISPATCHED').toUpperCase();
+      return wid === targetId && stat !== 'DONE' && stat !== 'CANCELLED';
+    });
+    if (!found) return null;
+    const u = found.petugas_username || found.petugas || '';
+    const uname = u ? (u.startsWith('@') ? u : `@${u}`) : '';
+    return {
+      id: found.id,
+      petugas: found.petugas || '',
+      username: uname,
+      tanggal: found.tanggal_wo || found.tanggalWo || '',
+      tipe: String(found.tipe_wo || found.tipeWo || 'AKTIVASI').toUpperCase(),
+      status: String(found.status_wo || found.statusWo || 'DISPATCHED').toUpperCase(),
+      catatan: found.catatan || '',
+      alasanDismantle: found.alasan_dismantle || ''
+    };
+  }, [data, woDispatchData]);
+
+  // Tipe penugasan WO operasional (visit, aktivasi, dismantle)
+  const initialWoTask = useMemo(() => {
+    if (activeDispatch?.tipe) {
+      const t = activeDispatch.tipe.toLowerCase();
+      if (t.includes('dismantle')) return 'dismantle';
+      if (t.includes('visit')) return 'visit';
+      return 'aktivasi';
+    }
+    if (initialTask) return initialTask;
+    const rawAkt = String(data?.aktivasi || '').trim().toLowerCase();
+    const globalStat = String(getGlobalStatusStr(data || {})).toUpperCase();
+    if (rawAkt === 'ready to dismantle' || rawAkt === 'suspend' || rawAkt === 'dismantled' || globalStat.includes('DISMANTLE') || globalStat.includes('SUSPEND')) {
+      return 'dismantle';
+    }
+    if (rawAkt === 'belum' || rawAkt === 'waiting' || rawAkt === 'kendala' || globalStat.includes('KENDALA')) {
+      return 'aktivasi';
+    }
+    return 'visit';
+  }, [initialTask, data, activeDispatch]);
+
+  const [woTaskType, setWoTaskType] = useState(initialWoTask);
+
+  useEffect(() => {
+    if (activeDispatch) {
+      if (activeDispatch.tipe) {
+        const t = activeDispatch.tipe.toLowerCase();
+        if (t.includes('dismantle')) setWoTaskType('dismantle');
+        else if (t.includes('visit')) setWoTaskType('visit');
+        else setWoTaskType('aktivasi');
+      }
+      if (activeDispatch.petugas) {
+        setFormData(prev => ({
+          ...prev,
+          petugas: activeDispatch.petugas,
+          tanggalDismantle: activeDispatch.tanggal ? (activeDispatch.tanggal.includes('T') ? activeDispatch.tanggal.split('T')[0] : activeDispatch.tanggal.split(' ')[0]) : prev.tanggalDismantle,
+          alasanDismantle: activeDispatch.alasanDismantle || prev.alasanDismantle,
+          catatanDismantle: activeDispatch.catatan || prev.catatanDismantle,
+          catatanAktivasi: activeDispatch.catatan || prev.catatanAktivasi
+        }));
+      }
+    } else if (initialTask) {
+      setWoTaskType(initialTask);
+    } else if (data) {
+      const rawAkt = String(data?.aktivasi || '').trim().toLowerCase();
+      const globalStat = String(getGlobalStatusStr(data || {})).toUpperCase();
+      if (rawAkt === 'ready to dismantle' || rawAkt === 'suspend' || rawAkt === 'dismantled' || globalStat.includes('DISMANTLE') || globalStat.includes('SUSPEND')) {
+        setWoTaskType('dismantle');
+      } else if (rawAkt === 'belum' || rawAkt === 'waiting' || rawAkt === 'kendala' || globalStat.includes('KENDALA')) {
+        setWoTaskType('aktivasi');
+      } else {
+        setWoTaskType('visit');
+      }
+    }
+  }, [initialTask, data, activeDispatch]);
+
+  const initialPendingInfo = useMemo(() => extractPendingData(data), [data]);
+  const initialKendalaInfo = useMemo(() => extractKendalaData(data), [data]);
+  const initialSuspendInfo = useMemo(() => extractSuspendData(data), [data]);
+
+  const [formData, setFormData] = useState({
+    idPelanggan: data?.idPelanggan || '',
+    namaPelanggan: data?.namaPelanggan || '',
+    namaSales: data?.namaSales || '',
+    alamat: data?.alamat || '',
+    stasiun: data?.stasiun || '',
+    nomorHp: data?.nomorHp || '',
+    odpAktual: data?.odpAktual || data?.odp || data?.kodeOdp || '',
+    portOdp: data?.portOdp || '',
+    kabelPrecon: data?.kabelPrecon || data?.kabel_precon || data?.pemakaian_precon || '',
+    tahapPembangunan: data?.tahapPembangunan || data?.tahap_pembangunan || '',
+    snOnt: data?.snOnt || '',
+    latitude: data?.latitude || '',
+    longitude: data?.longitude || '',
+    aktivasi: data?.aktivasi || '',
+    catatan: data?.catatan || '', // Field Catatan Pelanggan Baru
+    catatanPending: data?.catatanPending || (String(getGlobalStatusStr(data || {})).toUpperCase() === 'PENDING' ? (data?.issueKendala || initialPendingInfo.note || '') : ''),
+    catatanWaiting: data?.catatanWaiting || (String(getGlobalStatusStr(data || {})).toUpperCase() === 'WAITING' ? (data?.catatan || '') : ''),
+    catatanSuspend: data?.catatanSuspend || data?.catatan_suspend || initialSuspendInfo.note || '',
+    reporterSuspend: data?.reporterSuspend || data?.reporter_suspend || initialSuspendInfo.reporter || '',
+    tanggalSuspend: (data?.tanggalSuspend || data?.tanggal_suspend || initialSuspendInfo.date) ? (String(data?.tanggalSuspend || data?.tanggal_suspend || initialSuspendInfo.date).includes('T') ? String(data?.tanggalSuspend || data?.tanggal_suspend || initialSuspendInfo.date).split('T')[0] : String(data?.tanggalSuspend || data?.tanggal_suspend || initialSuspendInfo.date).split(' ')[0]) : todayDateStr,
+    issueKendala: data?.issueKendala || initialKendalaInfo.issue || '',
+    reporterPending: data?.reporterPending || data?.reporter_pending || initialPendingInfo.reporter || '',
+    tanggalPending: (data?.tanggalPending || data?.tanggal_pending || initialPendingInfo.date) ? (String(data?.tanggalPending || data?.tanggal_pending || initialPendingInfo.date).includes('T') ? String(data?.tanggalPending || data?.tanggal_pending || initialPendingInfo.date).split('T')[0] : String(data?.tanggalPending || data?.tanggal_pending || initialPendingInfo.date).split(' ')[0]) : todayDateStr,
+    reporterKendala: data?.reporterKendala || data?.reporter_kendala || initialKendalaInfo.reporter || '',
+    tanggalKendala: (data?.tanggalKendala || data?.tanggal_kendala || initialKendalaInfo.date) ? (String(data?.tanggalKendala || data?.tanggal_kendala || initialKendalaInfo.date).includes('T') ? String(data?.tanggalKendala || data?.tanggal_kendala || initialKendalaInfo.date).split('T')[0] : String(data?.tanggalKendala || data?.tanggal_kendala || initialKendalaInfo.date).split(' ')[0]) : todayDateStr,
+    keluhan: 'Modem LOS / Nyala Merah',
+    catatanKendala: '',
+    petugas: activeDispatch?.petugas || data?.activeWo?.petugas || data?.petugasIkr || data?.petugasAktivasi || '',
+    petugasIkr: data?.petugasIkr || '',
+    ikrPartner: data?.ikrPartner || data?.ikr_partner || '',
+    petugasAktivasi: data?.petugasAktivasi || '',
+    tglIkr: data?.tglIkr ? (String(data.tglIkr).includes('T') ? data.tglIkr.split('T')[0] : String(data.tglIkr).split(' ')[0]) : todayDateStr,
+    tanggalDismantle: (activeDispatch?.tanggal || data?.tanggalDismantle) ? (String(activeDispatch?.tanggal || data.tanggalDismantle).includes('T') ? String(activeDispatch?.tanggal || data.tanggalDismantle).split('T')[0] : String(activeDispatch?.tanggal || data.tanggalDismantle).split(' ')[0]) : '',
+    reasonDismantle: data?.reasonDismantle || '',
+    alasanDismantle: activeDispatch?.alasanDismantle || 'Permintaan Berhenti Langganan',
+    catatanAktivasi: activeDispatch?.tipe === 'AKTIVASI' ? (activeDispatch.catatan || '') : '',
+    catatanDismantle: activeDispatch?.tipe === 'DISMANTLE' ? (activeDispatch.catatan || '') : ''
+  });
+
+  const [isSaving, setIsSaving] = useState(false);
+  const [isSuccess, setIsSuccess] = useState(false);
+  const [message, setMessage] = useState(null);
+
+  const [internalData, setInternalData] = useState(data || {});
+  const [editingField, setEditingField] = useState(null);
+  const [editValue, setEditValue] = useState('');
+  const [showCoveragePopup, setShowCoveragePopup] = useState(false);
+  const [showConfirmDeleteWo, setShowConfirmDeleteWo] = useState(false);
+
+  // Sinkronkan internalData saat prop data diperbarui
+  useEffect(() => {
+    if (data) setInternalData(data);
+  }, [data]);
+
+  // State asynchronous untuk mengambil tahap_pembangunan ODP jika tidak ada di memori
+  const [asyncOdpTahap, setAsyncOdpTahap] = useState(null);
+
+  // Mencari data ODP di odpData lokal secara instan
+  const matchedOdpFromLocal = useMemo(() => {
+    const rawOdpStr = String(internalData.kodeOdp || internalData.odpAktual || internalData.odp || data?.odpAktual || data?.odp || data?.kodeOdp || '').trim();
+    if (!rawOdpStr || !odpData || !odpData.length) return null;
+    const cleanKey = cleanOdpStr(rawOdpStr);
+    const simpleKey = rawOdpStr.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+
+    return odpData.find(o => {
+      const k1 = cleanOdpStr(o.kodeOdp || o.kode_odp || o.label);
+      if (k1 && k1 === cleanKey) return true;
+      const k2 = String(o.label || o.kodeOdp || o.kode_odp || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+      return Boolean(k2 && k2 === simpleKey);
+    }) || null;
+  }, [internalData.kodeOdp, internalData.odpAktual, internalData.odp, data, odpData]);
+
+  // Fetch ke Supabase 'odp' jika belum ditemukan di odpData lokal
+  useEffect(() => {
+    const rawOdpStr = String(internalData.kodeOdp || internalData.odpAktual || internalData.odp || data?.odpAktual || data?.odp || data?.kodeOdp || '').trim();
+    if (!rawOdpStr) {
+      setAsyncOdpTahap(null);
+      return;
+    }
+
+    if (matchedOdpFromLocal && (matchedOdpFromLocal.tahapPembangunan || matchedOdpFromLocal.tahap_pembangunan)) {
+      setAsyncOdpTahap(matchedOdpFromLocal.tahapPembangunan || matchedOdpFromLocal.tahap_pembangunan);
+      return;
+    }
+
+    let isMounted = true;
+    const fetchTahapFromDb = async () => {
+      try {
+        const { data: dbOdp } = await supabase
+          .from('odp')
+          .select('tahap_pembangunan,kode_odp,label')
+          .or(`kode_odp.eq.${rawOdpStr},label.eq.${rawOdpStr}`)
+          .limit(1)
+          .maybeSingle();
+
+        if (isMounted && dbOdp && dbOdp.tahap_pembangunan) {
+          setAsyncOdpTahap(dbOdp.tahap_pembangunan);
+        }
+      } catch (_e) { }
+    };
+
+    fetchTahapFromDb();
+    return () => { isMounted = false; };
+  }, [internalData.kodeOdp, internalData.odpAktual, internalData.odp, data, matchedOdpFromLocal]);
+
+  // Tahap Pembangunan efektif dari kode ODP (prioritas ODP, fallback internalData / data)
+  const effectiveTahapPembangunan = useMemo(() => {
+    if (matchedOdpFromLocal && (matchedOdpFromLocal.tahapPembangunan || matchedOdpFromLocal.tahap_pembangunan)) {
+      return matchedOdpFromLocal.tahapPembangunan || matchedOdpFromLocal.tahap_pembangunan;
+    }
+    if (asyncOdpTahap) {
+      return asyncOdpTahap;
+    }
+    return internalData.tahapPembangunan || internalData.tahap_pembangunan || data?.tahapPembangunan || data?.tahap_pembangunan || '-';
+  }, [matchedOdpFromLocal, asyncOdpTahap, internalData.tahapPembangunan, internalData.tahap_pembangunan, data]);
+
+  // Opsi tahap pembangunan resmi dari PO Release milik stasiun pelanggan ini
+  const customerStationTahapOptions = useMemo(() => {
+    const custStation = internalData.stasiun || data?.stasiun;
+    let poList = (detailPoData && detailPoData.length > 0)
+      ? detailPoData
+      : (getCachedData('otas_po_release_cache') || getCachedData('otas_detail_po_cache') || []);
+
+    if (custStation) {
+      poList = poList.filter(p => isStationMatch(p.stasiun, custStation));
+    }
+    const set = new Set();
+    poList.forEach(p => {
+      const t = String(p.tahapPembangunan || p.tahap_pembangunan || '').trim();
+      if (t) set.add(t);
+    });
+    // Fallback jika belum terload dari PO Release
+    if (set.size === 0 && odpData && odpData.length > 0) {
+      let filteredOdp = odpData;
+      if (custStation) {
+        filteredOdp = odpData.filter(o => isStationMatch(o.stasiun, custStation));
+      }
+      filteredOdp.forEach(o => {
+        const t = String(o.tahapPembangunan || o.tahap_pembangunan || '').trim();
+        if (t) set.add(t);
+      });
+    }
+    return Array.from(set).sort();
+  }, [internalData.stasiun, data?.stasiun, detailPoData, odpData]);
+
+  // Fungsi memicu modal konfirmasi kustom pembatalan WO
+  const handleDeleteWo = () => {
+    if (!activeDispatch) return;
+    setShowConfirmDeleteWo(true);
+  };
+
+  // Eksekusi membatalkan & menghapus penugasan WO dari log_wo_dispatch
+  const executeDeleteWo = async () => {
+    if (!activeDispatch) return;
+    const custId = data?.idPelanggan || internalData?.idPelanggan || '';
+
+    setIsSaving(true);
+    setMessage(null);
+
+    try {
+      const targetId = String(custId).trim().toUpperCase();
+      let delQuery = supabase.from('log_wo_dispatch').delete();
+      if (activeDispatch.id) {
+        delQuery = delQuery.eq('id', activeDispatch.id);
+      } else {
+        delQuery = delQuery.eq('id_pelanggan', targetId);
+      }
+      const { error: sbErr } = await delQuery;
+      if (sbErr) throw sbErr;
+
+      // Jika WO Dismantle, bersihkan juga wo_dismantle di data_pelanggan
+      if (activeDispatch?.tipe === 'DISMANTLE') {
+        try {
+          const { error: resetErr } = await supabase.from('data_pelanggan').update({ wo_dismantle: null }).eq('id_pelanggan', targetId);
+          if (resetErr && resetErr.code === '42703') {
+            await supabase.from('data_pelanggan').update({ reason_dismantle: null }).eq('id_pelanggan', targetId);
+          }
+        } catch (_e) { }
+      }
+
+      // Update state lokal & cache
+      if (onLocalWoDispatchDelete) {
+        onLocalWoDispatchDelete(activeDispatch.id || targetId);
+      }
+      if (onLocalPelangganUpdate) {
+        onLocalPelangganUpdate([{
+          ...data,
+          ...internalData,
+          activeWo: null,
+          woDismantle: null
+        }]);
+      }
+
+      // Audit Trail Log ke activity_logs
+      logActivity({
+        module: 'Penugasan WO',
+        action: 'BATALKAN_WO',
+        description: `Membatalkan penugasan WO (${activeDispatch?.tipe || 'WO'}) untuk pelanggan ${targetId} (${data?.namaPelanggan || internalData?.namaPelanggan || ''})`,
+        metadata: {
+          idPelanggan: targetId,
+          namaPelanggan: data?.namaPelanggan || internalData?.namaPelanggan,
+          tipe: activeDispatch?.tipe,
+          petugas: activeDispatch?.petugas
+        }
+      });
+
+      setShowConfirmDeleteWo(false);
+      setIsSaving(false);
+      setIsSuccess(true);
+      setTimeout(() => onClose(false), 1200);
+    } catch (err) {
+      console.error("Gagal menghapus penugasan WO:", err);
+      setIsSaving(false);
+      setShowConfirmDeleteWo(false);
+      setMessage({ type: 'error', text: err.message || 'Gagal menghapus penugasan WO' });
+    }
+  };
+
+  // Status tampilan global untuk badge profil
+  const displayStatusStr = useMemo(() => {
+    const rawAkt = String(internalData?.aktivasi || '').trim().toLowerCase();
+    const globalStat = String(getGlobalStatusStr(internalData || {})).toUpperCase();
+    if (globalStat.includes('KENDALA')) return 'KENDALA';
+    if (rawAkt === 'sudah') return 'AKTIF';
+    if (rawAkt === 'belum') return 'WAITING';
+    if (rawAkt === 'kendala') return 'KENDALA';
+    if (rawAkt === 'ready to dismantle') return 'READY TO DISMANTLE';
+    if (rawAkt === 'dismantled') return 'DISMANTLED';
+    if (rawAkt === 'suspend') return 'SUSPEND';
+    return getGlobalStatusStr(internalData || {});
+  }, [internalData]);
+
+  // <--- STATE UNTUK DROPDOWN PETUGAS (DITARGETKAN KE TABEL 'petugas' AGAR MEMILIKI CHAT_ID & USERNAME TELEGRAM)
+  const [isPetugasOpen, setIsPetugasOpen] = useState(false);
+  const [petugasSearch, setPetugasSearch] = useState('');
+  const [directPetugasList, setDirectPetugasList] = useState([]);
+
+  // Ambil langsung dari tabel 'petugas' saat modal terbuka agar list teknisi terjamin lengkap dengan chatId & username Telegram
+  useEffect(() => {
+    let isMounted = true;
+    const fetchDirectPetugas = async () => {
+      try {
+        const { data: dbPetugas, error } = await supabase
+          .from('petugas')
+          .select('*')
+          .order('nama', { ascending: true });
+        if (!error && dbPetugas && dbPetugas.length > 0 && isMounted) {
+          const parsed = dbPetugas.map(parseSupabasePetugasDocument);
+          setDirectPetugasList(parsed);
+          setCachedData('otas_teknisi_cache', parsed);
+        }
+      } catch (err) {
+        console.warn('Fetch direct petugas modal error:', err);
+      }
+    };
+    fetchDirectPetugas();
+    return () => { isMounted = false; };
+  }, []);
+
+  const effectivePetugasList = useMemo(() => {
+    if (directPetugasList && directPetugasList.length > 0) return directPetugasList;
+    if (petugasList && Array.isArray(petugasList) && petugasList.length > 0 && petugasList.some(t => t.chatId || t.chat_id)) {
+      return petugasList;
+    }
+    try {
+      const cached = getCachedData('otas_teknisi_cache');
+      if (cached && Array.isArray(cached) && cached.length > 0 && cached.some(t => t.chatId || t.chat_id)) return cached;
+    } catch (e) { }
+    return (petugasList && petugasList.length > 0) ? petugasList : [];
+  }, [directPetugasList, petugasList]);
+
+  const filteredPetugasForLog = useMemo(() => {
+    if (!effectivePetugasList || !Array.isArray(effectivePetugasList)) return [];
+    if (!petugasSearch.trim()) return effectivePetugasList;
+    const q = petugasSearch.toLowerCase().trim();
+    return effectivePetugasList.filter(ptg => {
+      const nama = String(ptg.nama || '').toLowerCase();
+      const username = String(ptg.username || '').toLowerCase();
+      const stasiun = String(ptg.stasiun || '').toLowerCase();
+      return nama.includes(q) || username.includes(q) || stasiun.includes(q);
+    });
+  }, [effectivePetugasList, petugasSearch]);
+
+  const selectedPetugasObj = useMemo(() => {
+    if (!formData.petugas || !effectivePetugasList || effectivePetugasList.length === 0) return null;
+    const pName = String(formData.petugas).trim().toLowerCase();
+    const cleanP = pName.replace(/^@/, '');
+    const firstWord = cleanP.split(' ')[0];
+    const matches = effectivePetugasList.filter(t =>
+      String(t.nama || '').trim().toLowerCase() === pName ||
+      String(t.username || '').replace(/^@/, '').toLowerCase() === cleanP ||
+      String(t.id || '') === pName
+    );
+    if (matches.length > 0) {
+      return matches.find(t => Boolean(t.chatId || t.chat_id)) || matches[0];
+    }
+    // Fallback: pencocokan parsial jika ada perbedaan nama panggilan atau format username
+    const partialMatches = effectivePetugasList.filter(t => {
+      const tNama = String(t.nama || '').toLowerCase();
+      const tUser = String(t.username || '').replace(/^@/, '').toLowerCase();
+      return (
+        (tNama && cleanP && (tNama.includes(cleanP) || cleanP.includes(tNama))) ||
+        (tUser && cleanP && (tUser.includes(cleanP) || cleanP.includes(tUser))) ||
+        (firstWord.length >= 3 && (tNama.includes(firstWord) || tUser.includes(firstWord)))
+      );
+    });
+    if (partialMatches.length > 0) {
+      return partialMatches.find(t => Boolean(t.chatId || t.chat_id)) || partialMatches[0];
+    }
+    return null;
+  }, [formData.petugas, effectivePetugasList]);
+
+  // STATE UNTUK CUSTOM DROPDOWN KELUHAN
+  const [isKeluhanOpen, setIsKeluhanOpen] = useState(false);
+  const keluhanOptionsList = [
+    "Modem LOS / Nyala Merah",
+    "Tidak Ada Internet",
+    "Koneksi Putus-Putus / Lambat",
+    "Kabel Putus / Jatuh",
+    "Perangkat Mati / Modem Rusak",
+    "Tindak Lanjut Visit Teknisi",
+    "Lainnya"
+  ];
+
+  // STATE UNTUK CUSTOM DROPDOWN STASIUN (ADD/EDIT)
+  const [isStationOpen, setIsStationOpen] = useState(false);
+  const stationOptionsList = [
+    "Alastua", "Brumbung", "Kalibodri", "Kaliwungu",
+    "Kradenan", "Krengseng", "Randublatung", "Semarang Tawang",
+    "Sulur", "Wadu", "Weleri"
+  ];
+
+  // STATE UNTUK CUSTOM DROPDOWN STATUS PELANGGAN (EDIT/ADD)
+  const [isStatusOpen, setIsStatusOpen] = useState(false);
+  const statusTriggerRef = useRef(null);
+  const [statusDropdownPos, setStatusDropdownPos] = useState({ top: 0, bottom: 0, left: 0, width: 0, maxHeight: 320, openUp: false });
+
+  const updateStatusDropdownPos = useCallback(() => {
+    if (statusTriggerRef.current) {
+      const rect = statusTriggerRef.current.getBoundingClientRect();
+      const zoom = parseFloat(window.getComputedStyle(document.body).zoom) || 1;
+
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const spaceAbove = rect.top;
+      // Buka ke atas jika ruang di bawah tombol kurang dari 300px dan ruang atas lebih luas
+      const openUp = spaceBelow < 300 && spaceAbove > spaceBelow;
+
+      // Konversi koordinat viewport ke zoom coordinates document.body agar pas sempurna
+      const adjustedLeft = rect.left / zoom;
+      const adjustedWidth = rect.width / zoom;
+      const adjustedTop = (rect.bottom + 6) / zoom;
+      const adjustedBottom = (window.innerHeight - rect.top + 6) / zoom;
+      const maxH = openUp ? Math.min(340, (spaceAbove - 20) / zoom) : Math.min(340, (spaceBelow - 20) / zoom);
+
+      setStatusDropdownPos({
+        top: adjustedTop,
+        bottom: adjustedBottom,
+        left: adjustedLeft,
+        width: adjustedWidth,
+        maxHeight: maxH,
+        openUp
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isStatusOpen) return;
+    updateStatusDropdownPos();
+
+    const handleScrollOrResize = () => updateStatusDropdownPos();
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    window.addEventListener('resize', handleScrollOrResize);
+    return () => {
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.removeEventListener('resize', handleScrollOrResize);
+    };
+  }, [isStatusOpen, updateStatusDropdownPos]);
+
+  const statusOptions = [
+    { value: 'Sudah', label: 'Aktif (Sudah)', bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-200', icon: 'check-circle' },
+    { value: 'Belum', label: 'Waiting (Belum Aktif)', bg: 'bg-amber-50', text: 'text-amber-700', border: 'border-amber-200', icon: 'clock' },
+    { value: 'Pending', label: 'Pending', bg: 'bg-blue-50', text: 'text-blue-700', border: 'border-blue-200', icon: 'hourglass' },
+    { value: 'Suspend', label: 'Suspend', bg: 'bg-orange-50', text: 'text-orange-600', border: 'border-orange-200', icon: 'pause-circle' },
+    { value: 'Ready To Dismantle', label: 'Ready To Dismantle', bg: 'bg-orange-50', text: 'text-orange-800', border: 'border-orange-200', icon: 'alert-triangle' },
+    { value: 'Dismantled', label: 'Dismantled', bg: 'bg-slate-100', text: 'text-slate-700', border: 'border-slate-300', icon: 'x-circle' },
+    { value: 'Kendala', label: 'Kendala', bg: 'bg-rose-50', text: 'text-rose-700', border: 'border-rose-200', icon: 'alert-circle' }
+  ];
+
+  const currentStatusOption = statusOptions.find(opt => {
+    const val = String(formData.aktivasi || '').trim().toUpperCase();
+    const optVal = String(opt.value).toUpperCase();
+    if (optVal === val) return true;
+    if (val === 'WAITING' && optVal === 'BELUM') return true;
+    if (val === 'AKTIF' && optVal === 'SUDAH') return true;
+    return false;
+  }) || {
+    label: '-- Pilih Status --', bg: 'bg-slate-50', text: 'text-slate-500', border: 'border-slate-200', icon: 'help-circle'
+  };
+
+  const currentNormStatus = useMemo(() => {
+    const val = String(formData.aktivasi !== undefined ? formData.aktivasi : (data?.aktivasi || '')).trim().toUpperCase();
+    if (val === 'PENDING') return 'PENDING';
+    if (val === 'KENDALA' || val.includes('KENDALA')) return 'KENDALA';
+    if (val === 'READY TO DISMANTLE' || val === 'DISMANTLING') return 'READY TO DISMANTLE';
+    if (val === 'DISMANTLED' || val === 'DISMANTLE') return 'DISMANTLED';
+    if (val === 'SUSPEND') return 'SUSPEND';
+    if (val === 'SUDAH' || val === 'AKTIF') return 'AKTIF';
+    if (val === 'BELUM' || val === 'WAITING') return 'WAITING';
+    const globalStat = String(getGlobalStatusStr(data || {})).toUpperCase();
+    if (globalStat.includes('KENDALA')) return 'KENDALA';
+    if (globalStat.includes('PENDING')) return 'PENDING';
+    if (globalStat.includes('DISMANTLE')) return 'READY TO DISMANTLE';
+    if (globalStat.includes('SUSPEND')) return 'SUSPEND';
+    if (globalStat.includes('AKTIF')) return 'AKTIF';
+    return 'WAITING';
+  }, [formData.aktivasi, data]);
+
+  // Dismantle hanya berlaku untuk status READY TO DISMANTLE dan DISMANTLED (SUSPEND BUKAN dismantle)
+  const isDismantleStatus = useMemo(() => {
+    return currentNormStatus === 'READY TO DISMANTLE' || currentNormStatus === 'DISMANTLED';
+  }, [currentNormStatus]);
+
+  const riwayatSelesai = useMemo(() => {
+    if (!visitData || !Array.isArray(visitData)) return [];
+    return visitData.filter(v => String(v.idPelanggan) === String(data?.idPelanggan) && v.status === 'DONE');
+  }, [visitData, data]);
+
+  useEffect(() => {
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = 'auto'; };
+  }, []);
+
+  let title = ""; let icon = "";
+  if (type === 'edit') { title = "Edit Data Pelanggan"; icon = "edit"; }
+  else if (type === 'add') { title = "Tambah Pelanggan Baru"; icon = "user-plus"; }
+  else if (type === 'log') {
+    if (woTaskType === 'aktivasi') { title = "Penugasan WO: Aktivasi / IKR Baru"; icon = "zap"; }
+    else if (woTaskType === 'dismantle') { title = "Penugasan WO: Dismantle / Tarik Perangkat"; icon = "package-minus"; }
+    else { title = "Penugasan WO: Visit / Gangguan"; icon = "wrench"; }
+  }
+  else if (type === 'detail') { title = "Detail Profil Pelanggan"; icon = "user"; }
+
+  const formatDateStr = (dateStr) => {
+    if (!dateStr) return '-';
+    return formatDateDisplay(dateStr) || dateStr;
+  };
+
+  const getDriveDirectUrl = (url) => {
+    if (!url) return null;
+    const match = url.match(/[-\w]{25,}/);
+    if (match) return `https://drive.google.com/thumbnail?id=${match[0]}&sz=w800`;
+    return url;
+  };
+
+  const handleInlineEdit = (fieldKey, value) => {
+    setEditingField(fieldKey);
+    setEditValue((value === '-' ? '' : value) || '');
+  };
+
+  const saveInlineEdit = async (fieldKey) => {
+    if (editValue === (internalData[fieldKey] || '')) {
+      setEditingField(null);
+      return;
+    }
+
+    setIsSaving(true);
+
+    const payload = { ...internalData, [fieldKey]: editValue };
+    if (fieldKey === 'aktivasi') payload.ikr = editValue;
+    if (fieldKey === 'odpAktual' && editValue) {
+      const cleanKey = cleanOdpStr(editValue);
+      const simpleKey = String(editValue).replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+      const matched = odpData?.find(o => {
+        const k1 = cleanOdpStr(o.kodeOdp || o.kode_odp || o.label);
+        if (k1 && k1 === cleanKey) return true;
+        const k2 = String(o.label || o.kodeOdp || o.kode_odp || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+        return Boolean(k2 && k2 === simpleKey);
+      });
+      if (matched && (matched.tahapPembangunan || matched.tahap_pembangunan)) {
+        payload.tahapPembangunan = matched.tahapPembangunan || matched.tahap_pembangunan;
+      }
+    }
+
+    try {
+      const formatTgl = (tgl) => {
+        if (!tgl) return '';
+        if (tgl.includes('T')) {
+          let f = tgl.replace('T', ' ');
+          if (f.length === 16) f += ':00';
+          return f;
+        }
+        return tgl;
+      };
+
+      let finalAktivasi = payload.aktivasi;
+      let finalIkr = payload.ikr;
+      if (finalAktivasi === 'Waiting') { finalAktivasi = 'Belum'; finalIkr = 'Belum'; }
+      else if (finalAktivasi === 'Aktif') { finalAktivasi = 'Sudah'; finalIkr = 'Sudah'; }
+
+      const isWaitingStatus = String(finalAktivasi || '').trim().toUpperCase() === 'WAITING' || String(finalAktivasi || '').trim().toUpperCase() === 'BELUM';
+      const isPendingStatus = String(finalAktivasi || '').trim().toUpperCase() === 'PENDING';
+      const isKendalaStatus = String(finalAktivasi || '').trim().toUpperCase() === 'KENDALA';
+      const isSuspendStatus = String(finalAktivasi || '').trim().toUpperCase() === 'SUSPEND';
+
+      const finalInlineRepPending = isPendingStatus
+        ? ((payload.reporterPending && payload.reporterPending !== initialPendingInfo.reporter) ? payload.reporterPending : (activeReporter || payload.reporterPending || 'Superuser'))
+        : null;
+      const finalInlineTglPending = isPendingStatus
+        ? todayDateStr
+        : null;
+
+      const finalInlineRepKendala = isKendalaStatus
+        ? ((payload.reporterKendala && payload.reporterKendala !== initialKendalaInfo.reporter) ? payload.reporterKendala : (activeReporter || payload.reporterKendala || 'Superuser'))
+        : null;
+      const finalInlineTglKendala = isKendalaStatus
+        ? todayDateStr
+        : null;
+
+      const finalInlineRepSuspend = isSuspendStatus
+        ? ((payload.reporterSuspend && payload.reporterSuspend !== initialSuspendInfo.reporter) ? payload.reporterSuspend : (activeReporter || payload.reporterSuspend || 'Superuser'))
+        : null;
+      const finalInlineTglSuspend = isSuspendStatus
+        ? todayDateStr
+        : null;
+
+      const updateData = {
+        nomor_hp: payload.nomorHp,
+        alamat: payload.alamat,
+        latitude: payload.latitude ? String(payload.latitude).replace(/^'+/, '').trim().replace(',', '.') : null,
+        longitude: payload.longitude ? String(payload.longitude).replace(/^'+/, '').trim().replace(',', '.') : null,
+        odp: payload.odpAktual,
+        port_odp: payload.portOdp,
+        sn_ont: payload.snOnt,
+        kabel_precon: payload.kabelPrecon,
+        status_aktivasi: finalAktivasi,
+        status_ikr: finalIkr,
+        tgl_aktivasi: formatTgl(payload.tglAktivasi),
+        tgl_ikr: formatTgl(payload.tglIkr),
+        petugas_aktivasi: payload.petugasAktivasi,
+        petugas_ikr: payload.petugasIkr,
+        catatan: isWaitingStatus ? (payload.catatanWaiting || payload.catatan || null) : (payload.catatan || null),
+        catatan_pending: isPendingStatus ? (payload.catatanPending || null) : null,
+        reporter_pending: finalInlineRepPending,
+        tanggal_pending: isPendingStatus ? cleanDbDate(finalInlineTglPending || todayDateStr) : null,
+        issue_kendala: isKendalaStatus ? (payload.issueKendala || null) : (isWaitingStatus ? null : (payload.issueKendala || null)),
+        tanggal_kendala: isKendalaStatus ? cleanDbDate(finalInlineTglKendala || todayDateStr) : null,
+        reporter_kendala: finalInlineRepKendala,
+        tanggal_dismantle: isDismantleStatus ? cleanDbDate(payload.tanggalDismantle || todayDateStr) : null,
+        reason_dismantle: isDismantleStatus ? (payload.reasonDismantle || null) : null,
+        catatan_suspend: isSuspendStatus ? (payload.catatanSuspend || null) : null,
+        reporter_suspend: isSuspendStatus ? finalInlineRepSuspend : null,
+        tanggal_suspend: isSuspendStatus ? cleanDbDate(finalInlineTglSuspend || todayDateStr) : null
+      };
+      if (payload.namaSales !== undefined) updateData.nama_sales = payload.namaSales;
+      if (payload.stasiun !== undefined) updateData.stasiun = payload.stasiun;
+      if (payload.namaPelanggan !== undefined) updateData.nama_pelanggan = payload.namaPelanggan;
+      if (payload.tahapPembangunan !== undefined) updateData.tahap_pembangunan = payload.tahapPembangunan;
+      if (payload.ikrPartner !== undefined) updateData.ikr_partner = payload.ikrPartner;
+
+      let { error } = await supabase.from('data_pelanggan').update(updateData).eq('id_pelanggan', payload.idPelanggan);
+      if (error && (error.code === '42703' || error.code === 'PGRST204' || String(error.message || '').includes('catatan_pending') || String(error.message || '').includes('catatan_suspend') || String(error.message || '').includes('reporter_suspend') || String(error.message || '').includes('reporter_pending'))) {
+        const fallbackData = { ...updateData };
+        delete fallbackData.catatan_pending;
+        delete fallbackData.reporter_pending;
+        delete fallbackData.tanggal_pending;
+        delete fallbackData.catatan_suspend;
+        delete fallbackData.reporter_suspend;
+        delete fallbackData.tanggal_suspend;
+        if (isPendingStatus && payload.catatanPending) {
+          fallbackData.issue_kendala = payload.catatanPending;
+        }
+        const res = await supabase.from('data_pelanggan').update(fallbackData).eq('id_pelanggan', payload.idPelanggan);
+        error = res.error;
+      }
+
+      if (error) throw error;
+
+      setIsSaving(false);
+      const safeUpdatedLocal = {
+        ...payload,
+        catatanWaiting: isWaitingStatus ? (payload.catatanWaiting || payload.catatan || '') : (payload.catatanWaiting || ''),
+        catatan: isWaitingStatus ? (payload.catatanWaiting || payload.catatan || '') : (payload.catatan || ''),
+        catatanPending: isPendingStatus ? (payload.catatanPending || '') : '',
+        reporterPending: isPendingStatus ? (finalInlineRepPending || '') : '',
+        tanggalPending: isPendingStatus ? (finalInlineTglPending || '') : '',
+        reporter_pending: isPendingStatus ? (finalInlineRepPending || '') : '',
+        tanggal_pending: isPendingStatus ? (finalInlineTglPending || '') : '',
+        catatanSuspend: isSuspendStatus ? (payload.catatanSuspend || '') : '',
+        reporterSuspend: isSuspendStatus ? (finalInlineRepSuspend || '') : '',
+        tanggalSuspend: isSuspendStatus ? (finalInlineTglSuspend || '') : '',
+        reporter_suspend: isSuspendStatus ? (finalInlineRepSuspend || '') : '',
+        tanggal_suspend: isSuspendStatus ? (finalInlineTglSuspend || '') : '',
+        issueKendala: isWaitingStatus ? '' : (payload.issueKendala || ''),
+        reporterKendala: isKendalaStatus ? (finalInlineRepKendala || '') : '',
+        tanggalKendala: isKendalaStatus ? (finalInlineTglKendala || '') : '',
+        reporter_kendala: isKendalaStatus ? (finalInlineRepKendala || '') : '',
+        tanggal_kendala: isKendalaStatus ? (finalInlineTglKendala || '') : ''
+      };
+      if (onLocalPelangganUpdate) onLocalPelangganUpdate([safeUpdatedLocal]);
+      setInternalData(safeUpdatedLocal);
+      setEditingField(null);
+
+      // Audit Trail Log ke activity_logs
+      try {
+        const isStatusField = editingField === 'aktivasi' || editingField === 'ikr';
+        const oldVal = internalData[editingField];
+        const newVal = payload[editingField];
+        logActivity({
+          module: 'Data Pelanggan',
+          action: isStatusField ? 'UPDATE_STATUS' : 'UPDATE_PELANGGAN',
+          description: isStatusField
+            ? `Mengubah status "${editingField}" pelanggan ${payload.idPelanggan} (${payload.namaPelanggan || ''}) dari "${oldVal || '-'}" menjadi "${newVal || '-'}" (Detail Modal)`
+            : `Memperbarui field "${editingField}" pada pelanggan ${payload.idPelanggan} (${payload.namaPelanggan || ''}) (Detail Modal)`,
+          metadata: {
+            idPelanggan: payload.idPelanggan,
+            namaPelanggan: payload.namaPelanggan,
+            field: editingField,
+            nilaiSebelumnya: oldVal || null,
+            nilaiBaru: newVal || null
+          }
+        });
+      } catch (logErr) {
+        console.warn('Gagal mencatat log detail edit:', logErr);
+      }
+    } catch (err) {
+      setIsSaving(false);
+      setMessage({ type: 'error', text: 'Database Error: ' + err.message });
+    }
+  };
+
+  const renderEditableDetailRow = ({ label, fieldKey, fullWidth = false, options = null, type = 'text', readOnly = false, valueOverride = null }) => {
+    const isEditing = editingField === fieldKey;
+    const value = valueOverride !== null ? valueOverride : internalData[fieldKey];
+
+    return (
+      <div className={`flex flex-col border-b border-slate-100 pb-2 relative group min-w-0 ${fullWidth ? 'col-span-2' : ''}`}>
+        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">{label}</span>
+        {isEditing ? (
+          <div className="flex items-center gap-2 mt-1 relative z-[60]">
+            {options ? (
+              <select value={editValue} onChange={e => setEditValue(e.target.value)} disabled={isSaving} className="flex-1 p-1.5 text-sm border border-slate-300 rounded focus:ring-1 focus:ring-blue-500 bg-white">
+                <option value="">-- Pilih --</option>
+                {options.map((opt, optIdx) => (
+                  <option key={`${opt.value || opt}-${optIdx}`} value={opt.value || opt}>{opt.label || opt}</option>
+                ))}
+              </select>
+            ) : (
+              <input type={type} value={editValue} onChange={e => setEditValue(e.target.value)} disabled={isSaving} placeholder={`Ketik ${label.toLowerCase()}...`} className="flex-1 p-1.5 text-sm border border-slate-300 rounded focus:ring-1 focus:ring-blue-500" />
+            )}
+            <button disabled={isSaving} onClick={() => saveInlineEdit(fieldKey)} className="p-1.5 bg-emerald-100 text-emerald-600 rounded hover:bg-emerald-200 disabled:opacity-50 transition-colors"><Icon name="check" size={14} /></button>
+            <button disabled={isSaving} onClick={() => setEditingField(null)} className="p-1.5 bg-rose-100 text-rose-600 rounded hover:bg-rose-200 disabled:opacity-50 transition-colors"><Icon name="x" size={14} /></button>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between min-w-0">
+            <span className="text-sm font-semibold text-slate-800 break-words pr-6 min-w-0 [overflow-wrap:anywhere]">{value || '-'}</span>
+            {!readOnly && fieldKey && (
+              <button onClick={() => handleInlineEdit(fieldKey, value)} className="text-slate-400 hover:text-blue-500 transition-colors opacity-100 lg:opacity-0 lg:group-hover:opacity-100 absolute right-0 top-1/2 mt-1 bg-white p-1 rounded-md shadow-sm border border-slate-100">
+                <Icon name="edit-2" size={14} />
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const handleInputChange = (e) => {
+    const { name, value } = e.target;
+    setFormData(prev => {
+      const next = { ...prev, [name]: value };
+      if (name === 'odpAktual' && value) {
+        const cleanKey = cleanOdpStr(value);
+        const simpleKey = String(value).replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+        const matched = odpData?.find(o => {
+          const k1 = cleanOdpStr(o.kodeOdp || o.kode_odp || o.label);
+          if (k1 && k1 === cleanKey) return true;
+          const k2 = String(o.label || o.kodeOdp || o.kode_odp || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+          return Boolean(k2 && k2 === simpleKey);
+        });
+        if (matched && (matched.tahapPembangunan || matched.tahap_pembangunan)) {
+          next.tahapPembangunan = matched.tahapPembangunan || matched.tahap_pembangunan;
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleSave = async () => {
+    try {
+      // --- LOGIKA WO OPERASIONAL (VISIT, AKTIVASI, DISMANTLE) ---
+      if (type === 'log') {
+        const listTeknisi = (directPetugasList && directPetugasList.length > 0)
+          ? directPetugasList
+          : ((petugasList && petugasList.length > 0) ? petugasList : effectivePetugasList);
+        let usernamePetugas = formData.petugas;
+        if (formData.petugas && listTeknisi.length > 0) {
+          const cleanInput = String(formData.petugas).replace(/^@/, '').toLowerCase().trim();
+          const firstWord = cleanInput.split(' ')[0];
+          let matches = listTeknisi.filter(t =>
+            String(t.username || '').replace(/^@/, '').toLowerCase().trim() === cleanInput ||
+            String(t.nama || '').trim().toLowerCase() === cleanInput ||
+            String(t.nama || '').trim().toLowerCase() === String(formData.petugas).trim().toLowerCase()
+          );
+          if (matches.length === 0) {
+            matches = listTeknisi.filter(t => {
+              const tNama = String(t.nama || '').toLowerCase();
+              const tUser = String(t.username || '').replace(/^@/, '').toLowerCase();
+              return (
+                (tNama && cleanInput && (tNama.includes(cleanInput) || cleanInput.includes(tNama))) ||
+                (tUser && cleanInput && (tUser.includes(cleanInput) || cleanInput.includes(tUser))) ||
+                (firstWord.length >= 3 && (tNama.includes(firstWord) || tUser.includes(firstWord)))
+              );
+            });
+          }
+          const teknisiTerpilih = matches.find(t => Boolean(t.chatId || t.chat_id)) || matches[0];
+          if (teknisiTerpilih && teknisiTerpilih.username) {
+            usernamePetugas = teknisiTerpilih.username.startsWith('@')
+              ? teknisiTerpilih.username
+              : '@' + teknisiTerpilih.username;
+          }
+        }
+
+        // Helper: Ambil data pelanggan lengkap (gabungan formData, data lokal, dan Supabase master data_pelanggan)
+        const getCompleteCustomerPayload = async (extraFields = {}) => {
+          let custAlamat = formData.alamat || data.alamat || data.alamat_pelanggan || data.alamat_pemasangan || '';
+          let custHp = formData.nomorHp || data.nomorHp || data.nomor_hp || '';
+          let custOdp = formData.odpAktual || data.odpAktual || data.odp || data.kodeOdp || data.kode_odp || '';
+          let custPort = formData.portOdp || data.portOdp || data.port_odp || data.port || '';
+          let custLat = formData.latitude || data.latitude || '';
+          let custLng = formData.longitude || data.longitude || '';
+          let custSn = formData.snOnt || data.snOnt || data.sn_ont || data.sn || '';
+          let custNama = formData.namaPelanggan || data.namaPelanggan || data.nama_pelanggan || '';
+          let custStasiun = formData.stasiun || data.stasiun || '';
+
+          const targetId = String(data.idPelanggan || data.id_pelanggan || '').trim().toUpperCase();
+
+          // Jika ada field penting yang belum lengkap di memori, ambil dari master data_pelanggan
+          if (targetId && (!custAlamat || !custOdp || !custHp || !custLat || !custSn)) {
+            try {
+              const { data: dbCust } = await supabase
+                .from('data_pelanggan')
+                .select('nama_pelanggan,stasiun,alamat,nomor_hp,odp,port_odp,latitude,longitude,sn_ont')
+                .eq('id_pelanggan', targetId)
+                .maybeSingle();
+              if (dbCust) {
+                if (!custNama) custNama = dbCust.nama_pelanggan || '';
+                if (!custStasiun) custStasiun = dbCust.stasiun || '';
+                if (!custAlamat) custAlamat = dbCust.alamat || '';
+                if (!custHp) custHp = dbCust.nomor_hp || '';
+                if (!custOdp) custOdp = dbCust.odp || '';
+                if (!custPort) custPort = dbCust.port_odp || '';
+                if (!custLat) custLat = dbCust.latitude || '';
+                if (!custLng) custLng = dbCust.longitude || '';
+                if (!custSn) custSn = dbCust.sn_ont || '';
+              }
+            } catch (_e) { }
+          }
+
+          return {
+            id_pelanggan: targetId,
+            nama_pelanggan: custNama,
+            stasiun: custStasiun,
+            alamat: custAlamat || null,
+            nomor_hp: custHp || null,
+            odp: custOdp || null,
+            port: custPort || null,
+            latitude: custLat ? String(custLat).replace(/^'+/, '').trim() : null,
+            longitude: custLng ? String(custLng).replace(/^'+/, '').trim() : null,
+            sn_ont: custSn || null,
+            petugas: usernamePetugas,
+            petugas_username: usernamePetugas,
+            status_wo: 'DISPATCHED',
+            ...extraFields
+          };
+        };
+
+        // 1. TUGAS VISIT GANGGUAN
+        if (woTaskType === 'visit') {
+          if (!formData.catatanKendala.trim()) {
+            setMessage({ type: 'error', text: 'Deskripsi kendala wajib diisi!' });
+            return;
+          }
+          setIsSaving(true);
+          setMessage(null);
+
+          const now = new Date();
+          const localTimestamp = now.getFullYear() + '-' +
+            String(now.getMonth() + 1).padStart(2, '0') + '-' +
+            String(now.getDate()).padStart(2, '0') + ' ' +
+            String(now.getHours()).padStart(2, '0') + ':' +
+            String(now.getMinutes()).padStart(2, '0') + ':' +
+            String(now.getSeconds()).padStart(2, '0');
+          const tglWo = localTimestamp.split(' ')[0];
+
+          const woVisitPayload = await getCompleteCustomerPayload({
+            tanggal_wo: tglWo,
+            tipe_wo: 'VISIT',
+            catatan: `[${formData.keluhan || 'Keluhan'}] ${formData.catatanKendala || ''}`
+          });
+
+          const payload = {
+            idPelanggan: woVisitPayload.id_pelanggan,
+            namaPelanggan: woVisitPayload.nama_pelanggan,
+            stasiun: woVisitPayload.stasiun,
+            keluhan: formData.keluhan || '',
+            catatan: formData.catatanKendala || '',
+            snOnt: woVisitPayload.sn_ont || '',
+            odpAktual: woVisitPayload.odp || '',
+            portOdp: woVisitPayload.port || '',
+            nomorHp: woVisitPayload.nomor_hp || '',
+            alamat: woVisitPayload.alamat || '',
+            latitude: woVisitPayload.latitude || '',
+            longitude: woVisitPayload.longitude || '',
+            petugas: usernamePetugas,
+            timestamp: localTimestamp
+          };
+
+          const finalizeSuccessLog = () => {
+            try { if (onLocalVisitUpdate) onLocalVisitUpdate('add', payload); } catch (e) { console.error("Abaikan error tabel:", e); }
+            setIsSaving(false);
+            setIsSuccess(true);
+            setTimeout(() => onClose(true), 1500);
+          };
+
+          // Simpan ke log_wo_dispatch untuk monitoring harian
+          const { error: woVisitErr } = await supabase.from('log_wo_dispatch').insert([woVisitPayload]);
+          if (woVisitErr) console.warn("Supabase log_wo_dispatch visit insert warning:", woVisitErr);
+          if (onLocalWoDispatchAdd) onLocalWoDispatchAdd(woVisitPayload);
+          if (onLocalPelangganUpdate) {
+            onLocalPelangganUpdate([{
+              ...data,
+              activeWo: {
+                petugas: usernamePetugas,
+                tanggal: woVisitPayload.tanggal_wo,
+                tipe: 'VISIT',
+                status: 'DISPATCHED'
+              }
+            }]);
+          }
+
+          sendTelegramVisitDM(payload, listTeknisi);
+
+          // Audit Trail Log ke activity_logs
+          logActivity({
+            module: 'Penugasan WO',
+            action: 'TUGASKAN_WO_VISIT',
+            description: `Menugaskan WO Visit kepada teknisi ${usernamePetugas || '-'} untuk pelanggan ${woVisitPayload.id_pelanggan} (${woVisitPayload.nama_pelanggan}) - Keluhan: ${formData.keluhan || '-'}`,
+            metadata: {
+              idPelanggan: woVisitPayload.id_pelanggan,
+              namaPelanggan: woVisitPayload.nama_pelanggan,
+              stasiun: woVisitPayload.stasiun,
+              teknisi: usernamePetugas,
+              keluhan: formData.keluhan,
+              catatan: formData.catatanKendala
+            }
+          });
+
+          finalizeSuccessLog();
+          return;
+        }
+
+        // 2. TUGAS AKTIVASI / IKR
+        if (woTaskType === 'aktivasi') {
+          if (!formData.petugas || !String(formData.petugas).trim()) {
+            setMessage({ type: 'error', text: 'Pilih atau tentukan teknisi IKR yang ditugaskan terlebih dahulu!' });
+            return;
+          }
+          setIsSaving(true);
+          setMessage(null);
+
+          const formatTgl = (tgl) => {
+            if (!tgl) return null;
+            if (tgl.includes('T')) {
+              let f = tgl.replace('T', ' ');
+              if (f.length === 16) f += ':00';
+              return f;
+            }
+            if (/^\d{4}-\d{2}-\d{2}$/.test(tgl)) return `${tgl} 09:00:00`;
+            return tgl;
+          };
+
+          const tglIkrFormatted = formatTgl(formData.tglIkr);
+          const tglWo = formData.tglIkr || new Date().toISOString().split('T')[0];
+          const catatanBaru = formData.catatanAktivasi?.trim()
+            ? (data?.catatan ? `${data.catatan}\n[WO AKTIVASI - ${usernamePetugas}] ${formData.catatanAktivasi.trim()}` : `[WO AKTIVASI - ${usernamePetugas}] ${formData.catatanAktivasi.trim()}`)
+            : (data?.catatan || '');
+
+          // Catatan: Pada data_pelanggan, kita TIDAK mengisi petugas_ikr atau petugas_aktivasi
+          // agar kolom permanen tetap bersih dan fokus pada reporting final saat selesai aktif.
+          const updateData = {
+            tgl_ikr: tglIkrFormatted,
+            catatan: catatanBaru
+          };
+
+          const woAktivasiPayload = await getCompleteCustomerPayload({
+            tanggal_wo: tglWo,
+            tipe_wo: 'AKTIVASI',
+            catatan: formData.catatanAktivasi || ''
+          });
+
+          const doSaveAktivasi = async () => {
+            try {
+              // 1. Simpan penugasan harian ke log_wo_dispatch
+              const { error: woErr } = await supabase.from('log_wo_dispatch').insert([woAktivasiPayload]);
+              if (woErr) throw woErr;
+              if (onLocalWoDispatchAdd) onLocalWoDispatchAdd(woAktivasiPayload);
+
+              // 2. Simpan catatan & tgl_ikr ke data_pelanggan (tanpa mengisi petugas_ikr / petugas_aktivasi)
+              const { error: sbErr } = await supabase.from('data_pelanggan').update(updateData).eq('id_pelanggan', data.idPelanggan);
+              if (sbErr) console.warn("Update data_pelanggan tgl/catatan:", sbErr);
+
+              // 3. Update lokal dengan penanda activeWo agar UI langsung menampilkan badge penugasan
+              const localUpdated = {
+                ...data,
+                tglIkr: tglIkrFormatted,
+                catatan: catatanBaru,
+                activeWo: {
+                  petugas: usernamePetugas,
+                  tanggal: tglWo,
+                  tipe: 'AKTIVASI',
+                  status: 'DISPATCHED'
+                }
+              };
+
+              if (onLocalPelangganUpdate) onLocalPelangganUpdate([localUpdated]);
+
+              const telePayload = {
+                idPelanggan: woAktivasiPayload.id_pelanggan,
+                namaPelanggan: woAktivasiPayload.nama_pelanggan,
+                stasiun: woAktivasiPayload.stasiun,
+                alamat: woAktivasiPayload.alamat || '',
+                latitude: woAktivasiPayload.latitude || '',
+                longitude: woAktivasiPayload.longitude || '',
+                nomorHp: woAktivasiPayload.nomor_hp || '',
+                odpAktual: woAktivasiPayload.odp || '',
+                portOdp: woAktivasiPayload.port || '',
+                tglIkr: formData.tglIkr || '',
+                catatan: formData.catatanAktivasi || '',
+                petugas: usernamePetugas
+              };
+              sendTelegramAktivasiDM(telePayload, listTeknisi);
+
+              // Audit Trail Log ke activity_logs
+              logActivity({
+                module: 'Penugasan WO',
+                action: 'TUGASKAN_WO_AKTIVASI',
+                description: `Menugaskan WO Aktivasi/IKR kepada teknisi ${usernamePetugas || '-'} untuk pelanggan ${woAktivasiPayload.id_pelanggan} (${woAktivasiPayload.nama_pelanggan})`,
+                metadata: {
+                  idPelanggan: woAktivasiPayload.id_pelanggan,
+                  namaPelanggan: woAktivasiPayload.nama_pelanggan,
+                  stasiun: woAktivasiPayload.stasiun,
+                  teknisi: usernamePetugas,
+                  tglIkr: formData.tglIkr,
+                  catatan: formData.catatanAktivasi
+                }
+              });
+
+              setIsSaving(false);
+              setIsSuccess(true);
+              setTimeout(() => onClose(false), 1500);
+            } catch (err) {
+              console.error("Gagal simpan WO Aktivasi:", err);
+              setIsSaving(false);
+              setMessage({ type: 'error', text: err.message || 'Gagal menyimpan penugasan WO Aktivasi' });
+            }
+          };
+
+          doSaveAktivasi();
+          return;
+        }
+
+        // 3. TUGAS DISMANTLE / TARIK PERANGKAT
+        if (woTaskType === 'dismantle') {
+          if (!formData.petugas || !String(formData.petugas).trim()) {
+            setMessage({ type: 'error', text: 'Pilih atau tentukan teknisi penarikan dismantle terlebih dahulu!' });
+            return;
+          }
+          setIsSaving(true);
+          setMessage(null);
+
+          const tglDismantle = formData.tanggalDismantle || new Date().toISOString().split('T')[0];
+          const woStr = `[WO DISMANTLE] Teknisi: ${usernamePetugas}${formData.catatanDismantle?.trim() ? ` | Catatan: ${formData.catatanDismantle.trim()}` : ''}`;
+          const reasonPure = formData.alasanDismantle || 'Permintaan Berhenti Langganan';
+
+          const updateData = {
+            status_aktivasi: 'Ready To Dismantle',
+            tanggal_dismantle: tglDismantle,
+            wo_dismantle: woStr,
+            reason_dismantle: reasonPure
+          };
+          if (formData.snOnt && formData.snOnt.trim()) {
+            updateData.sn_ont = formData.snOnt.trim();
+          }
+
+          const woDismantlePayload = await getCompleteCustomerPayload({
+            tanggal_wo: tglDismantle,
+            tipe_wo: 'DISMANTLE',
+            catatan: formData.catatanDismantle || 'WO Dismantle perangkat pelanggan',
+            alasan_dismantle: reasonPure
+          });
+
+          const doSaveDismantle = async () => {
+            try {
+              // 1. Simpan penugasan harian ke log_wo_dispatch
+              const { error: woDismantleErr } = await supabase.from('log_wo_dispatch').insert([woDismantlePayload]);
+              if (woDismantleErr) console.warn("Supabase log_wo_dispatch dismantle insert warning:", woDismantleErr);
+              if (onLocalWoDispatchAdd) onLocalWoDispatchAdd(woDismantlePayload);
+
+              // 2. Update status data_pelanggan
+              let { error: sbErr } = await supabase.from('data_pelanggan').update(updateData).eq('id_pelanggan', data.idPelanggan);
+              if (sbErr && sbErr.code === '42703' && updateData.wo_dismantle) {
+                const fallbackUpdate = {
+                  ...updateData,
+                  reason_dismantle: `${updateData.wo_dismantle} | Alasan: ${updateData.reason_dismantle}`
+                };
+                delete fallbackUpdate.wo_dismantle;
+                const { error: fbErr } = await supabase.from('data_pelanggan').update(fallbackUpdate).eq('id_pelanggan', data.idPelanggan);
+                if (fbErr) throw fbErr;
+              } else if (sbErr) {
+                throw sbErr;
+              }
+
+              const localUpdated = {
+                ...data,
+                aktivasi: 'Ready To Dismantle',
+                statusAktivasi: 'Ready To Dismantle',
+                status_aktivasi: 'Ready To Dismantle',
+                tanggalDismantle: tglDismantle,
+                tanggal_dismantle: tglDismantle,
+                woDismantle: woStr,
+                reasonDismantle: reasonPure,
+                reason_dismantle: reasonPure,
+                ...(formData.snOnt && formData.snOnt.trim() ? { snOnt: formData.snOnt.trim(), sn_ont: formData.snOnt.trim() } : {}),
+                activeWo: {
+                  petugas: usernamePetugas,
+                  tanggal: tglDismantle,
+                  tipe: 'DISMANTLE',
+                  status: 'DISPATCHED'
+                }
+              };
+
+              if (onLocalPelangganUpdate) onLocalPelangganUpdate([localUpdated]);
+
+              const telePayload = {
+                idPelanggan: woDismantlePayload.id_pelanggan,
+                namaPelanggan: woDismantlePayload.nama_pelanggan,
+                stasiun: woDismantlePayload.stasiun,
+                alamat: woDismantlePayload.alamat || '',
+                latitude: woDismantlePayload.latitude || '',
+                longitude: woDismantlePayload.longitude || '',
+                nomorHp: woDismantlePayload.nomor_hp || '',
+                snOnt: woDismantlePayload.sn_ont || '',
+                tanggalDismantle: tglDismantle,
+                reasonDismantle: formData.alasanDismantle || 'Permintaan Berhenti Langganan',
+                catatan: formData.catatanDismantle || '',
+                petugas: usernamePetugas
+              };
+              sendTelegramDismantleDM(telePayload, listTeknisi);
+
+              // Audit Trail Log ke activity_logs
+              logActivity({
+                module: 'Penugasan WO',
+                action: 'TUGASKAN_WO_DISMANTLE',
+                description: `Menugaskan WO Dismantle/Tarik Perangkat kepada teknisi ${usernamePetugas || '-'} untuk pelanggan ${woDismantlePayload.id_pelanggan} (${woDismantlePayload.nama_pelanggan}) - Alasan: ${formData.alasanDismantle || '-'}`,
+                metadata: {
+                  idPelanggan: woDismantlePayload.id_pelanggan,
+                  namaPelanggan: woDismantlePayload.nama_pelanggan,
+                  stasiun: woDismantlePayload.stasiun,
+                  teknisi: usernamePetugas,
+                  alasan: formData.alasanDismantle,
+                  catatan: formData.catatanDismantle
+                }
+              });
+
+              setIsSaving(false);
+              setIsSuccess(true);
+              setTimeout(() => onClose(false), 1500);
+            } catch (err) {
+              console.error("Gagal simpan WO Dismantle:", err);
+              setIsSaving(false);
+              setMessage({ type: 'error', text: err.message || 'Gagal menyimpan penugasan WO Dismantle' });
+            }
+          };
+
+          doSaveDismantle();
+          return;
+        }
+      } // <--- KURUNG KURAWAL INI YANG SEBELUMNYA HILANG
+
+      // --- LOGIKA PELANGGAN BARU ---
+      if (type === 'add') {
+        if (!formData.idPelanggan.trim() || !formData.namaPelanggan.trim() || !formData.stasiun.trim()) {
+          setMessage({ type: 'error', text: 'ID Pelanggan, Nama, dan Stasiun wajib diisi!' }); return;
+        }
+        setIsSaving(true); setMessage(null);
+
+        const nowIso = new Date().toISOString();
+        const formattedId = String(formData.idPelanggan).trim().toUpperCase();
+
+        const isPendingAdd = String(formData.aktivasi || '').trim().toUpperCase() === 'PENDING';
+        const isKendalaAdd = String(formData.aktivasi || '').trim().toUpperCase() === 'KENDALA';
+        const supabaseAddPayload = {
+          id_pelanggan: formattedId,
+          nama_pelanggan: formData.namaPelanggan || '',
+          alamat: formData.alamat || '',
+          stasiun: formData.stasiun || '',
+          nomor_hp: formData.nomorHp || '',
+          nama_sales: formData.namaSales || 'Daftar Mandiri',
+          odp: String(formData.odpAktual || '').trim().toUpperCase(),
+          port_odp: formData.portOdp || '',
+          kabel_precon: formData.kabelPrecon || '',
+          tahap_pembangunan: formData.tahapPembangunan || '',
+          latitude: formData.latitude ? String(formData.latitude).replace(/^'+/, '').trim().replace(',', '.') : '',
+          longitude: formData.longitude ? String(formData.longitude).replace(/^'+/, '').trim().replace(',', '.') : '',
+          status_ikr: isPendingAdd ? 'Pending' : (isKendalaAdd ? 'Kendala' : 'Belum'),
+          status_aktivasi: formData.aktivasi || 'Belum',
+          catatan: formData.catatan || '',
+          catatan_pending: isPendingAdd ? (formData.catatanPending || '') : null,
+          reporter_pending: isPendingAdd ? (formData.reporterPending || activeReporter) : null,
+          tanggal_pending: isPendingAdd ? (formData.tanggalPending || todayDateStr) : null,
+          issue_kendala: isKendalaAdd ? (formData.issueKendala || '') : (isPendingAdd ? null : (formData.issueKendala || '')),
+          reporter_kendala: isKendalaAdd ? (formData.reporterKendala || activeReporter) : null,
+          tanggal_kendala: isKendalaAdd ? (formData.tanggalKendala || todayDateStr) : null,
+          tanggal_dismantle: isDismantleStatus ? (formData.tanggalDismantle || null) : null,
+          reason_dismantle: isDismantleStatus ? (formData.reasonDismantle || null) : null,
+          created_at: nowIso,
+          updated_at: nowIso
+        };
+
+        const finalizeSuccessAdd = () => {
+          try {
+            if (onLocalPelangganUpdate) {
+              onLocalPelangganUpdate([{
+                ...formData,
+                idPelanggan: formattedId,
+                ikr: isPendingAdd ? 'Pending' : (isKendalaAdd ? 'Kendala' : 'Belum'),
+                aktivasi: formData.aktivasi || 'Belum',
+                catatanPending: isPendingAdd ? (formData.catatanPending || '') : '',
+                reporterPending: isPendingAdd ? (formData.reporterPending || activeReporter) : '',
+                tanggalPending: isPendingAdd ? (formData.tanggalPending || todayDateStr) : '',
+                reporter_pending: isPendingAdd ? (formData.reporterPending || activeReporter) : '',
+                tanggal_pending: isPendingAdd ? (formData.tanggalPending || todayDateStr) : '',
+                issueKendala: isKendalaAdd ? (formData.issueKendala || '') : '',
+                reporterKendala: isKendalaAdd ? (formData.reporterKendala || activeReporter) : '',
+                tanggalKendala: isKendalaAdd ? (formData.tanggalKendala || todayDateStr) : '',
+                reporter_kendala: isKendalaAdd ? (formData.reporterKendala || activeReporter) : '',
+                tanggal_kendala: isKendalaAdd ? (formData.tanggalKendala || todayDateStr) : ''
+              }]);
+            }
+          } catch (e) { console.error(e); }
+          setIsSaving(false); setIsSuccess(true);
+          setTimeout(() => onClose(false), 1500);
+        };
+
+        const doAdd = async () => {
+          try {
+            // 1. Simpan langsung ke Supabase
+            let { error: sbErr } = await supabase.from('data_pelanggan').insert([supabaseAddPayload]);
+            if (sbErr && (sbErr.code === '42703' || String(sbErr.message || '').includes('catatan_pending') || String(sbErr.message || '').includes('reporter_pending'))) {
+              const fallbackAdd = { ...supabaseAddPayload };
+              delete fallbackAdd.catatan_pending;
+              delete fallbackAdd.reporter_pending;
+              delete fallbackAdd.tanggal_pending;
+              if (isPendingAdd && formData.catatanPending) {
+                fallbackAdd.issue_kendala = formData.catatanPending;
+              }
+              const res = await supabase.from('data_pelanggan').insert([fallbackAdd]);
+              sbErr = res.error;
+            }
+            if (sbErr) throw sbErr;
+
+            finalizeSuccessAdd();
+
+            // Audit Trail Log ke activity_logs
+            try {
+              logActivity({
+                module: 'Data Pelanggan',
+                action: 'TAMBAH_PELANGGAN',
+                description: `Menambahkan pelanggan baru: ${formattedId} (${formData.namaPelanggan || 'Tanpa Nama'}) di stasiun ${formData.stasiun || '-'}`,
+                metadata: {
+                  idPelanggan: formattedId,
+                  namaPelanggan: formData.namaPelanggan || '',
+                  stasiun: formData.stasiun || '',
+                  alamat: formData.alamat || '',
+                  statusAktivasi: formData.aktivasi || 'Belum',
+                  catatan: formData.catatan || null,
+                  nomorHp: formData.nomorHp || null,
+                  namaSales: formData.namaSales || null
+                }
+              });
+            } catch (logErr) {
+              console.warn('Gagal mencatat log tambah pelanggan:', logErr);
+            }
+          } catch (err) {
+            console.error("Add customer error:", err);
+            setIsSaving(false);
+            setMessage({ type: 'error', text: err.message || 'Gagal menyimpan data pelanggan ke sistem.' });
+          }
+        };
+
+        doAdd();
+        return;
+      } // <--- KURUNG KURAWAL INI JUGA SEBELUMNYA HILANG
+
+      // --- LOGIKA EDIT DATA BIASA ---
+      setIsSaving(true); setMessage(null);
+
+      // Pastikan saat diubah jadi Waiting (Belum) atau Aktif (Sudah), 
+      // kolom IKR ikut berubah mengikuti kolom Aktivasi.
+      const updatePayload = {
+        ...formData,
+        ikr: formData.aktivasi // sinkronkan IKR dengan Aktivasi
+      };
+
+      let finalAktivasi = updatePayload.aktivasi;
+      let finalIkr = updatePayload.ikr;
+      if (finalAktivasi === 'Waiting') { finalAktivasi = 'Belum'; finalIkr = 'Belum'; }
+      else if (finalAktivasi === 'Aktif') { finalAktivasi = 'Sudah'; finalIkr = 'Sudah'; }
+
+      const isWaitingUpdate = String(finalAktivasi || '').trim().toUpperCase() === 'WAITING' || String(finalAktivasi || '').trim().toUpperCase() === 'BELUM';
+      const isPendingUpdate = String(finalAktivasi || '').trim().toUpperCase() === 'PENDING';
+      const isKendalaUpdate = String(finalAktivasi || '').trim().toUpperCase() === 'KENDALA';
+      const isSuspendUpdate = String(finalAktivasi || '').trim().toUpperCase() === 'SUSPEND';
+
+      const oldStatusUpper = String(getGlobalStatusStr(data || {})).toUpperCase();
+      const isPendingChanged = isPendingUpdate && (
+        oldStatusUpper !== 'PENDING' ||
+        String(updatePayload.catatanPending || '').trim() !== String(data?.catatanPending || data?.catatan_pending || '').trim() ||
+        (!data?.reporterPending && !data?.reporter_pending)
+      );
+      const isKendalaChanged = isKendalaUpdate && (
+        oldStatusUpper !== 'KENDALA' ||
+        String(updatePayload.issueKendala || '').trim() !== String(data?.issueKendala || data?.issue_kendala || '').trim() ||
+        (!data?.reporterKendala && !data?.reporter_kendala)
+      );
+      const isSuspendChanged = isSuspendUpdate && (
+        oldStatusUpper !== 'SUSPEND' ||
+        String(updatePayload.catatanSuspend || '').trim() !== String(data?.catatanSuspend || data?.catatan_suspend || '').trim() ||
+        (!data?.reporterSuspend && !data?.reporter_suspend)
+      );
+
+      const finalReporterPending = isPendingUpdate
+        ? (updatePayload.reporterPending || (isPendingChanged ? activeReporter : (data?.reporterPending || data?.reporter_pending || activeReporter)))
+        : null;
+      const finalTanggalPending = isPendingUpdate
+        ? (updatePayload.tanggalPending || (isPendingChanged ? todayDateStr : (data?.tanggalPending || data?.tanggal_pending || todayDateStr)))
+        : null;
+
+      const finalReporterKendala = isKendalaUpdate
+        ? (updatePayload.reporterKendala || (isKendalaChanged ? activeReporter : (data?.reporterKendala || data?.reporter_kendala || activeReporter)))
+        : null;
+      const finalTanggalKendala = isKendalaUpdate
+        ? (updatePayload.tanggalKendala || (isKendalaChanged ? todayDateStr : (data?.tanggalKendala || data?.tanggal_kendala || todayDateStr)))
+        : null;
+
+      const finalReporterSuspend = isSuspendUpdate
+        ? (updatePayload.reporterSuspend || (isSuspendChanged ? activeReporter : (data?.reporterSuspend || data?.reporter_suspend || activeReporter)))
+        : null;
+      const finalTanggalSuspend = isSuspendUpdate
+        ? (updatePayload.tanggalSuspend || (isSuspendChanged ? todayDateStr : (data?.tanggalSuspend || data?.tanggal_suspend || todayDateStr)))
+        : null;
+
+      const finalizeSuccessEdit = () => {
+        try {
+          const localPayload = {
+            ...updatePayload,
+            catatanWaiting: isWaitingUpdate ? (updatePayload.catatanWaiting || updatePayload.catatan || '') : (updatePayload.catatanWaiting || ''),
+            catatan: isWaitingUpdate ? (updatePayload.catatanWaiting || updatePayload.catatan || '') : (updatePayload.catatan || ''),
+            catatanPending: isPendingUpdate ? (updatePayload.catatanPending || '') : '',
+            catatanSuspend: isSuspendUpdate ? (updatePayload.catatanSuspend || '') : '',
+            reporterSuspend: isSuspendUpdate ? (finalReporterSuspend || '') : '',
+            reporter_suspend: isSuspendUpdate ? (finalReporterSuspend || '') : '',
+            tanggalSuspend: isSuspendUpdate ? (finalTanggalSuspend || '') : '',
+            tanggal_suspend: isSuspendUpdate ? (finalTanggalSuspend || '') : '',
+            reporterPending: isPendingUpdate ? (finalReporterPending || '') : '',
+            tanggalPending: isPendingUpdate ? (finalTanggalPending || '') : '',
+            reporter_pending: isPendingUpdate ? (finalReporterPending || '') : '',
+            tanggal_pending: isPendingUpdate ? (finalTanggalPending || '') : '',
+            issueKendala: isKendalaUpdate ? (updatePayload.issueKendala || '') : (isWaitingUpdate ? '' : (updatePayload.issueKendala || '')),
+            reporterKendala: isKendalaUpdate ? (finalReporterKendala || '') : '',
+            tanggalKendala: isKendalaUpdate ? (finalTanggalKendala || '') : '',
+            reporter_kendala: isKendalaUpdate ? (finalReporterKendala || '') : '',
+            tanggal_kendala: isKendalaUpdate ? (finalTanggalKendala || '') : ''
+          };
+          if (onLocalPelangganUpdate) onLocalPelangganUpdate([{ ...data, ...localPayload }]);
+        } catch (e) { console.error(e); }
+        setIsSaving(false); setIsSuccess(true);
+        setTimeout(() => onClose(false), 1500);
+      };
+
+      const doUpdate = async () => {
+        try {
+          const formatTgl = (tgl) => {
+            if (!tgl) return null;
+            if (tgl.includes('T')) {
+              let f = tgl.replace('T', ' ');
+              if (f.length === 16) f += ':00';
+              return f;
+            }
+            return tgl;
+          };
+
+          const updateData = {
+            nomor_hp: updatePayload.nomorHp,
+            alamat: updatePayload.alamat,
+            latitude: updatePayload.latitude ? String(updatePayload.latitude).replace(/^'+/, '').trim().replace(',', '.') : null,
+            longitude: updatePayload.longitude ? String(updatePayload.longitude).replace(/^'+/, '').trim().replace(',', '.') : null,
+            odp: updatePayload.odpAktual,
+            port_odp: updatePayload.portOdp,
+            sn_ont: updatePayload.snOnt,
+            kabel_precon: updatePayload.kabelPrecon,
+            status_aktivasi: finalAktivasi,
+            status_ikr: finalIkr,
+            tgl_aktivasi: formatTgl(updatePayload.tglAktivasi),
+            tgl_ikr: formatTgl(updatePayload.tglIkr),
+            petugas_aktivasi: updatePayload.petugasAktivasi,
+            petugas_ikr: updatePayload.petugasIkr,
+            catatan: isWaitingUpdate ? (updatePayload.catatanWaiting || updatePayload.catatan || null) : (updatePayload.catatan || null),
+            catatan_pending: isPendingUpdate ? (updatePayload.catatanPending || null) : null,
+            reporter_pending: finalReporterPending,
+            tanggal_pending: isPendingUpdate ? cleanDbDate(finalTanggalPending || todayDateStr) : null,
+            issue_kendala: isKendalaUpdate ? (updatePayload.issueKendala || null) : (isWaitingUpdate ? null : (updatePayload.issueKendala || null)),
+            tanggal_kendala: isKendalaUpdate ? cleanDbDate(finalTanggalKendala || todayDateStr) : null,
+            reporter_kendala: finalReporterKendala,
+            tanggal_dismantle: isDismantleStatus ? cleanDbDate(updatePayload.tanggalDismantle || todayDateStr) : null,
+            reason_dismantle: isDismantleStatus ? (updatePayload.reasonDismantle || null) : null,
+            catatan_suspend: isSuspendUpdate ? (updatePayload.catatanSuspend || null) : null,
+            reporter_suspend: isSuspendUpdate ? finalReporterSuspend : null,
+            tanggal_suspend: isSuspendUpdate ? cleanDbDate(finalTanggalSuspend || todayDateStr) : null
+          };
+          if (updatePayload.namaSales !== undefined) updateData.nama_sales = updatePayload.namaSales;
+          if (updatePayload.stasiun !== undefined) updateData.stasiun = updatePayload.stasiun;
+          if (updatePayload.namaPelanggan !== undefined) updateData.nama_pelanggan = updatePayload.namaPelanggan;
+          if (updatePayload.tahapPembangunan !== undefined) updateData.tahap_pembangunan = updatePayload.tahapPembangunan;
+          if (updatePayload.ikrPartner !== undefined) updateData.ikr_partner = updatePayload.ikrPartner;
+
+          let { error } = await supabase.from('data_pelanggan').update(updateData).eq('id_pelanggan', updatePayload.idPelanggan);
+          if (error && (error.code === '42703' || String(error.message || '').includes('catatan_pending') || String(error.message || '').includes('catatan_suspend') || String(error.message || '').includes('reporter_suspend') || String(error.message || '').includes('tanggal_suspend') || String(error.message || '').includes('reporter_pending'))) {
+            const fallbackData = { ...updateData };
+            delete fallbackData.catatan_pending;
+            delete fallbackData.reporter_pending;
+            delete fallbackData.tanggal_pending;
+            delete fallbackData.catatan_suspend;
+            delete fallbackData.reporter_suspend;
+            delete fallbackData.tanggal_suspend;
+            if (isPendingUpdate && updatePayload.catatanPending) {
+              fallbackData.issue_kendala = updatePayload.catatanPending;
+            }
+            if (isSuspendUpdate && updatePayload.catatanSuspend) {
+              fallbackData.issue_kendala = updatePayload.catatanSuspend;
+            }
+            const res = await supabase.from('data_pelanggan').update(fallbackData).eq('id_pelanggan', updatePayload.idPelanggan);
+            error = res.error;
+          }
+
+          if (error) throw error;
+
+          finalizeSuccessEdit();
+
+          // Audit Trail Log ke activity_logs
+          try {
+            const oldStatus = String(getGlobalStatusStr(data || {})).toUpperCase();
+            const newStatus = String(getGlobalStatusStr({
+              ...data,
+              ...updatePayload,
+              aktivasi: finalAktivasi,
+              ikr: finalIkr,
+              statusAktivasi: finalAktivasi,
+              statusIkr: finalIkr,
+              issueKendala: isKendalaUpdate ? (updatePayload.issueKendala || '') : (isWaitingUpdate ? '' : (updatePayload.issueKendala || ''))
+            })).toUpperCase();
+            const isStatusChanged = oldStatus !== newStatus;
+
+            const alasanKet = isWaitingUpdate
+              ? (updatePayload.catatanWaiting || updatePayload.catatan || null)
+              : isPendingUpdate
+                ? (updatePayload.catatanPending || updatePayload.issueKendala || null)
+                : isKendalaUpdate
+                  ? (updatePayload.issueKendala || null)
+                  : isDismantleStatus
+                    ? (updatePayload.reasonDismantle || null)
+                    : (updatePayload.catatan || null);
+
+            const statusDesc = isStatusChanged
+              ? `Mengubah status pelanggan ${updatePayload.idPelanggan} (${updatePayload.namaPelanggan || data?.namaPelanggan || ''}) dari ${oldStatus} menjadi ${newStatus}${alasanKet ? ` (Catatan: "${alasanKet}")` : ''}`
+              : `Memperbarui data pelanggan ${updatePayload.idPelanggan} (${updatePayload.namaPelanggan || data?.namaPelanggan || ''})${alasanKet ? ` (Catatan: "${alasanKet}")` : ''}`;
+
+            logActivity({
+              module: 'Data Pelanggan',
+              action: isStatusChanged ? 'UPDATE_STATUS' : 'UPDATE_PELANGGAN',
+              description: statusDesc,
+              metadata: {
+                idPelanggan: updatePayload.idPelanggan,
+                namaPelanggan: updatePayload.namaPelanggan || data?.namaPelanggan || '',
+                stasiun: updatePayload.stasiun || data?.stasiun || '',
+                statusSebelumnya: oldStatus,
+                statusBaru: newStatus,
+                statusBerubah: isStatusChanged,
+                alasanPerubahan: alasanKet,
+                catatanWaiting: updatePayload.catatanWaiting || null,
+                catatanPending: updatePayload.catatanPending || null,
+                reporterPending: updatePayload.reporterPending || null,
+                tanggalPending: updatePayload.tanggalPending || null,
+                issueKendala: updatePayload.issueKendala || null,
+                reporterKendala: updatePayload.reporterKendala || null,
+                tanggalKendala: updatePayload.tanggalKendala || null,
+                alasanDismantle: updatePayload.reasonDismantle || null,
+                tanggalDismantle: updatePayload.tanggalDismantle || null,
+                petugasIkr: updatePayload.petugasIkr || null,
+                petugasAktivasi: updatePayload.petugasAktivasi || null,
+                odpAktual: updatePayload.odpAktual || null,
+                portOdp: updatePayload.portOdp || null
+              }
+            });
+          } catch (logErr) {
+            console.warn('Gagal mencatat log edit pelanggan:', logErr);
+          }
+        } catch (err) {
+          setIsSaving(false);
+          setMessage({ type: 'error', text: 'Database Error: ' + err.message });
+        }
+      };
+
+      doUpdate();
+
+    } catch (fatalError) {
+      console.error("Fatal error during save:", fatalError);
+      setIsSaving(false);
+      setMessage({ type: 'error', text: fatalError?.message || 'Terjadi kesalahan sistem internal.' });
+    }
+  };
+
+  const modalContent = (
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2.5 sm:p-6">
+      <div className="absolute inset-0 bg-slate-900/60 animate-fade" onClick={() => !isSaving && onClose(false)}></div>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl relative z-10 animate-modal flex flex-col max-h-[85vh] sm:max-h-[90vh] overflow-hidden">
+
+        {isSaving && (
+          <div className="absolute inset-0 bg-white/95 z-[999] flex flex-col items-center justify-center animate-fade">
+            <div className="w-14 h-14 border-4 border-blue-100 border-t-blue-600 rounded-full animate-spin mb-4 shadow-md"></div>
+            <h3 className="text-base font-bold text-slate-800">
+              {type === 'add'
+                ? 'Menyimpan Pelanggan Baru...'
+                : type === 'log'
+                  ? (woTaskType === 'aktivasi'
+                    ? 'Menyimpan & Mengirim WO Aktivasi...'
+                    : woTaskType === 'dismantle'
+                      ? 'Menyimpan & Mengirim WO Dismantle...'
+                      : 'Membuat Tiket Visit...')
+                  : 'Menyimpan Perubahan...'}
+            </h3>
+          </div>
+        )}
+
+        {/* LAYAR NOTIFIKASI SUKSES (TAMBAHKAN KODE INI) */}
+        {isSuccess && (
+          <div className="absolute inset-0 bg-white/95 z-[1000] flex flex-col items-center justify-center animate-fade">
+            <div className="w-20 h-20 bg-emerald-100 text-emerald-500 rounded-full flex items-center justify-center mb-5 shadow-lg border-4 border-white transform transition-transform animate-bounce">
+              <Icon name="check" size={40} strokeWidth={3} />
+            </div>
+            <h2 className="text-2xl font-black text-slate-800 tracking-tight">Berhasil!</h2>
+            <p className="text-sm font-medium text-slate-500 mt-2">
+              {type === 'log'
+                ? (woTaskType === 'aktivasi'
+                  ? 'Penugasan WO Aktivasi / IKR berhasil disimpan.'
+                  : woTaskType === 'dismantle'
+                    ? 'Penugasan WO Dismantle berhasil disimpan.'
+                    : 'Tiket visit berhasil dibuat & diteruskan.')
+                : 'Data Telah Tersimpan.'}
+            </p>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between p-3.5 sm:p-5 border-b border-slate-100 bg-slate-50/50 shrink-0">
+          <h2 className="text-sm sm:text-lg font-bold text-slate-800 flex items-center">
+            <Icon
+              name={icon}
+              size={18}
+              className={`mr-2 ${type === 'log'
+                ? (woTaskType === 'aktivasi'
+                  ? 'text-emerald-600'
+                  : woTaskType === 'dismantle'
+                    ? 'text-orange-600'
+                    : 'text-rose-600')
+                : 'text-blue-600'
+                }`}
+            />
+            {title}
+          </h2>
+          <button onClick={() => !isSaving && onClose(false)} disabled={isSaving} className="p-1.5 sm:p-2 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-colors disabled:opacity-50"><Icon name="x" size={18} /></button>
+        </div>
+
+        <div className="p-3.5 sm:p-6 overflow-y-auto flex-1 custom-scrollbar relative">
+
+          {/* ======================================================== */}
+          {/* TAMPILAN DETAIL PROFIL */}
+          {/* ======================================================== */}
+          {type === 'detail' && (
+            <div className="space-y-4">
+              <div className="flex items-center gap-4 mb-6">
+                <div className="w-14 h-14 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center text-xl font-bold shrink-0">
+                  {(internalData.namaPelanggan || 'A').charAt(0).toUpperCase()}
+                </div>
+                <div>
+                  <h3 className="font-bold text-xl text-slate-800 leading-tight">{internalData.namaPelanggan || 'Tanpa Nama'}</h3>
+                  <p className="text-sm text-slate-500">{internalData.idPelanggan || 'ID Tidak Diketahui'}</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-3">
+                {renderEditableDetailRow({ label: "Stasiun", fieldKey: "stasiun", options: stationOptionsList })}
+                {renderEditableDetailRow({ label: "ID Pelanggan", fieldKey: "idPelanggan" })}
+                {renderEditableDetailRow({ label: "Nama Sales", fieldKey: "namaSales" })}
+                {renderEditableDetailRow({ label: "Nomor HP", fieldKey: "nomorHp" })}
+                {renderEditableDetailRow({ label: "Alamat", fieldKey: "alamat", fullWidth: true })}
+                {renderEditableDetailRow({ label: "Latitude", fieldKey: "latitude" })}
+                {renderEditableDetailRow({ label: "Longitude", fieldKey: "longitude" })}
+                {renderEditableDetailRow({ label: "Catatan", fieldKey: "catatan", fullWidth: true })}
+                {String(internalData.aktivasi || '').trim().toUpperCase() === 'PENDING' ? (
+                  <>
+                    {renderEditableDetailRow({ label: "Catatan Update Pending", fieldKey: "catatanPending", fullWidth: true })}
+                    {renderEditableDetailRow({ label: "Reporter Pending", fieldKey: "reporterPending", valueOverride: internalData.reporterPending || internalData.reporter_pending || '-' })}
+                    {renderEditableDetailRow({ label: "Tanggal Pending", fieldKey: "tanggalPending", type: "date", valueOverride: (internalData.tanggalPending || internalData.tanggal_pending) ? formatDateDisplay(internalData.tanggalPending || internalData.tanggal_pending) : '-' })}
+                  </>
+                ) : (String(internalData.aktivasi || '').trim().toUpperCase() === 'WAITING' || String(internalData.aktivasi || '').trim().toUpperCase() === 'BELUM') ? (
+                  renderEditableDetailRow({ label: "Catatan Waiting", fieldKey: "catatanWaiting", fullWidth: true })
+                ) : (String(internalData.aktivasi || '').trim().toUpperCase() === 'KENDALA' || String(internalData.aktivasi || '').includes('KENDALA')) ? (
+                  <>
+                    {renderEditableDetailRow({ label: "Issue / Kendala", fieldKey: "issueKendala", fullWidth: true })}
+                    {renderEditableDetailRow({ label: "Reporter Kendala", fieldKey: "reporterKendala", valueOverride: internalData.reporterKendala || internalData.reporter_kendala || '-' })}
+                    {renderEditableDetailRow({ label: "Tanggal Kendala", fieldKey: "tanggalKendala", type: "date", valueOverride: (internalData.tanggalKendala || internalData.tanggal_kendala) ? formatDateDisplay(internalData.tanggalKendala || internalData.tanggal_kendala) : '-' })}
+                  </>
+                ) : null}
+
+                <div className="md:col-span-2 border-b-2 border-slate-100 mt-2 mb-1"></div>
+                {renderEditableDetailRow({ label: "Status IKR", fieldKey: "ikr", options: statusOptions })}
+                {renderEditableDetailRow({ label: "Tanggal IKR", fieldKey: "tglIkr", valueOverride: formatDateStr(internalData.tglIkr) })}
+                {renderEditableDetailRow({ label: "Status Aktivasi", fieldKey: "aktivasi", options: statusOptions })}
+                {renderEditableDetailRow({ label: "Tanggal Aktivasi", fieldKey: "tglAktivasi", valueOverride: formatDateStr(internalData.tglAktivasi) })}
+                {['DISMANTLED', 'DISMANTLE'].includes(String(internalData.aktivasi).toUpperCase()) ? (
+                  <>
+                    {internalData.tanggalDismantle && renderEditableDetailRow({ label: "Tanggal Dismantle", fieldKey: "tanggalDismantle", valueOverride: internalData.tanggalDismantle ? (formatDateDisplay(internalData.tanggalDismantle) || internalData.tanggalDismantle) : '-' })}
+                    {internalData.reasonDismantle && renderEditableDetailRow({ label: "Alasan Dismantle", fieldKey: "reasonDismantle", fullWidth: true })}
+                  </>
+                ) : (
+                  <>
+                    {internalData.tanggalBerakhir && renderEditableDetailRow({ label: "Tanggal Berakhir", fieldKey: "tanggalBerakhir", valueOverride: internalData.tanggalBerakhir ? (formatDateDisplay(internalData.tanggalBerakhir) || internalData.tanggalBerakhir) : '-' })}
+                    {(internalData.telatBayarHari !== null && internalData.telatBayarHari !== undefined) && renderEditableDetailRow({ label: "Telat Bayar", fieldKey: "telatBayarHari", valueOverride: `${internalData.telatBayarHari} Hari` })}
+                  </>
+                )}
+                <div className="md:col-span-2 border-b-2 border-slate-100 mt-2 mb-1"></div>
+                {renderEditableDetailRow({ label: "SN ONT", fieldKey: "snOnt", fullWidth: true })}
+                {renderEditableDetailRow({ label: "KODE ODP", fieldKey: "odpAktual", valueOverride: internalData.kodeOdp || internalData.odpAktual })}
+                {renderEditableDetailRow({ label: "Port ODP", fieldKey: "portOdp" })}
+                {renderEditableDetailRow({ label: "Kabel Precon", fieldKey: "kabelPrecon" })}
+                {renderEditableDetailRow({
+                  label: "Tahap Pembangunan",
+                  fieldKey: "tahapPembangunan",
+                  valueOverride: effectiveTahapPembangunan,
+                  options: customerStationTahapOptions
+                })}
+                {String(internalData.aktivasi || '').trim().toUpperCase() !== 'PENDING' && !String(internalData.aktivasi || '').includes('KENDALA') && (
+                  <>
+                    <div className="md:col-span-2 border-b-2 border-slate-100 mt-2 mb-1"></div>
+                    {renderEditableDetailRow({ label: "Petugas IKR", fieldKey: "petugasIkr" })}
+                    {renderEditableDetailRow({ label: "Petugas Aktivasi", fieldKey: "petugasAktivasi" })}
+                    {renderEditableDetailRow({ label: "IKR Partner", fieldKey: "ikrPartner", valueOverride: internalData.ikrPartner || internalData.ikr_partner || '-' })}
+                  </>
+                )}
+
+                {/* RIWAYAT PENGGANTIAN ONT (JIKA ADA) */}
+                {(() => {
+                  const ontHistory = Array.isArray(internalData.historyPenggantianOnt) 
+                    ? internalData.historyPenggantianOnt 
+                    : (Array.isArray(internalData.history_penggantian_ont) 
+                        ? internalData.history_penggantian_ont 
+                        : (typeof internalData.history_penggantian_ont === 'string' && internalData.history_penggantian_ont.trim().startsWith('[')
+                            ? (() => { try { return JSON.parse(internalData.history_penggantian_ont); } catch { return []; } })()
+                            : []));
+                  
+                  if (!ontHistory || ontHistory.length === 0) return null;
+
+                  return (
+                    <div className="md:col-span-2 mt-3 pt-3 border-t border-slate-200">
+                      <div className="flex items-center justify-between mb-2.5">
+                        <div className="flex items-center gap-2">
+                          <div className="w-6 h-6 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-600">
+                            <Icon name="refresh-cw" size={13} />
+                          </div>
+                          <span className="text-[11px] font-bold text-slate-800 uppercase tracking-wider">
+                            Riwayat Penggantian ONT
+                          </span>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-100 text-indigo-700 border border-indigo-200">
+                          {ontHistory.length}x Penggantian
+                        </span>
+                      </div>
+
+                      <div className="space-y-2.5">
+                        {ontHistory.map((item, hIdx) => {
+                          const isDone = item.status === 'Selesai' || item.status === 'done';
+                          return (
+                            <div key={item.id_wo || hIdx} className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-2">
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <div className="flex items-center gap-1.5">
+                                  <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider border ${isDone ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-rose-100 text-rose-800 border-rose-300'}`}>
+                                    {item.status || 'Selesai'}
+                                  </span>
+                                  {item.tipe_tugas && (
+                                    <span className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-slate-200/80 text-slate-700 border border-slate-300/70">
+                                      {item.tipe_tugas}
+                                    </span>
+                                  )}
+                                  <span className="font-semibold text-slate-700 text-[11px]">
+                                    {item.tanggal_selesai || item.tanggal_wo || '-'}
+                                  </span>
+                                </div>
+                                {item.teknisi && (
+                                  <span className="text-[11px] text-slate-500 font-medium flex items-center gap-1">
+                                    <Icon name="user" size={11} className="text-slate-400" />
+                                    Teknisi: <strong className="text-slate-700">{item.teknisi}</strong>
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-slate-200/70 text-[11px]">
+                                <div className="space-y-0.5">
+                                  <div className="text-[10px] uppercase font-bold text-slate-400">SN ONT Baru (Aktif)</div>
+                                  <div className="font-mono font-bold text-indigo-700 bg-indigo-50/80 px-2 py-1 rounded border border-indigo-200 inline-block">
+                                    {item.sn_ont_baru || internalData.snOnt || '-'} {item.brand_ont ? `(${item.brand_ont})` : ''}
+                                  </div>
+                                </div>
+                                {item.sn_ont_lama && (
+                                  <div className="space-y-0.5">
+                                    <div className="text-[10px] uppercase font-bold text-slate-400">SN ONT Lama (Sebelum Ganti)</div>
+                                    <div className="font-mono font-medium text-slate-500 bg-slate-100 px-2 py-1 rounded border border-slate-200 inline-block line-through">
+                                      {item.sn_ont_lama}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+
+                              {(item.catatan || item.odp) && (
+                                <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-500 pt-1 border-t border-slate-200/60">
+                                  {item.catatan && (
+                                    <span className="truncate" title={item.catatan}>
+                                      Catatan: <em className="text-slate-600 not-italic font-medium">"{item.catatan}"</em>
+                                    </span>
+                                  )}
+                                  {item.odp && (
+                                    <span className="shrink-0 font-mono text-[10px] bg-slate-200/70 px-1.5 py-0.5 rounded text-slate-700">
+                                      ODP: {item.odp} {item.port_odp ? `P:${item.port_odp}` : ''}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* FOTO DOKUMENTASI */}
+                <div className="md:col-span-2 mt-4">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2 block">Foto Dokumentasi</span>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {internalData.fotoRumahPelanggan ? (
+                      <a href={internalData.fotoRumahPelanggan} target="_blank" rel="noreferrer" className="block group relative rounded-xl overflow-hidden border border-slate-200 bg-slate-50 aspect-video shadow-sm">
+                        <img src={getDriveDirectUrl(internalData.fotoRumahPelanggan)} alt="Foto Rumah Pelanggan" className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" onError={(e) => { e.target.onerror = null; e.target.src = 'https://placehold.co/600x400/e2e8f0/64748b?text=Gagal+Memuat+Foto'; }} />
+                        <div className="absolute inset-0 bg-slate-900/0 group-hover:bg-slate-900/20 transition-colors flex items-center justify-center">
+                          <Icon name="external-link" className="text-white opacity-0 group-hover:opacity-100 transition-opacity drop-shadow-md" size={28} />
+                        </div>
+                        <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-900/80 to-transparent p-2">
+                          <span className="text-[10px] text-white font-medium drop-shadow">Rumah Pelanggan</span>
+                        </div>
+                      </a>
+                    ) : (
+                      <div className="rounded-xl border-2 border-slate-200 border-dashed bg-slate-50 aspect-video flex flex-col items-center justify-center text-slate-400 relative"><Icon name="image-off" size={28} className="mb-2 opacity-40" /><span className="text-xs font-semibold">Foto Rumah Belum Ada</span></div>
+                    )}
+                    {internalData.fotoOntTerpasang ? (
+                      <a href={internalData.fotoOntTerpasang} target="_blank" rel="noreferrer" className="block group relative rounded-xl overflow-hidden border border-slate-200 bg-slate-50 aspect-video shadow-sm">
+                        <img src={getDriveDirectUrl(internalData.fotoOntTerpasang)} alt="Foto ONT Terpasang" className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" onError={(e) => { e.target.onerror = null; e.target.src = 'https://placehold.co/600x400/e2e8f0/64748b?text=Gagal+Memuat+Foto'; }} />
+                        <div className="absolute inset-0 bg-slate-900/0 group-hover:bg-slate-900/20 transition-colors flex items-center justify-center">
+                          <Icon name="external-link" className="text-white opacity-0 group-hover:opacity-100 transition-opacity drop-shadow-md" size={28} />
+                        </div>
+                        <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-900/80 to-transparent p-2">
+                          <span className="text-[10px] text-white font-medium drop-shadow">ONT Terpasang</span>
+                        </div>
+                      </a>
+                    ) : (
+                      <div className="rounded-xl border-2 border-slate-200 border-dashed bg-slate-50 aspect-video flex flex-col items-center justify-center text-slate-400 relative"><Icon name="image-off" size={28} className="mb-2 opacity-40" /><span className="text-xs font-semibold">Foto ONT Belum Ada</span></div>
+                    )}
+                    {internalData.fotoDismantle && (
+                      <a href={internalData.fotoDismantle} target="_blank" rel="noreferrer" className="block group relative rounded-xl overflow-hidden border border-slate-300 bg-slate-100 aspect-video shadow-sm md:col-span-2">
+                        <img src={getDriveDirectUrl(internalData.fotoDismantle)} alt="Foto ONT Dismantle" className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" onError={(e) => { e.target.onerror = null; e.target.src = 'https://placehold.co/600x400/e2e8f0/64748b?text=Gagal+Memuat+Foto+Dismantle'; }} />
+                        <div className="absolute inset-0 bg-slate-900/0 group-hover:bg-slate-900/20 transition-colors flex items-center justify-center">
+                          <Icon name="external-link" className="text-white opacity-0 group-hover:opacity-100 transition-opacity drop-shadow-md" size={28} />
+                        </div>
+                        <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-slate-900/80 to-transparent p-2">
+                          <span className="text-[10px] text-white font-medium drop-shadow">Foto ONT Dismantle</span>
+                        </div>
+                      </a>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ======================================================== */}
+          {/* TAMPILAN FORM UNTUK EDIT DATA & TAMBAH PELANGGAN BARU */}
+          {/* ======================================================== */}
+          {(type === 'edit' || type === 'add') && (
+            <div className="space-y-4 pb-8">
+              {message && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg flex items-start gap-3 mb-4 animate-fade">
+                  <Icon name="alert-circle" size={18} className="text-rose-500 shrink-0 mt-0.5" />
+                  <p className="text-xs font-medium leading-relaxed text-rose-700">{message.text}</p>
+                </div>
+              )}
+
+              <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg flex items-start gap-3 mb-4">
+                <Icon name="info" size={18} className="text-blue-500 shrink-0 mt-0.5" />
+                <p className="text-xs text-blue-700 leading-relaxed">
+                  {type === 'add' ? 'Lengkapi form di bawah ini untuk menambahkan data pelanggan baru ke dalam sistem.' : 'Perbarui data pelanggan di bawah ini. Data baru akan otomatis masuk ke database.'}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+
+                {/* Dismantle Fields (HANYA MUNCUL JIKA STATUS DISMANTLE / SUSPEND) */}
+                {isDismantleStatus && (
+                  <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 mb-2 animate-fade">
+                    <label className="block relative z-[80]">
+                      <span className="text-[11px] font-bold text-rose-500 mb-1.5 flex items-center gap-1 uppercase tracking-wider"><Icon name="calendar" size={14} /> Tanggal Dismantle</span>
+                      <input type="date" name="tanggalDismantle" value={formData.tanggalDismantle || todayDateStr} onChange={handleInputChange} disabled={isSaving} className="w-full p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-sm text-rose-700 font-bold focus:ring-2 focus:ring-rose-500 outline-none" />
+                    </label>
+                    <label className="block relative z-[80]">
+                      <span className="text-[11px] font-bold text-rose-500 mb-1.5 flex items-center gap-1 uppercase tracking-wider"><Icon name="alert-circle" size={14} /> Alasan Dismantle</span>
+                      <input type="text" name="reasonDismantle" placeholder="Cth: Pindah rumah, nunggak, dll" value={formData.reasonDismantle || ''} onChange={handleInputChange} disabled={isSaving} className="w-full p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-sm text-rose-700 font-bold placeholder-rose-300 focus:ring-2 focus:ring-rose-500 outline-none" />
+                    </label>
+                  </div>
+                )}
+
+                {/* 1. CUSTOM DROPDOWN STASIUN (Paling Atas Sesuai Request) */}
+                <div className="md:col-span-2 relative z-[90]">
+                  <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">
+                    Stasiun {type === 'add' && <span className="text-rose-500">*</span>}
+                  </label>
+                  {isStationOpen && <div className="fixed inset-0 z-[85]" onClick={() => setIsStationOpen(false)}></div>}
+                  <div
+                    onClick={() => !isSaving && setIsStationOpen(!isStationOpen)}
+                    className={`w-full p-2.5 bg-slate-50 border ${isStationOpen ? 'border-blue-500 ring-1 ring-blue-500' : 'border-slate-200'} rounded-lg text-sm font-medium flex justify-between items-center transition-colors ${isSaving ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:bg-slate-100'}`}
+                  >
+                    <span className={formData.stasiun ? 'text-slate-800' : 'text-slate-400'}>
+                      {formData.stasiun || '-- Pilih Stasiun --'}
+                    </span>
+                    <Icon name={isStationOpen ? "chevron-up" : "chevron-down"} size={16} className="text-slate-400 shrink-0" />
+                  </div>
+
+                  {isStationOpen && !isSaving && (
+                    <div className="absolute left-0 right-0 top-[100%] mt-1 bg-white border border-slate-200 shadow-xl rounded-lg py-1 z-[95] animate-dropdown overflow-y-auto max-h-48 custom-scrollbar">
+                      {stationOptionsList.map((st, i) => (
+                        <div
+                          key={i}
+                          onClick={() => { setFormData(prev => ({ ...prev, stasiun: st })); setIsStationOpen(false); }}
+                          className={`px-3 py-2 text-sm cursor-pointer transition-colors flex items-center ${formData.stasiun === st ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-600 hover:bg-slate-50'}`}
+                        >
+                          {st}{formData.stasiun === st && <Icon name="check" size={14} className="ml-auto text-blue-600" />}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* 2. ID Pelanggan (Hanya di mode Tambah Baru) */}
+                {type === 'add' && (
+                  <div className="md:col-span-2">
+                    <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">
+                      ID Pelanggan <span className="text-rose-500">*</span>
+                    </label>
+                    <input type="text" name="idPelanggan" value={formData.idPelanggan} onChange={handleInputChange} disabled={isSaving} placeholder="Misal: AW1234" className="w-full p-2.5 bg-white border border-slate-300 rounded-lg text-sm font-bold focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 uppercase" />
+                  </div>
+                )}
+
+                {/* 3. Nama Pelanggan */}
+                <div>
+                  <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">Nama Pelanggan {type === 'add' && <span className="text-rose-500">*</span>}</label>
+                  <input type="text" name="namaPelanggan" value={formData.namaPelanggan} onChange={handleInputChange} disabled={isSaving} className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50" />
+                </div>
+
+                {/* 4. No Handphone */}
+                <div>
+                  <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">No Handphone</label>
+                  <input type="text" name="nomorHp" value={formData.nomorHp} onChange={handleInputChange} disabled={isSaving} className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50" />
+                </div>
+
+                {/* 4B. Nama Sales */}
+                {type === 'add' && (
+                  <div className="md:col-span-2">
+                    <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">Nama Sales <span className="text-slate-400 font-medium normal-case">(Default: Daftar Mandiri)</span></label>
+                    <input type="text" name="namaSales" value={formData.namaSales || ''} onChange={handleInputChange} disabled={isSaving} placeholder="Misal: Izul kradenan (Kosongkan jika Daftar Mandiri)" className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50" />
+                  </div>
+                )}
+
+                {/* 5. Alamat Lengkap */}
+                <div className="md:col-span-2">
+                  <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">Alamat Lengkap</label>
+                  <textarea rows="2" name="alamat" value={formData.alamat} onChange={handleInputChange} disabled={isSaving} className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50 resize-y"></textarea>
+                </div>
+
+                {/* 6. ODP & Port (DISEMBUNYIKAN SAAT TAMBAH BARU) */}
+                {type !== 'add' && (
+                  <>
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="text-[11px] font-bold text-slate-500 block uppercase tracking-wider">ODP Aktual</label>
+                        <button
+                          type="button"
+                          onClick={() => setShowCoveragePopup(true)}
+                          className="text-[10px] font-bold text-blue-600 hover:text-blue-700 flex items-center gap-1 transition-colors"
+                        >
+                          <Icon name="radar" size={12} /> Cek Coverage Terdekat
+                        </button>
+                      </div>
+                      <input type="text" name="odpAktual" value={formData.odpAktual} onChange={handleInputChange} disabled={isSaving} className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50" />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">Port ODP</label>
+                      <input type="text" name="portOdp" value={formData.portOdp} onChange={handleInputChange} disabled={isSaving} className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50" />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">Kabel Precon</label>
+                      <input type="text" name="kabelPrecon" value={formData.kabelPrecon || ''} onChange={handleInputChange} disabled={isSaving} placeholder="Cth: 50m, 100m..." className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50" />
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="text-[11px] font-bold text-slate-500 block uppercase tracking-wider">Tahap Pembangunan</label>
+                        <span className="text-[10px] text-purple-600 font-semibold flex items-center gap-1">
+                          <Icon name="lock" size={10} /> Terkunci PO Release
+                        </span>
+                      </div>
+                      <select
+                        name="tahapPembangunan"
+                        value={formData.tahapPembangunan || ''}
+                        onChange={handleInputChange}
+                        disabled={isSaving}
+                        className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50 cursor-pointer"
+                      >
+                        <option value="">-- Pilih Tahap Pembangunan (PO Release) --</option>
+                        {customerStationTahapOptions.map(t => (
+                          <option key={t} value={t}>{t}</option>
+                        ))}
+                        {formData.tahapPembangunan && !customerStationTahapOptions.includes(formData.tahapPembangunan) && (
+                          <option value={formData.tahapPembangunan}>{formData.tahapPembangunan}</option>
+                        )}
+                      </select>
+                    </div>
+                  </>
+                )}
+
+                {/* 7. Koordinat Map */}
+                <div>
+                  <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">Latitude</label>
+                  <input type="text" name="latitude" value={formData.latitude} onChange={handleInputChange} disabled={isSaving} className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50" />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">Longitude</label>
+                  <input type="text" name="longitude" value={formData.longitude} onChange={handleInputChange} disabled={isSaving} className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50" />
+                </div>
+
+                {/* 8. CATATAN UMUM */}
+                <div className="md:col-span-2">
+                  <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">Catatan</label>
+                  <textarea rows="2" name="catatan" value={formData.catatan} onChange={handleInputChange} disabled={isSaving} placeholder="Opsional: Tulis catatan administratif..." className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50 resize-y"></textarea>
+                </div>
+
+                {/* 8B. CATATAN KHUSUS STATUS (WAITING, PENDING, ATAU KENDALA) */}
+                {type !== 'add' && (
+                  <>
+                    {/* HANYA MUNCUL JIKA STATUS WAITING */}
+                    {currentNormStatus === 'WAITING' && (
+                      <div className="md:col-span-2 animate-fade">
+                        <label className="text-[11px] font-bold text-amber-700 mb-1.5 flex items-center gap-1.5 uppercase tracking-wider">
+                          <Icon name="clock" size={13} className="text-amber-600" /> Catatan Update Waiting
+                        </label>
+                        <textarea
+                          rows="2"
+                          name="catatanWaiting"
+                          value={formData.catatanWaiting || ''}
+                          onChange={handleInputChange}
+                          disabled={isSaving}
+                          placeholder="Cth: Aktivasi sore nnti jam 4 sore, dsb..."
+                          className="w-full p-2.5 bg-amber-50/70 border border-amber-200 rounded-lg text-sm font-medium text-amber-900 placeholder:text-amber-400 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-colors disabled:opacity-50 resize-y"
+                        ></textarea>
+                      </div>
+                    )}
+
+                    {/* HANYA MUNCUL JIKA STATUS PENDING */}
+                    {currentNormStatus === 'PENDING' && (
+                      <div className="md:col-span-2 animate-fade">
+                        <label className="text-[11px] font-bold text-blue-600 mb-1.5 flex items-center gap-1.5 uppercase tracking-wider">
+                          <Icon name="hourglass" size={13} className="text-blue-500" /> Catatan Update Pending
+                        </label>
+                        <textarea
+                          rows="2"
+                          name="catatanPending"
+                          value={formData.catatanPending || ''}
+                          onChange={handleInputChange}
+                          disabled={isSaving}
+                          placeholder="Cth: Pelanggan sedang di luar kota, reschedule instalasi minggu depan..."
+                          className="w-full p-2.5 bg-blue-50/70 border border-blue-200 rounded-lg text-sm font-medium text-blue-900 placeholder:text-blue-300 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50 resize-y"
+                        ></textarea>
+                      </div>
+                    )}
+
+                    {/* HANYA MUNCUL JIKA STATUS SUSPEND */}
+                    {currentNormStatus === 'SUSPEND' && (
+                      <div className="md:col-span-2 animate-fade">
+                        <label className="text-[11px] font-bold text-orange-600 mb-1.5 flex items-center gap-1.5 uppercase tracking-wider">
+                          <Icon name="pause-circle" size={13} className="text-orange-500" /> Catatan Reminder Suspend (Helpdesk)
+                        </label>
+                        <textarea
+                          rows="2"
+                          name="catatanSuspend"
+                          value={formData.catatanSuspend || ''}
+                          onChange={handleInputChange}
+                          disabled={isSaving}
+                          placeholder="Cth: Sudah di-remind tgl 16-11 via WA, pelanggan janji bayar tanggal 20..."
+                          className="w-full p-2.5 bg-orange-50/70 border border-orange-200 rounded-lg text-sm font-medium text-orange-950 placeholder:text-orange-400 focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 transition-colors disabled:opacity-50 resize-y"
+                        ></textarea>
+                      </div>
+                    )}
+
+                    {/* HANYA MUNCUL JIKA STATUS KENDALA */}
+                    {currentNormStatus === 'KENDALA' && (
+                      <div className="md:col-span-2 animate-fade">
+                        <label className="text-[11px] font-bold text-rose-500 mb-1.5 flex items-center gap-1.5 uppercase tracking-wider">
+                          <Icon name="alert-circle" size={13} className="text-rose-500" /> Issue / Kendala
+                        </label>
+                        <textarea
+                          rows="2"
+                          name="issueKendala"
+                          value={formData.issueKendala || ''}
+                          onChange={handleInputChange}
+                          disabled={isSaving}
+                          placeholder="Opsional: Tulis kendala yang dialami di lapangan..."
+                          className="w-full p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-sm font-medium text-rose-900 placeholder:text-rose-300 focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-colors disabled:opacity-50 resize-y"
+                        ></textarea>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {/* 8C. FIELD OPERASIONAL DINAMIS SESUAI STATUS (PENDING, KENDALA, ATAU AKTIF/WAITING) */}
+                {type !== 'add' && (
+                  <>
+                    {currentNormStatus === 'PENDING' ? (
+                      <>
+                        <div className="animate-fade">
+                          <label className="text-[11px] font-bold text-blue-600 mb-1.5 flex items-center gap-1.5 uppercase tracking-wider">
+                            <Icon name="user" size={13} className="text-blue-500" /> Reporter Pending
+                          </label>
+                          <input
+                            type="text"
+                            name="reporterPending"
+                            value={formData.reporterPending || ''}
+                            onChange={handleInputChange}
+                            disabled={isSaving}
+                            placeholder="Ketik nama reporter pending..."
+                            className="w-full p-2.5 bg-blue-50/70 border border-blue-200 rounded-lg text-sm font-medium text-slate-800 placeholder:text-blue-300 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50"
+                          />
+                        </div>
+                        <div className="animate-fade">
+                          <label className="text-[11px] font-bold text-blue-600 mb-1.5 flex items-center gap-1.5 uppercase tracking-wider">
+                            <Icon name="calendar" size={13} className="text-blue-500" /> Tanggal Pending
+                          </label>
+                          <input
+                            type="date"
+                            name="tanggalPending"
+                            value={formData.tanggalPending || todayDateStr}
+                            onChange={handleInputChange}
+                            disabled={isSaving}
+                            className="w-full p-2.5 bg-blue-50/70 border border-blue-200 rounded-lg text-sm font-bold text-blue-900 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50 cursor-pointer"
+                          />
+                        </div>
+                      </>
+                    ) : currentNormStatus === 'KENDALA' ? (
+                      <>
+                        <div className="animate-fade">
+                          <label className="text-[11px] font-bold text-rose-600 mb-1.5 flex items-center gap-1.5 uppercase tracking-wider">
+                            <Icon name="user" size={13} className="text-rose-500" /> Reporter Kendala
+                          </label>
+                          <input
+                            type="text"
+                            name="reporterKendala"
+                            value={formData.reporterKendala || ''}
+                            onChange={handleInputChange}
+                            disabled={isSaving}
+                            placeholder="Ketik nama reporter kendala..."
+                            className="w-full p-2.5 bg-rose-50/70 border border-rose-200 rounded-lg text-sm font-medium text-slate-800 placeholder:text-rose-300 focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-colors disabled:opacity-50"
+                          />
+                        </div>
+                        <div className="animate-fade">
+                          <label className="text-[11px] font-bold text-rose-600 mb-1.5 flex items-center gap-1.5 uppercase tracking-wider">
+                            <Icon name="calendar" size={13} className="text-rose-500" /> Tanggal Kendala
+                          </label>
+                          <input
+                            type="date"
+                            name="tanggalKendala"
+                            value={formData.tanggalKendala || todayDateStr}
+                            onChange={handleInputChange}
+                            disabled={isSaving}
+                            className="w-full p-2.5 bg-rose-50/70 border border-rose-200 rounded-lg text-sm font-bold text-rose-900 focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-colors disabled:opacity-50 cursor-pointer"
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div>
+                          <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">Petugas IKR</label>
+                          <input type="text" name="petugasIkr" value={formData.petugasIkr || ''} onChange={handleInputChange} disabled={isSaving} placeholder="Ketik nama petugas IKR..." className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50" />
+                        </div>
+                        <div>
+                          <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">Petugas Aktivasi</label>
+                          <input type="text" name="petugasAktivasi" value={formData.petugasAktivasi || ''} onChange={handleInputChange} disabled={isSaving} placeholder="Ketik nama petugas aktivasi..." className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50" />
+                        </div>
+                        <div className="md:col-span-2">
+                          <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">IKR Partner</label>
+                          <input type="text" name="ikrPartner" value={formData.ikrPartner || ''} onChange={handleInputChange} disabled={isSaving} placeholder="Ketik nama IKR partner..." className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50" />
+                        </div>
+                      </>
+                    )}
+                  </>
+                )}
+
+                {/* 9. CUSTOM DROPDOWN STATUS PELANGGAN */}
+                <div className="md:col-span-2 pt-3 border-t border-slate-100 mt-2 relative z-[80]">
+                  <label className="text-[11px] font-bold text-slate-500 mb-2 block uppercase tracking-wider">
+                    Status Pelanggan <span className="text-slate-400 font-medium normal-case ml-1">({type === 'add' ? 'Aktivasi' : 'Update Status'})</span>
+                  </label>
+
+                  <div
+                    ref={statusTriggerRef}
+                    onClick={() => {
+                      if (isSaving) return;
+                      if (!isStatusOpen) updateStatusDropdownPos();
+                      setIsStatusOpen(!isStatusOpen);
+                    }}
+                    className={`w-full p-3 rounded-xl border flex items-center justify-between transition-all cursor-pointer shadow-sm select-none ${currentStatusOption.bg} ${currentStatusOption.border} ${isSaving ? 'opacity-50 cursor-not-allowed' : 'hover:ring-2 hover:ring-offset-1 hover:ring-blue-500/20'}`}
+                  >
+                    <div className={`flex items-center gap-2 font-bold ${currentStatusOption.text}`}>
+                      <Icon name={currentStatusOption.icon} size={18} />
+                      {currentStatusOption.label}
+                    </div>
+                    <Icon name={isStatusOpen ? "chevron-up" : "chevron-down"} size={16} className={`opacity-70 ${currentStatusOption.text}`} />
+                  </div>
+
+                  {isStatusOpen && !isSaving && ReactDOM.createPortal(
+                    <>
+                      {/* Backdrop transparan untuk menutup saat klik di luar dropdown */}
+                      <div
+                        className="fixed inset-0 z-[10005]"
+                        onClick={() => setIsStatusOpen(false)}
+                      />
+                      <div
+                        style={{
+                          position: 'fixed',
+                          top: statusDropdownPos.openUp ? 'auto' : `${statusDropdownPos.top}px`,
+                          bottom: statusDropdownPos.openUp ? `${statusDropdownPos.bottom}px` : 'auto',
+                          left: `${statusDropdownPos.left}px`,
+                          width: `${statusDropdownPos.width}px`,
+                          maxHeight: `${statusDropdownPos.maxHeight || 320}px`,
+                          zIndex: 10006
+                        }}
+                        className="bg-white border border-slate-200 shadow-2xl rounded-xl py-2 overflow-y-auto animate-fade custom-scrollbar"
+                      >
+                        {statusOptions.map((opt, i) => (
+                          <div
+                            key={i}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setFormData(prev => {
+                                const updated = { ...prev, aktivasi: opt.value };
+                                if (opt.value === 'Pending') {
+                                  updated.reporterPending = activeReporter || updated.reporterPending;
+                                  updated.tanggalPending = todayDateStr;
+                                } else if (opt.value === 'Kendala') {
+                                  updated.reporterKendala = activeReporter || updated.reporterKendala;
+                                  updated.tanggalKendala = todayDateStr;
+                                }
+                                return updated;
+                              });
+                              setIsStatusOpen(false);
+                            }}
+                            className="px-4 py-3 cursor-pointer transition-colors flex items-center justify-between hover:bg-slate-50 group/opt"
+                          >
+                            <div className="flex items-center gap-3">
+                              <div className={`p-1.5 rounded-lg border ${opt.bg} ${opt.border} ${opt.text}`}><Icon name={opt.icon} size={14} /></div>
+                              <span className={`text-sm font-bold ${formData.aktivasi === opt.value ? 'text-slate-800' : 'text-slate-600 group-hover/opt:text-slate-800'}`}>{opt.label}</span>
+                            </div>
+                            {formData.aktivasi === opt.value && <Icon name="check" size={16} className="text-blue-600" />}
+                          </div>
+                        ))}
+                      </div>
+                    </>,
+                    document.body
+                  )}
+                </div>
+
+              </div>
+            </div>
+          )}
+
+          {/* ======================================================== */}
+          {/* TAMPILAN WO OPERASIONAL: VISIT, AKTIVASI, DISMANTLE */}
+          {/* ======================================================== */}
+          {type === 'log' && (
+            <div className="space-y-4 pb-4">
+              {message && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg flex items-start gap-3">
+                  <Icon name="alert-circle" size={18} className="text-rose-500 shrink-0 mt-0.5" />
+                  <p className="text-xs font-medium leading-relaxed text-rose-700">{message.text}</p>
+                </div>
+              )}
+
+              {/* 3-TAB PILL SWITCHER TUGAS WO */}
+              <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={woTaskType === 'visit'}
+                  onClick={() => { setWoTaskType('visit'); setMessage(null); }}
+                  className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${woTaskType === 'visit'
+                    ? 'bg-rose-600 text-white shadow-sm shadow-rose-500/30'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                    }`}
+                >
+                  <Icon name="wrench" size={14} />
+                  <span>WO Visit Gangguan</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={woTaskType === 'aktivasi'}
+                  onClick={() => { setWoTaskType('aktivasi'); setMessage(null); }}
+                  className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${woTaskType === 'aktivasi'
+                    ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-500/30'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                    }`}
+                >
+                  <Icon name="zap" size={14} />
+                  <span>WO Aktivasi / IKR</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={woTaskType === 'dismantle'}
+                  onClick={() => { setWoTaskType('dismantle'); setMessage(null); }}
+                  className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${woTaskType === 'dismantle'
+                    ? 'bg-orange-600 text-white shadow-sm shadow-orange-500/30'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                    }`}
+                >
+                  <Icon name="package-minus" size={14} />
+                  <span>WO Dismantle</span>
+                </button>
+              </div>
+
+              {/* BANNER NOTIFIKASI JIKA ADA PENUGASAN WO AKTIF */}
+              {activeDispatch && (
+                <div className="p-3 sm:p-3.5 bg-amber-50/90 border border-amber-300 rounded-xl flex items-center justify-between gap-3 shadow-2xs animate-fade">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-2xs">
+                      <Icon name={getWoDispatchBadgeProps(activeDispatch, internalData)?.icon || 'zap'} size={15} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[11px] font-extrabold text-amber-950">
+                          Penugasan WO Aktif ({activeDispatch.tipe || 'WO'})
+                        </span>
+                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-200/90 text-amber-900 font-bold uppercase">
+                          {activeDispatch.status || 'DISPATCHED'}
+                        </span>
+                        {activeDispatch.tanggal && (
+                          <span className="text-[10px] text-amber-700">
+                            · {activeDispatch.tanggal}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-amber-800 truncate mt-0.5">
+                        Teknisi Ditugaskan: <strong className="text-amber-950 font-black">{selectedPetugasObj?.nama || activeDispatch.petugas}</strong> {activeDispatch.username && <span className="font-semibold text-amber-900">({activeDispatch.username})</span>}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleDeleteWo}
+                    disabled={isSaving}
+                    className="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white transition-all shadow-sm flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 active:scale-95"
+                    title="Batalkan dan hapus penugasan WO ini"
+                  >
+                    <Icon name="trash-2" size={13} />
+                    <span>Hapus WO</span>
+                  </button>
+                </div>
+              )}
+
+              {/* CONTEXTUAL BANNER */}
+              {woTaskType === 'visit' && (
+                <div className="p-3 bg-rose-50/70 border border-rose-200/80 rounded-xl flex items-start gap-2.5">
+                  <Icon name="info" size={16} className="text-rose-600 shrink-0 mt-0.5" />
+                  <p className="text-xs text-rose-800 leading-relaxed font-medium">
+                    Catat keluhan gangguan pelanggan dan tugaskan teknisi lapangan untuk investigasi ke lokasi. Sistem otomatis mengirimkan notifikasi penugasan ke Telegram teknisi.
+                  </p>
+                </div>
+              )}
+              {woTaskType === 'aktivasi' && (
+                <div className="p-3 bg-emerald-50/70 border border-emerald-200/80 rounded-xl flex items-start gap-2.5">
+                  <Icon name="info" size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                  <p className="text-xs text-emerald-800 leading-relaxed font-medium">
+                    Tugaskan teknisi IKR untuk penarikan drop core dan aktivasi ONT pelanggan baru. Detail pelanggan, tikor, ODP, dan jadwal instalasi otomatis dikirimkan ke Telegram teknisi.
+                  </p>
+                </div>
+              )}
+              {woTaskType === 'dismantle' && (
+                <div className="p-3 bg-orange-50/70 border border-orange-200/80 rounded-xl flex items-start gap-2.5">
+                  <Icon name="info" size={16} className="text-orange-600 shrink-0 mt-0.5" />
+                  <p className="text-xs text-orange-800 leading-relaxed font-medium">
+                    Tugaskan teknisi untuk penarikan perangkat ONT dan adaptor di lokasi pelanggan, serta memperbarui status sistem ke Ready To Dismantle. Notifikasi penugasan dikirimkan ke Telegram teknisi.
+                  </p>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {/* KOLOM KIRI: DATA PELANGGAN */}
+                <div className="bg-slate-50 p-5 rounded-xl border border-slate-200 shadow-inner h-max">
+                  <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-200">
+                    <div className="flex items-center gap-2">
+                      <Icon name="file-text" size={16} className="text-slate-500" />
+                      <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider">Data Pelanggan</h3>
+                    </div>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full uppercase bg-slate-200/80 text-slate-700">
+                      {displayStatusStr === 'READY TO DISMANTLE' ? 'DISMANTLE' : displayStatusStr}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+                    {renderEditableDetailRow({ label: "Nama Pelanggan", fieldKey: "namaPelanggan", fullWidth: true, readOnly: true })}
+                    {renderEditableDetailRow({ label: "ID Pelanggan", fieldKey: "idPelanggan", readOnly: true })}
+                    {renderEditableDetailRow({ label: "Stasiun", fieldKey: "stasiun", readOnly: true, valueOverride: toProperCase(internalData.stasiun) })}
+                    {renderEditableDetailRow({ label: "Nomor HP", fieldKey: "nomorHp", fullWidth: true, readOnly: true })}
+                    {/* KODE ODP & PORT (Diberi ruang penuh agar Port bergeser ke kanan dan tidak menumpuk) */}
+                    <div className="col-span-2 flex items-center justify-between border-b border-slate-100 pb-2">
+                      <div className="flex flex-col min-w-0 pr-4 flex-1">
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Kode ODP</span>
+                        <span className="text-sm font-semibold text-slate-800 break-all select-all" title={internalData.kodeOdp || internalData.odpAktual}>
+                          {internalData.kodeOdp || internalData.odpAktual || '-'}
+                        </span>
+                      </div>
+                      <div className="flex flex-col items-start shrink-0 pl-4 min-w-[64px] text-left">
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Port</span>
+                        <span className="text-sm font-bold text-slate-800">
+                          {internalData.portOdp || '-'}
+                        </span>
+                      </div>
+                    </div>
+                    {renderEditableDetailRow({ label: "SN ONT", fieldKey: "snOnt", fullWidth: true, readOnly: true })}
+                    {renderEditableDetailRow({ label: "Lat / Long", fieldKey: "latitude", readOnly: true, valueOverride: `${internalData.latitude || '-'} , ${internalData.longitude || '-'}`, fullWidth: true })}
+                  </div>
+                </div>
+
+                {/* KOLOM KANAN: FORM BERDASARKAN woTaskType */}
+                <div className="space-y-4">
+                  {/* SELECTOR TUGASKAN TEKNISI (SHARED UNTUK SEMUA TIPE) */}
+                  <div className="relative z-[60]">
+                    <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">
+                      {woTaskType === 'aktivasi' ? 'Tugaskan Teknisi IKR' : woTaskType === 'dismantle' ? 'Tugaskan Teknisi Penarikan' : 'Tugaskan Teknisi'}
+                      {woTaskType === 'visit' ? (
+                        <span className="text-slate-400 font-normal text-[10px] normal-case ml-1">(Opsional)</span>
+                      ) : (
+                        <span className="text-rose-500 ml-1">*</span>
+                      )}
+                    </label>
+                    {isPetugasOpen && <div className="fixed inset-0 z-[55]" onClick={() => { setIsPetugasOpen(false); setPetugasSearch(''); }}></div>}
+
+                    <div className="relative">
+                      <input
+                        type="text"
+                        value={isPetugasOpen ? petugasSearch : (selectedPetugasObj?.nama || formData.petugas || '')}
+                        onChange={(e) => {
+                          setPetugasSearch(e.target.value);
+                          if (!isPetugasOpen) setIsPetugasOpen(true);
+                        }}
+                        onFocus={() => {
+                          setPetugasSearch('');
+                          setIsPetugasOpen(true);
+                        }}
+                        placeholder="-- Ketik atau pilih nama teknisi --"
+                        className={`w-full p-3 pr-10 bg-white border ${isPetugasOpen ? 'border-blue-500 ring-2 ring-blue-500/20' : 'border-slate-200'} rounded-xl text-sm font-semibold focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 shadow-sm transition-all text-slate-700 cursor-text`}
+                        disabled={isSaving}
+                      />
+                      <div
+                        className="absolute right-0 top-0 bottom-0 px-4 flex items-center cursor-pointer"
+                        onClick={() => !isSaving && setIsPetugasOpen(!isPetugasOpen)}
+                      >
+                        <Icon name={isPetugasOpen ? 'chevron-up' : 'chevron-down'} size={16} className="text-slate-400" />
+                      </div>
+                    </div>
+
+                    {isPetugasOpen && !isSaving && (
+                      <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-100 shadow-2xl rounded-xl py-1.5 z-[65] animate-dropdown overflow-y-auto max-h-48 custom-scrollbar">
+                        {woTaskType === 'visit' && (
+                          <div
+                            onClick={() => { setFormData(prev => ({ ...prev, petugas: '' })); setPetugasSearch(''); setIsPetugasOpen(false); }}
+                            className={`px-4 py-2.5 text-sm cursor-pointer flex items-center ${!formData.petugas ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-500 hover:bg-slate-50'}`}
+                          >
+                            -- Kosongkan / Belum Ditugaskan --
+                            {!formData.petugas && <Icon name="check" size={14} className="ml-auto text-blue-600" />}
+                          </div>
+                        )}
+                        {filteredPetugasForLog.map((ptg, i) => {
+                          const hasTelegram = Boolean(ptg.chatId || ptg.chat_id);
+                          return (
+                            <div
+                              key={i}
+                              onClick={() => { setFormData(prev => ({ ...prev, petugas: ptg.nama })); setPetugasSearch(ptg.nama); setIsPetugasOpen(false); }}
+                              className={`px-4 py-2.5 text-sm cursor-pointer flex items-center justify-between transition-colors ${formData.petugas === ptg.nama ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-600 hover:bg-slate-50 font-medium'}`}
+                            >
+                              <div className="flex flex-col">
+                                <div className="flex items-center gap-1.5">
+                                  <span>{ptg.nama}</span>
+                                  {hasTelegram ? (
+                                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">
+                                      Telegram Aktif
+                                    </span>
+                                  ) : (
+                                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium">
+                                      Belum Link Telegram
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="text-[10px] text-slate-400 font-normal">{ptg.username || 'Tanpa Username'} · {ptg.stasiun || 'Semua Stasiun'}</span>
+                              </div>
+                              {formData.petugas === ptg.nama && <Icon name="check" size={14} className="text-blue-600 shrink-0 ml-2" />}
+                            </div>
+                          );
+                        })}
+                        {filteredPetugasForLog.length === 0 && (
+                          <div className="px-4 py-3 text-sm text-slate-400 italic text-center">
+                            Teknisi tidak ditemukan
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {selectedPetugasObj && !selectedPetugasObj.chatId && !selectedPetugasObj.chat_id && (
+                      <div className="mt-2 p-2.5 bg-amber-50 border border-amber-200/80 rounded-xl flex items-start gap-2 text-xs text-amber-900 animate-fade">
+                        <Icon name="alert-triangle" size={15} className="text-amber-600 shrink-0 mt-0.5" />
+                        <div className="leading-snug">
+                          <span className="font-bold">Info Notifikasi Telegram:</span> Akun <strong>{selectedPetugasObj.nama}</strong> ({selectedPetugasObj.username || 'tanpa username'}) belum memiliki chatId Telegram. Penugasan tetap tersimpan ke sistem, namun pengiriman DM notifikasi otomatis dilewati.
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* FORM KHUSUS WO VISIT */}
+                  {woTaskType === 'visit' && (
+                    <>
+                      <div className="relative z-[50]">
+                        <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">Keluhan Pelanggan <span className="text-rose-500">*</span></label>
+                        {isKeluhanOpen && <div className="fixed inset-0 z-[45]" onClick={() => setIsKeluhanOpen(false)}></div>}
+                        <div
+                          onClick={() => !isSaving && setIsKeluhanOpen(!isKeluhanOpen)}
+                          className={`w-full p-3 bg-white border ${isKeluhanOpen ? 'border-amber-500 ring-2 ring-amber-500/20' : 'border-slate-200'} rounded-xl text-sm font-bold text-slate-700 flex justify-between items-center transition-all shadow-sm ${isSaving ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:bg-slate-50'}`}
+                        >
+                          <span className="truncate">{formData.keluhan}</span>
+                          <Icon name={isKeluhanOpen ? "chevron-up" : "chevron-down"} size={16} className="text-slate-400 shrink-0 ml-2" />
+                        </div>
+                        {isKeluhanOpen && !isSaving && (
+                          <div className="absolute left-0 right-0 top-full mt-2 bg-white border border-slate-100 shadow-2xl rounded-xl py-1.5 z-[55] animate-dropdown overflow-y-auto max-h-48 custom-scrollbar">
+                            {keluhanOptionsList.map((opt, i) => (
+                              <div
+                                key={i} onClick={() => { setFormData(prev => ({ ...prev, keluhan: opt })); setIsKeluhanOpen(false); }}
+                                className={`px-4 py-2.5 text-sm cursor-pointer transition-colors flex items-center ${formData.keluhan === opt ? 'bg-amber-50 text-amber-700 font-bold' : 'text-slate-600 hover:bg-slate-50 font-medium'}`}
+                              >
+                                {opt}{formData.keluhan === opt && <Icon name="check" size={14} className="ml-auto text-amber-600" />}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">Deskripsi / Catatan Gangguan <span className="text-rose-500">*</span></label>
+                        <textarea
+                          rows="5" name="catatanKendala" value={formData.catatanKendala} onChange={handleInputChange}
+                          placeholder="Misal: LOS merah sejak pagi, perlu pengecekan patchcord dan redaman ODP..."
+                          className="w-full p-3 bg-white border border-slate-200 rounded-xl text-sm font-medium focus:outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20 transition-all shadow-sm resize-none" disabled={isSaving}
+                        ></textarea>
+                      </div>
+
+                      {riwayatSelesai.length > 0 && (
+                        <div className="flex items-center justify-between bg-amber-50 p-3.5 rounded-xl border border-amber-200 shadow-sm animate-fade">
+                          <div className="flex items-center gap-2.5">
+                            <div className="p-1.5 bg-amber-100 rounded-lg text-amber-600"><Icon name="history" size={16} /></div>
+                            <div>
+                              <span className="text-[11px] font-bold text-amber-800 block leading-tight">Pernah Gangguan</span>
+                              <span className="text-[9px] font-semibold text-amber-600/80 uppercase tracking-wider">{riwayatSelesai.length} Tiket Selesai</span>
+                            </div>
+                          </div>
+                          <button onClick={() => { onClose(false); if (onGoToHistory) onGoToHistory(internalData.idPelanggan); }} className="text-[10px] font-bold text-amber-700 bg-white hover:bg-amber-100 px-3 py-2 rounded-lg transition-colors border border-amber-300 shadow-sm active:scale-95">Lihat Riwayat</button>
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  {/* FORM KHUSUS WO AKTIVASI / IKR */}
+                  {woTaskType === 'aktivasi' && (
+                    <>
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">
+                          Target Tanggal IKR / Aktivasi <span className="text-emerald-600">*</span>
+                        </label>
+                        <input
+                          type="date"
+                          name="tglIkr"
+                          value={formData.tglIkr}
+                          onChange={handleInputChange}
+                          disabled={isSaving}
+                          className="w-full p-3 bg-white border border-slate-200 rounded-xl text-sm font-semibold text-slate-700 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-all shadow-sm"
+                        />
+                      </div>
+
+                      <div className="p-3 bg-emerald-50/50 border border-emerald-100 rounded-xl flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <Icon name="network" size={16} className="text-emerald-600" />
+                          <span className="text-xs font-bold text-slate-700">Titik Terminasi ODP</span>
+                        </div>
+                        <span className="text-xs font-bold text-emerald-700">
+                          {internalData.kodeOdp || internalData.odpAktual || 'Belum Ditentukan'} {internalData.portOdp ? `(Port ${internalData.portOdp})` : ''}
+                        </span>
+                      </div>
+
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">
+                          Catatan / Instruksi Pemasangan <span className="text-slate-400 font-normal text-[10px] normal-case">(Opsional)</span>
+                        </label>
+                        <textarea
+                          rows="4"
+                          name="catatanAktivasi"
+                          value={formData.catatanAktivasi}
+                          onChange={handleInputChange}
+                          placeholder="Misal: Pelanggan minta dipasang siang jam 13:00, hubungi nomor HP sebelum meluncur, jalur kabel via tiang depan rumah..."
+                          className="w-full p-3 bg-white border border-slate-200 rounded-xl text-sm font-medium focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-all shadow-sm resize-none"
+                          disabled={isSaving}
+                        ></textarea>
+                      </div>
+                    </>
+                  )}
+
+                  {/* FORM KHUSUS WO DISMANTLE */}
+                  {woTaskType === 'dismantle' && (
+                    <>
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">
+                          Target Tanggal Penarikan <span className="text-orange-600">*</span>
+                        </label>
+                        <input
+                          type="date"
+                          name="tanggalDismantle"
+                          value={formData.tanggalDismantle}
+                          onChange={handleInputChange}
+                          disabled={isSaving}
+                          className="w-full p-3 bg-white border border-slate-200 rounded-xl text-sm font-semibold text-slate-700 focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition-all shadow-sm"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">
+                          SN ONT Target Perangkat <span className="text-slate-400 font-normal text-[10px] normal-case">(Opsional)</span>
+                        </label>
+                        <input
+                          type="text"
+                          name="snOnt"
+                          value={formData.snOnt}
+                          onChange={handleInputChange}
+                          placeholder="SN ONT (cth: ZTEG..., HWTC...)"
+                          disabled={isSaving}
+                          className="w-full p-3 bg-white border border-slate-200 rounded-xl text-sm font-semibold text-slate-700 focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition-all shadow-sm"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">
+                          Alasan Penarikan <span className="text-orange-600">*</span>
+                        </label>
+                        <select
+                          name="alasanDismantle"
+                          value={formData.alasanDismantle}
+                          onChange={handleInputChange}
+                          disabled={isSaving}
+                          className="w-full p-3 bg-white border border-slate-200 rounded-xl text-sm font-semibold text-slate-700 focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition-all shadow-sm"
+                        >
+                          <option value="Permintaan Berhenti Langganan">Permintaan Berhenti Langganan</option>
+                          <option value="Tunggakan Pembayaran">Tunggakan Pembayaran</option>
+                          <option value="Pindah Domisili / Relokasi">Pindah Domisili / Relokasi</option>
+                          <option value="Kendala Jaringan / LOS Permanen">Kendala Jaringan / LOS Permanen</option>
+                          <option value="Lainnya">Lainnya</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">
+                          Catatan / Instruksi Penarikan <span className="text-slate-400 font-normal text-[10px] normal-case">(Opsional)</span>
+                        </label>
+                        <textarea
+                          rows="3"
+                          name="catatanDismantle"
+                          value={formData.catatanDismantle}
+                          onChange={handleInputChange}
+                          placeholder="Misal: Amankan modem ONT + adaptor power, pastikan surat serah terima ditandatangani pelanggan..."
+                          className="w-full p-3 bg-white border border-slate-200 rounded-xl text-sm font-medium focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition-all shadow-sm resize-none"
+                          disabled={isSaving}
+                        ></textarea>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Modal Footer */}
+        {type !== 'detail' ? (
+          <div className="p-4 sm:p-5 border-t border-slate-100 flex justify-between items-center bg-slate-50 mt-auto shrink-0 z-[60] relative">
+            <div>
+              {type === 'log' && activeDispatch && (
+                <button
+                  type="button"
+                  onClick={handleDeleteWo}
+                  disabled={isSaving}
+                  className="px-3.5 py-2 text-xs font-bold text-rose-600 hover:text-rose-700 hover:bg-rose-50 border border-rose-200 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50 active:scale-95 shadow-2xs"
+                  title="Batalkan dan hapus penugasan WO pelanggan ini"
+                >
+                  <Icon name="trash-2" size={14} />
+                  <span>Hapus Penugasan WO</span>
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2.5">
+              <button onClick={() => !isSaving && onClose(false)} disabled={isSaving} className="px-4 py-2.5 text-sm font-bold text-slate-600 hover:bg-slate-200 rounded-xl transition-colors disabled:opacity-50">Batal</button>
+              <button
+                onClick={handleSave}
+                disabled={isSaving}
+                className={`px-6 py-2.5 text-sm font-bold text-white rounded-xl shadow-md transition-all transform active:scale-95 disabled:opacity-50 flex items-center ${type === 'add'
+                  ? 'bg-blue-600 hover:bg-blue-700 shadow-blue-500/30'
+                  : type === 'log'
+                    ? (woTaskType === 'aktivasi'
+                      ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-500/30'
+                      : woTaskType === 'dismantle'
+                        ? 'bg-orange-600 hover:bg-orange-700 shadow-orange-500/30'
+                        : 'bg-rose-600 hover:bg-rose-700 shadow-rose-500/30')
+                    : 'bg-blue-600 hover:bg-blue-700 shadow-blue-500/30'
+                  }`}
+              >
+                <Icon name="send" size={15} className="mr-1.5" />
+                {type === 'add'
+                  ? 'Simpan Pelanggan Baru'
+                  : type === 'log'
+                    ? (woTaskType === 'aktivasi'
+                      ? (isSaving ? 'Menyimpan & Mengirim WO...' : (activeDispatch ? 'Perbarui WO Aktivasi' : 'Kirim WO Aktivasi'))
+                      : woTaskType === 'dismantle'
+                        ? (isSaving ? 'Menyimpan & Mengirim WO...' : (activeDispatch ? 'Perbarui WO Dismantle' : 'Kirim WO Dismantle'))
+                        : (isSaving ? 'Menyimpan & Mengirim WO...' : (activeDispatch ? 'Perbarui WO Visit' : 'Kirim WO Visit')))
+                    : 'Simpan Perubahan'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="p-5 border-t border-slate-100 flex justify-between items-center bg-slate-50 mt-auto shrink-0">
+            <div>
+              {(() => {
+                const normStatus = String(getGlobalStatusStr(internalData || {})).toUpperCase();
+                const isEligible = normStatus.includes('WAITING') || normStatus.includes('PENDING') || normStatus.includes('KENDALA');
+                if (!isEligible) return null;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => setShowCoveragePopup(true)}
+                    className="px-4 py-2.5 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-md shadow-blue-500/30 transition-all flex items-center gap-2 transform active:scale-95"
+                  >
+                    <Icon name="radar" size={16} /> Cek Coverage ODP
+                  </button>
+                );
+              })()}
+            </div>
+            <button onClick={() => onClose(false)} className="px-6 py-2.5 text-sm font-bold text-white bg-slate-800 hover:bg-slate-900 rounded-xl shadow-md transition-all transform active:scale-95">Tutup</button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <>
+      {ReactDOM.createPortal(modalContent, document.body)}
+      {showCoveragePopup && (
+        <CustomerCoverageModal
+          customer={type === 'edit' ? formData : internalData}
+          odpData={odpData}
+          onSelectOdp={(code) => {
+            if (type === 'edit') {
+              const matched = odpData?.find(o => cleanOdpStr(o.kodeOdp || o.kode_odp || o.label) === cleanOdpStr(code));
+              setFormData(prev => ({
+                ...prev,
+                odpAktual: code,
+                ...(matched && (matched.tahapPembangunan || matched.tahap_pembangunan) ? { tahapPembangunan: matched.tahapPembangunan || matched.tahap_pembangunan } : {})
+              }));
+            }
+            setShowCoveragePopup(false);
+          }}
+          onClose={() => setShowCoveragePopup(false)}
+        />
+      )}
+      {/* MODAL KONFIRMASI HAPUS PENUGASAN WO (CUSTOM ELEGAN DI DEPAN MODAL PENUGASAN) */}
+      {showConfirmDeleteWo && ReactDOM.createPortal(
+        <div className="fixed inset-0 z-[100000] flex items-center justify-center p-4 bg-slate-950/75 animate-fade">
+          <div className="absolute inset-0" onClick={() => !isSaving && setShowConfirmDeleteWo(false)}></div>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden animate-modal border border-slate-100 relative z-10">
+            <div className="p-5 flex flex-col items-center text-center">
+              <div className="w-14 h-14 bg-rose-100 text-rose-600 rounded-full flex items-center justify-center mb-3.5 shadow-xs">
+                <Icon name="alert-triangle" size={28} />
+              </div>
+              <h3 className="text-lg font-black text-slate-800 mb-1.5">Batalkan Penugasan WO?</h3>
+              <p className="text-xs text-slate-500 mb-3.5 leading-relaxed">
+                Anda yakin ingin membatalkan dan menghapus penugasan <strong>WO {activeDispatch?.tipe || ''}</strong> untuk pelanggan berikut?
+              </p>
+
+              {/* CARD DETAIL WO */}
+              <div className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-left space-y-1.5 mb-3 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-slate-400 font-medium">Pelanggan:</span>
+                  <strong className="text-slate-800 truncate max-w-[190px]">{data?.namaPelanggan || internalData?.namaPelanggan || '-'}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400 font-medium">ID Pelanggan:</span>
+                  <span className="font-mono font-bold text-slate-700">{data?.idPelanggan || internalData?.idPelanggan || '-'}</span>
+                </div>
+                {activeDispatch?.petugas && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-400 font-medium">Teknisi:</span>
+                    <span className="font-bold text-blue-700">{activeDispatch.petugas}</span>
+                  </div>
+                )}
+                {activeDispatch?.tanggal && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-400 font-medium">Tanggal WO:</span>
+                    <span className="text-slate-700 font-semibold">{formatDateDisplay(activeDispatch.tanggal)}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="w-full bg-rose-50 border border-rose-100 rounded-xl p-2.5 text-[11px] text-rose-800 text-left">
+                <span className="font-bold block mb-0.5">Perhatian:</span>
+                Tindakan ini akan menghapus tiket penugasan teknisi dan status pelanggan akan dikembalikan.
+              </div>
+            </div>
+
+            <div className="p-3.5 bg-slate-50 border-t border-slate-100 flex gap-2.5 justify-end">
+              <button
+                type="button"
+                onClick={() => setShowConfirmDeleteWo(false)}
+                disabled={isSaving}
+                className="px-4 py-2 rounded-xl text-slate-600 font-bold hover:bg-slate-200 transition-colors text-xs cursor-pointer disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={executeDeleteWo}
+                disabled={isSaving}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold shadow-md flex items-center gap-1.5 transition-all text-xs cursor-pointer disabled:opacity-70 active:scale-95"
+              >
+                {isSaving ? (
+                  <><Icon name="loader" size={13} className="animate-spin" /> Menghapus...</>
+                ) : (
+                  <><Icon name="trash-2" size={13} /> Ya, Hapus Penugasan</>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+    </>
+  );
+}
+
+export { ActionModal };
+export default ActionModal;
