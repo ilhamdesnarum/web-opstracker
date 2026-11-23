@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useDeferredValue } from 'react';
 import * as fflate from 'fflate';
 import XLSX from 'xlsx-js-style';
 import Icon from './Icon';
@@ -44,8 +44,29 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
   }, [woDispatchData]);
 
   const [searchTerm, setSearchTerm] = useState('');
+  const deferredSearchTerm = useDeferredValue(searchTerm);
   const [currentPage, setCurrentPage] = useState(1);
   const [sortAgeOrder, setSortAgeOrder] = useState(null);
+
+  // Handler terpusat saat tab filter status diklik:
+  // Mereset page dan sub-filter secara synchronous dalam 1 render pass (mencegah double-render & lag)
+  const handleSelectStatusFilter = (statusKey) => {
+    const isActive = filterStatus && filterStatus.length === 1 && filterStatus[0] === statusKey;
+    const newFilter = isActive ? [] : [statusKey];
+    setFilterStatus(newFilter);
+    setTempFilterStatus(newFilter);
+    setCurrentPage(1);
+    setOpenKendalaId(null);
+    if (!newFilter.includes('READY TO DISMANTLE')) {
+      setDismantleWoFilter('ALL');
+    }
+    if (!newFilter.includes('KENDALA')) {
+      setKendalaPartnerFilter('ALL');
+    }
+    if (!newFilter.includes('SUSPEND')) {
+      setSuspendFollowUpFilter('ALL');
+    }
+  };
 
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
   const [isStationDropdownOpen, setIsStationDropdownOpen] = useState(false);
@@ -415,31 +436,20 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
     }
   };
 
-  useEffect(() => { setCurrentPage(1); setOpenKendalaId(null); }, [searchTerm, filterStation, filterSales, filterStatus, dismantleWoFilter, kendalaPartnerFilter, suspendFollowUpFilter, suspendBroadcastFilter, dismantleBroadcastFilter, filterStartDate, filterEndDate, filterDateType]);
-
-  useEffect(() => {
-    if (!filterStatus || !filterStatus.includes('READY TO DISMANTLE')) {
-      setDismantleWoFilter('ALL');
-    }
-
-    if (!filterStatus || !filterStatus.includes('KENDALA')) {
-      setKendalaPartnerFilter('ALL');
-    }
-
-    if (!filterStatus || !filterStatus.includes('SUSPEND')) {
-      setSuspendFollowUpFilter('ALL');
-    }
-  }, [filterStatus]);
-
+  // Sinkronisasi status/stasiun awal jika dipicu dari navigasi luar
   useEffect(() => {
     if (initialStatusFilter) {
       setFilterStatus([initialStatusFilter]);
+      setTempFilterStatus([initialStatusFilter]);
+      setCurrentPage(1);
     }
   }, [initialStatusFilter]);
 
   useEffect(() => {
     if (initialStationFilter !== undefined && initialStationFilter !== '') {
       setFilterStation(initialStationFilter);
+      setTempFilterStation(initialStationFilter);
+      setCurrentPage(1);
     }
   }, [initialStationFilter]);
 
@@ -451,269 +461,104 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
     }
   }, [isFilterModalOpen]);
 
-  const uniqueStations = useMemo(() => {
+  // =========================================================================
+  // HIGH-PERFORMANCE DATA PIPELINE (60 FPS OPTIMIZATION FOR 12,000+ CUSTOMERS)
+  // =========================================================================
+
+  // 1. One-time indexing per pelangganData update. Menghindari ratusan ribu string allocation di render loop.
+  const indexedPelangganData = useMemo(() => {
     if (!pelangganData || !Array.isArray(pelangganData)) return [];
-    const rawStations = pelangganData.map(item => item.stasiun).filter(Boolean);
-    const properStations = rawStations.map(st => String(st).charAt(0).toUpperCase() + String(st).slice(1).toLowerCase());
-    return [...new Set(properStations)].sort();
+
+    return pelangganData.map(item => {
+      const rawIkr = String(item.ikr || item.statusIkr || '').trim().toLowerCase();
+      const rawAktivasi = String(item.aktivasi || item.statusAktivasi || '').trim().toLowerCase();
+      const globalStat = String(getGlobalStatusStr(item)).toUpperCase();
+
+      let finalStatus = 'WAITING';
+      if (globalStat.includes('KENDALA')) finalStatus = 'KENDALA';
+      else if (rawAktivasi === 'pending' || globalStat === 'PENDING') finalStatus = 'PENDING';
+      else if (rawAktivasi === 'sudah' || rawAktivasi === 'aktif') finalStatus = 'AKTIF';
+      else if (rawAktivasi === 'ready to dismantle' || rawAktivasi === 'dismantling' || globalStat === 'READY TO DISMANTLE') finalStatus = 'READY TO DISMANTLE';
+      else if (rawAktivasi === 'dismantled' || rawAktivasi === 'dismantle' || globalStat === 'DISMANTLED') finalStatus = 'DISMANTLED';
+      else if (rawAktivasi === 'suspend') finalStatus = 'SUSPEND';
+      else if (rawAktivasi === 'kendala') finalStatus = 'KENDALA';
+      else if (rawIkr === 'sudah') finalStatus = 'SUDAH IKR';
+      else if (rawIkr === 'belum' || rawIkr === '') finalStatus = 'WAITING';
+      else finalStatus = globalStat;
+
+      const stasiunNorm = String(item.stasiun || '').toLowerCase().trim();
+      const salesNorm = String(item.namaSales || '').toLowerCase().trim();
+      const custPhone = item.nomorHp || item.telepon || item.nomor_hp || item.kontak || item.noHp || '';
+      const searchStr = `${item.idPelanggan || ''} ${item.namaPelanggan || ''} ${item.alamat || ''} ${item.catatan || ''} ${item.catatanWaiting || ''} ${item.catatanPending || ''}`.toLowerCase();
+
+      return {
+        ...item,
+        _finalStatus: finalStatus,
+        _isWaiting: finalStatus.includes('WAITING') && (rawIkr === 'belum' || rawIkr === '' || rawIkr !== 'sudah'),
+        _stasiunNorm: stasiunNorm,
+        _salesNorm: salesNorm,
+        _searchStr: searchStr,
+        _custPhone: custPhone
+      };
+    });
   }, [pelangganData]);
 
-  // List sales yang mengerucut berdasarkan stasiun yang sedang dipilih di filter modal (tempFilterStation)
-  const availableSalesOptions = useMemo(() => {
-    if (!pelangganData || !Array.isArray(pelangganData)) return [];
-    const source = tempFilterStation
-      ? pelangganData.filter(item => String(item.stasiun || '').toLowerCase().trim() === String(tempFilterStation).toLowerCase().trim())
-      : pelangganData;
+  // 2. Daftar stasiun unik
+  const uniqueStations = useMemo(() => {
+    if (!indexedPelangganData || indexedPelangganData.length === 0) return [];
+    const stationSet = new Set();
+    for (let i = 0; i < indexedPelangganData.length; i++) {
+      const st = indexedPelangganData[i].stasiun;
+      if (st) {
+        const proper = String(st).charAt(0).toUpperCase() + String(st).slice(1).toLowerCase();
+        stationSet.add(proper);
+      }
+    }
+    return Array.from(stationSet).sort();
+  }, [indexedPelangganData]);
 
+  // 3. List sales berdasarkan stasiun terpilih di modal filter
+  const availableSalesOptions = useMemo(() => {
+    if (!indexedPelangganData || indexedPelangganData.length === 0) return [];
+    const targetSt = tempFilterStation ? String(tempFilterStation).toLowerCase().trim() : '';
     const salesSet = new Set();
-    source.forEach(item => {
+    for (let i = 0; i < indexedPelangganData.length; i++) {
+      const item = indexedPelangganData[i];
+      if (targetSt && item._stasiunNorm !== targetSt) continue;
       const s = String(item.namaSales || '').trim();
       if (s && s !== '-') salesSet.add(s);
-    });
+    }
     return Array.from(salesSet).sort((a, b) => {
       if (a === 'Daftar Mandiri') return 1;
       if (b === 'Daftar Mandiri') return -1;
       return a.localeCompare(b);
     });
-  }, [pelangganData, tempFilterStation]);
+  }, [indexedPelangganData, tempFilterStation]);
 
-  // Hitung metrik sub-kategori Ready To Dismantle (Semua vs Sudah Ada WO vs Belum Ada WO)
-  const dismantleCounts = useMemo(() => {
-    if (!pelangganData || !Array.isArray(pelangganData)) return { all: 0, withWo: 0, withoutWo: 0 };
-    let all = 0, withWo = 0, withoutWo = 0;
-    pelangganData.forEach(item => {
-      const matchStation = filterStation === '' || String(item.stasiun || '').toLowerCase().trim() === String(filterStation).toLowerCase().trim();
-      const matchSales = filterSales === '' || String(item.namaSales || '').toLowerCase().trim() === String(filterSales).toLowerCase().trim();
-      if (!matchStation || !matchSales) return;
+  // 4. Perhitungan Seluruh Metrik Status & Sub-kategori dalam SATU SINGLE PASS (Menggantikan 4 loop terpisah)
+  const allCounts = useMemo(() => {
+    const summary = { WAITING: 0, PENDING: 0, AKTIF: 0, SUSPEND: 0, 'READY TO DISMANTLE': 0, DISMANTLED: 0, KENDALA: 0 };
+    const dismantle = { all: 0, withWo: 0, withoutWo: 0 };
+    const kendala = { all: 0, canceled: 0, notCanceled: 0 };
+    const suspend = { all: 0, followedUp: 0, notFollowedUp: 0 };
 
-      const rawAkt = String(item.aktivasi || item.statusAktivasi || '').trim().toLowerCase();
-      const globalStat = String(getGlobalStatusStr(item)).toUpperCase();
-      if (rawAkt === 'ready to dismantle' || rawAkt === 'dismantling' || globalStat === 'READY TO DISMANTLE') {
-        all++;
-        const wo = getWoDismantleInfo(item);
-        if (wo?.hasWo) withWo++;
-        else withoutWo++;
-      }
-    });
-    return { all, withWo, withoutWo };
-  }, [pelangganData, filterStation, filterSales]);
+    if (!indexedPelangganData || indexedPelangganData.length === 0) {
+      return { summary, dismantle, kendala, suspend };
+    }
 
-  // Hitung metrik sub-kategori Kendala (Semua vs Sudah Dibatalkan vs Belum Dibatalkan)
-  // PERBAIKAN: Menggunakan logika finalStatus === 'KENDALA' yang sama persis dengan summaryCounts
-  const kendalaCounts = useMemo(() => {
-    if (!pelangganData || !Array.isArray(pelangganData)) return { all: 0, canceled: 0, notCanceled: 0 };
-    let all = 0, canceled = 0, notCanceled = 0;
-    pelangganData.forEach(item => {
-      const matchStation = filterStation === '' || String(item.stasiun || '').toLowerCase().trim() === String(filterStation).toLowerCase().trim();
-      const matchSales = filterSales === '' || String(item.namaSales || '').toLowerCase().trim() === String(filterSales).toLowerCase().trim();
-      if (!matchStation || !matchSales) return;
+    const normStation = filterStation ? String(filterStation).toLowerCase().trim() : '';
+    const normSales = filterSales ? String(filterSales).toLowerCase().trim() : '';
+    const hasDateFilter = Boolean(filterStartDate || filterEndDate);
 
-      // Gunakan logika IDENTIK dengan summaryCounts untuk menentukan finalStatus
-      const rawIkr = String(item.ikr || item.statusIkr || '').trim().toLowerCase();
-      const rawAktivasi = String(item.aktivasi || item.statusAktivasi || '').trim().toLowerCase();
-      const globalStat = String(getGlobalStatusStr(item)).toUpperCase();
-      let finalStatus = 'WAITING';
-      if (globalStat.includes('KENDALA')) finalStatus = 'KENDALA';
-      else if (rawAktivasi === 'pending' || globalStat === 'PENDING') finalStatus = 'PENDING';
-      else if (rawAktivasi === 'sudah' || rawAktivasi === 'aktif') finalStatus = 'AKTIF';
-      else if (rawAktivasi === 'ready to dismantle' || rawAktivasi === 'dismantling' || globalStat === 'READY TO DISMANTLE') finalStatus = 'READY TO DISMANTLE';
-      else if (rawAktivasi === 'dismantled' || rawAktivasi === 'dismantle' || globalStat === 'DISMANTLED') finalStatus = 'DISMANTLED';
-      else if (rawAktivasi === 'suspend') finalStatus = 'SUSPEND';
-      else if (rawAktivasi === 'kendala') finalStatus = 'KENDALA';
-      else if (rawIkr === 'sudah') finalStatus = 'SUDAH IKR';
-      else if (rawIkr === 'belum' || rawIkr === '') finalStatus = 'WAITING';
-      else finalStatus = globalStat;
+    for (let i = 0; i < indexedPelangganData.length; i++) {
+      const item = indexedPelangganData[i];
+      if (normStation && item._stasiunNorm !== normStation) continue;
+      if (normSales && item._salesNorm !== normSales) continue;
 
-      if (finalStatus === 'KENDALA') {
-        all++;
-        const sp = String(item.statusPartner || '').toLowerCase();
-        if (sp === 'cancel' || sp === 'dibatalkan') canceled++;
-        else notCanceled++;
-      }
-    });
-    return { all, canceled, notCanceled };
-  }, [pelangganData, filterStation, filterSales]);
+      const finalStatus = item._finalStatus;
 
-  // Hitung metrik sub-kategori Isolir / Suspend (Semua vs Sudah di Follow Up vs Belum di Follow Up)
-  const suspendCounts = useMemo(() => {
-    if (!pelangganData || !Array.isArray(pelangganData)) return { all: 0, followedUp: 0, notFollowedUp: 0 };
-    let all = 0, followedUp = 0, notFollowedUp = 0;
-    pelangganData.forEach(item => {
-      const matchStation = filterStation === '' || String(item.stasiun || '').toLowerCase().trim() === String(filterStation).toLowerCase().trim();
-      const matchSales = filterSales === '' || String(item.namaSales || '').toLowerCase().trim() === String(filterSales).toLowerCase().trim();
-      if (!matchStation || !matchSales) return;
-
-      const rawAkt = String(item.aktivasi || item.statusAktivasi || '').trim().toLowerCase();
-      const globalStat = String(getGlobalStatusStr(item)).toUpperCase();
-      if (rawAkt === 'suspend' || globalStat === 'SUSPEND') {
-        all++;
-        const { note } = extractSuspendData(item);
-        const hasFu = Boolean(note) && note !== 'Belum ada catatan reminder' && String(note).trim() !== '';
-        if (hasFu) followedUp++;
-        else notFollowedUp++;
-      }
-    });
-    return { all, followedUp, notFollowedUp };
-  }, [pelangganData, filterStation, filterSales]);
-
-  // Metrik broadcast CS Pusat untuk pelanggan Suspend
-  const suspendBroadcastCounts = useMemo(() => {
-    if (!pelangganData || !Array.isArray(pelangganData)) return { all: 0, broadcasted: 0, notBroadcasted: 0, lanjut: 0, bayar: 0, tidak: 0, norespon: 0 };
-    let all = 0, broadcasted = 0, notBroadcasted = 0, lanjut = 0, bayar = 0, tidak = 0, norespon = 0;
-    pelangganData.forEach(item => {
-      const matchStation = filterStation === '' || String(item.stasiun || '').toLowerCase().trim() === String(filterStation).toLowerCase().trim();
-      const matchSales = filterSales === '' || String(item.namaSales || '').toLowerCase().trim() === String(filterSales).toLowerCase().trim();
-      if (!matchStation || !matchSales) return;
-
-      const rawAkt = String(item.aktivasi || item.statusAktivasi || '').trim().toLowerCase();
-      const globalStat = String(getGlobalStatusStr(item)).toUpperCase();
-      if (rawAkt === 'suspend' || globalStat === 'SUSPEND') {
-        all++;
-        const custPhone = item.nomorHp || item.telepon || item.nomor_hp || item.kontak || item.noHp;
-        const bc = getCustomerBroadcastSummary(custPhone);
-        if (bc?.isBroadcasted) {
-          broadcasted++;
-          if (bc.outcome === 'lanjut') lanjut++;
-          else if (bc.outcome === 'bayar') bayar++;
-          else if (bc.outcome === 'tidak') tidak++;
-          else if (bc.outcome === 'norespon') norespon++;
-        } else {
-          notBroadcasted++;
-        }
-      }
-    });
-    return { all, broadcasted, notBroadcasted, lanjut, bayar, tidak, norespon };
-  }, [pelangganData, filterStation, filterSales, broadcastVersion]);
-
-  // Metrik broadcast CS Pusat untuk pelanggan Ready To Dismantle
-  const dismantleBroadcastCounts = useMemo(() => {
-    if (!pelangganData || !Array.isArray(pelangganData)) return { all: 0, broadcasted: 0, notBroadcasted: 0, lanjut: 0, bayar: 0, tidak: 0, norespon: 0 };
-    let all = 0, broadcasted = 0, notBroadcasted = 0, lanjut = 0, bayar = 0, tidak = 0, norespon = 0;
-    pelangganData.forEach(item => {
-      const matchStation = filterStation === '' || String(item.stasiun || '').toLowerCase().trim() === String(filterStation).toLowerCase().trim();
-      const matchSales = filterSales === '' || String(item.namaSales || '').toLowerCase().trim() === String(filterSales).toLowerCase().trim();
-      if (!matchStation || !matchSales) return;
-
-      const rawAkt = String(item.aktivasi || item.statusAktivasi || '').trim().toLowerCase();
-      const globalStat = String(getGlobalStatusStr(item)).toUpperCase();
-      if (rawAkt === 'ready to dismantle' || rawAkt === 'dismantling' || globalStat === 'READY TO DISMANTLE') {
-        all++;
-        const custPhone = item.nomorHp || item.telepon || item.nomor_hp || item.kontak || item.noHp;
-        const bc = getCustomerBroadcastSummary(custPhone);
-        if (bc?.isBroadcasted) {
-          broadcasted++;
-          if (bc.outcome === 'lanjut') lanjut++;
-          else if (bc.outcome === 'bayar') bayar++;
-          else if (bc.outcome === 'tidak') tidak++;
-          else if (bc.outcome === 'norespon') norespon++;
-        } else {
-          notBroadcasted++;
-        }
-      }
-    });
-    return { all, broadcasted, notBroadcasted, lanjut, bayar, tidak, norespon };
-  }, [pelangganData, filterStation, filterSales, broadcastVersion]);
-
-  const filteredData = useMemo(() => {
-    if (!pelangganData || !Array.isArray(pelangganData)) return [];
-
-    let filtered = pelangganData.filter(item => {
-      const matchSearch = String(item.namaPelanggan || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-        String(item.idPelanggan || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-        String(item.alamat || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-        String(item.catatan || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-        String(item.catatanWaiting || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-        String(item.catatanPending || '').toLowerCase().includes(searchTerm.toLowerCase());
-
-      const matchStation = filterStation === '' || String(item.stasiun || '').toLowerCase().trim() === String(filterStation).toLowerCase().trim();
-      const matchSales = filterSales === '' || String(item.namaSales || '').toLowerCase().trim() === String(filterSales).toLowerCase().trim();
-
-      const rawIkr = String(item.ikr || item.statusIkr || '').trim().toLowerCase();
-      const rawAktivasi = String(item.aktivasi || item.statusAktivasi || '').trim().toLowerCase();
-      const globalStat = String(getGlobalStatusStr(item)).toUpperCase(); // Pastikan huruf besar untuk perbandingan
-
-      // MURNI LOGIKA UNTUK FILTER (Apa yang dilihat filter di pojok kanan atas)
-      let finalStatus = 'WAITING';
-      if (globalStat.includes('KENDALA')) finalStatus = 'KENDALA';
-      else if (rawAktivasi === 'pending' || globalStat === 'PENDING') finalStatus = 'PENDING';
-      else if (rawAktivasi === 'sudah' || rawAktivasi === 'aktif') finalStatus = 'AKTIF';
-      else if (rawAktivasi === 'ready to dismantle' || rawAktivasi === 'dismantling' || globalStat === 'READY TO DISMANTLE') finalStatus = 'READY TO DISMANTLE';
-      else if (rawAktivasi === 'dismantled' || rawAktivasi === 'dismantle' || globalStat === 'DISMANTLED') finalStatus = 'DISMANTLED';
-      else if (rawAktivasi === 'suspend') finalStatus = 'SUSPEND';
-      else if (rawAktivasi === 'kendala') finalStatus = 'KENDALA';
-      else if (rawIkr === 'sudah') finalStatus = 'SUDAH IKR';
-      else if (rawIkr === 'belum' || rawIkr === '') finalStatus = 'WAITING';
-      else finalStatus = globalStat;
-
-      let matchStatus = true;
-
-      if (filterStatus && filterStatus.length > 0) {
-        matchStatus = filterStatus.some(fStatus => {
-          if (fStatus === 'AKTIF') {
-            return finalStatus.includes('AKTIF') || finalStatus.includes('DONE');
-          } else if (fStatus === 'PENDING') {
-            return finalStatus === 'PENDING';
-          } else if (fStatus === 'KENDALA') {
-            const isMatch = finalStatus === 'KENDALA';
-            if (!isMatch) return false;
-            if (kendalaPartnerFilter === 'CANCELED') {
-              const sp = String(item.statusPartner || '').toLowerCase();
-              return sp === 'cancel' || sp === 'dibatalkan';
-            }
-            if (kendalaPartnerFilter === 'NOT_CANCELED') {
-              const sp = String(item.statusPartner || '').toLowerCase();
-              return sp !== 'cancel' && sp !== 'dibatalkan';
-            }
-            return true;
-          } else if (fStatus === 'READY TO DISMANTLE') {
-            const isMatch = finalStatus === 'READY TO DISMANTLE';
-            if (!isMatch) return false;
-            if (dismantleWoFilter === 'WITH_WO') {
-              const wo = getWoDismantleInfo(item);
-              if (!Boolean(wo?.hasWo)) return false;
-            }
-            if (dismantleWoFilter === 'WITHOUT_WO') {
-              const wo = getWoDismantleInfo(item);
-              if (Boolean(wo?.hasWo)) return false;
-            }
-            if (dismantleWoFilter === 'WITH_BROADCAST') {
-              const custPhone = item.nomorHp || item.telepon || item.nomor_hp || item.kontak || item.noHp;
-              const bc = getCustomerBroadcastSummary(custPhone);
-              if (!bc?.isBroadcasted) return false;
-            }
-            return true;
-          } else if (fStatus === 'DISMANTLED') {
-            return finalStatus === 'DISMANTLED';
-          } else if (fStatus === 'SUSPEND') {
-            const isMatch = finalStatus === 'SUSPEND';
-            if (!isMatch) return false;
-            if (suspendFollowUpFilter === 'FOLLOWED_UP') {
-              const { note } = extractSuspendData(item);
-              const hasFu = Boolean(note) && note !== 'Belum ada catatan reminder' && String(note).trim() !== '';
-              if (!hasFu) return false;
-            }
-            if (suspendFollowUpFilter === 'NOT_FOLLOWED_UP') {
-              const { note } = extractSuspendData(item);
-              const hasFu = Boolean(note) && note !== 'Belum ada catatan reminder' && String(note).trim() !== '';
-              if (hasFu) return false;
-            }
-            if (suspendFollowUpFilter === 'WITH_BROADCAST') {
-              const custPhone = item.nomorHp || item.telepon || item.nomor_hp || item.kontak || item.noHp;
-              const bc = getCustomerBroadcastSummary(custPhone);
-              if (!bc?.isBroadcasted) return false;
-            }
-            return true;
-          } else if (fStatus === 'WAITING') {
-            return finalStatus.includes('WAITING') && (rawIkr === 'belum' || rawIkr === '' || rawIkr !== 'sudah');
-          } else {
-            return finalStatus === fStatus;
-          }
-        });
-      }
-
-      // 4. FILTER RENTANG TANGGAL
-      let matchDate = true;
-      if (filterStartDate || filterEndDate) {
+      // Evaluasi filter tanggal jika aktif
+      if (hasDateFilter) {
         let targetDateStr = '';
         if (filterDateType === 'AKTIVASI') {
           targetDateStr = standardizeDate(item.tglAktivasi || item.timestampAktivasi || item.tglIkr);
@@ -724,7 +569,215 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
         } else if (filterDateType === 'DISMANTLE') {
           targetDateStr = standardizeDate(item.tanggalDismantle);
         } else {
-          // AUTO: Menyesuaikan status baris
+          if (finalStatus.includes('AKTIF') || finalStatus.includes('DONE')) {
+            targetDateStr = standardizeDate(item.tglAktivasi || item.timestampAktivasi || item.tglIkr);
+          } else if (finalStatus === 'DISMANTLED') {
+            targetDateStr = standardizeDate(item.tanggalDismantle) || standardizeDate(item.tglAktivasi);
+          } else if (finalStatus === 'WAITING' || finalStatus === 'KENDALA' || finalStatus === 'PENDING') {
+            targetDateStr = standardizeDate(item.tanggalRegistrasi || item.createdAt || item.tanggalKendala);
+          } else {
+            targetDateStr = standardizeDate(item.tglAktivasi || item.tanggalRegistrasi || item.createdAt);
+          }
+        }
+        if (!targetDateStr) continue;
+        if (filterStartDate && targetDateStr < filterStartDate) continue;
+        if (filterEndDate && targetDateStr > filterEndDate) continue;
+      }
+
+      // Summary counts
+      if (summary[finalStatus] !== undefined) {
+        summary[finalStatus]++;
+      }
+
+      // Sub-kategori Dismantle
+      if (finalStatus === 'READY TO DISMANTLE') {
+        dismantle.all++;
+        const wo = getWoDismantleInfo(item);
+        if (wo?.hasWo) dismantle.withWo++;
+        else dismantle.withoutWo++;
+      }
+
+      // Sub-kategori Kendala
+      if (finalStatus === 'KENDALA') {
+        kendala.all++;
+        const sp = String(item.statusPartner || '').toLowerCase();
+        if (sp === 'cancel' || sp === 'dibatalkan') kendala.canceled++;
+        else kendala.notCanceled++;
+      }
+
+      // Sub-kategori Suspend
+      if (finalStatus === 'SUSPEND') {
+        suspend.all++;
+        const { note } = extractSuspendData(item);
+        const hasFu = Boolean(note) && note !== 'Belum ada catatan reminder' && String(note).trim() !== '';
+        if (hasFu) suspend.followedUp++;
+        else suspend.notFollowedUp++;
+      }
+    }
+
+    return { summary, dismantle, kendala, suspend };
+  }, [indexedPelangganData, filterStation, filterSales, filterStartDate, filterEndDate, filterDateType]);
+
+  const summaryCounts = allCounts.summary;
+  const dismantleCounts = allCounts.dismantle;
+  const kendalaCounts = allCounts.kendala;
+  const suspendCounts = allCounts.suspend;
+
+  // 5. Metrik broadcast CS Pusat (Dihitung hanya ketika tab Suspend atau Dismantle aktif)
+  const suspendBroadcastCounts = useMemo(() => {
+    const res = { all: 0, broadcasted: 0, notBroadcasted: 0, lanjut: 0, bayar: 0, tidak: 0, norespon: 0 };
+    if (!indexedPelangganData || !filterStatus?.includes('SUSPEND')) return res;
+
+    const normStation = filterStation ? String(filterStation).toLowerCase().trim() : '';
+    const normSales = filterSales ? String(filterSales).toLowerCase().trim() : '';
+
+    for (let i = 0; i < indexedPelangganData.length; i++) {
+      const item = indexedPelangganData[i];
+      if (item._finalStatus !== 'SUSPEND') continue;
+      if (normStation && item._stasiunNorm !== normStation) continue;
+      if (normSales && item._salesNorm !== normSales) continue;
+
+      res.all++;
+      const bc = getCustomerBroadcastSummary(item._custPhone);
+      if (bc?.isBroadcasted) {
+        res.broadcasted++;
+        if (bc.outcome === 'lanjut') res.lanjut++;
+        else if (bc.outcome === 'bayar') res.bayar++;
+        else if (bc.outcome === 'tidak') res.tidak++;
+        else if (bc.outcome === 'norespon') res.norespon++;
+      } else {
+        res.notBroadcasted++;
+      }
+    }
+    return res;
+  }, [indexedPelangganData, filterStation, filterSales, filterStatus, broadcastVersion]);
+
+  const dismantleBroadcastCounts = useMemo(() => {
+    const res = { all: 0, broadcasted: 0, notBroadcasted: 0, lanjut: 0, bayar: 0, tidak: 0, norespon: 0 };
+    if (!indexedPelangganData || !filterStatus?.includes('READY TO DISMANTLE')) return res;
+
+    const normStation = filterStation ? String(filterStation).toLowerCase().trim() : '';
+    const normSales = filterSales ? String(filterSales).toLowerCase().trim() : '';
+
+    for (let i = 0; i < indexedPelangganData.length; i++) {
+      const item = indexedPelangganData[i];
+      if (item._finalStatus !== 'READY TO DISMANTLE') continue;
+      if (normStation && item._stasiunNorm !== normStation) continue;
+      if (normSales && item._salesNorm !== normSales) continue;
+
+      res.all++;
+      const bc = getCustomerBroadcastSummary(item._custPhone);
+      if (bc?.isBroadcasted) {
+        res.broadcasted++;
+        if (bc.outcome === 'lanjut') res.lanjut++;
+        else if (bc.outcome === 'bayar') res.bayar++;
+        else if (bc.outcome === 'tidak') res.tidak++;
+        else if (bc.outcome === 'norespon') res.norespon++;
+      } else {
+        res.notBroadcasted++;
+      }
+    }
+    return res;
+  }, [indexedPelangganData, filterStation, filterSales, filterStatus, broadcastVersion]);
+
+  // 6. FILTERING SUPER CEPAT: Status-First early exit & precalculated properties
+  const filteredData = useMemo(() => {
+    if (!indexedPelangganData || indexedPelangganData.length === 0) return [];
+
+    const normStation = filterStation ? String(filterStation).toLowerCase().trim() : '';
+    const normSales = filterSales ? String(filterSales).toLowerCase().trim() : '';
+    const cleanSearch = (deferredSearchTerm || '').toLowerCase().trim();
+    const hasStatusFilter = Boolean(filterStatus && filterStatus.length > 0);
+    const targetStatus = hasStatusFilter ? filterStatus[0] : null;
+    const hasDateFilter = Boolean(filterStartDate || filterEndDate);
+
+    const filtered = [];
+
+    for (let i = 0; i < indexedPelangganData.length; i++) {
+      const item = indexedPelangganData[i];
+      const finalStatus = item._finalStatus;
+
+      // 1. STATUS FILTER (Paling selektif: dievaluasi pertama agar 90-99% data non-cocok langsung di-skip)
+      if (hasStatusFilter) {
+        let matchStatus = false;
+        if (targetStatus === 'AKTIF') {
+          matchStatus = finalStatus.includes('AKTIF') || finalStatus.includes('DONE');
+        } else if (targetStatus === 'PENDING') {
+          matchStatus = finalStatus === 'PENDING';
+        } else if (targetStatus === 'KENDALA') {
+          if (finalStatus === 'KENDALA') {
+            if (kendalaPartnerFilter === 'CANCELED') {
+              const sp = String(item.statusPartner || '').toLowerCase();
+              matchStatus = sp === 'cancel' || sp === 'dibatalkan';
+            } else if (kendalaPartnerFilter === 'NOT_CANCELED') {
+              const sp = String(item.statusPartner || '').toLowerCase();
+              matchStatus = sp !== 'cancel' && sp !== 'dibatalkan';
+            } else {
+              matchStatus = true;
+            }
+          }
+        } else if (targetStatus === 'READY TO DISMANTLE') {
+          if (finalStatus === 'READY TO DISMANTLE') {
+            if (dismantleWoFilter === 'WITH_WO') {
+              const wo = getWoDismantleInfo(item);
+              matchStatus = Boolean(wo?.hasWo);
+            } else if (dismantleWoFilter === 'WITHOUT_WO') {
+              const wo = getWoDismantleInfo(item);
+              matchStatus = !Boolean(wo?.hasWo);
+            } else if (dismantleWoFilter === 'WITH_BROADCAST') {
+              const bc = getCustomerBroadcastSummary(item._custPhone);
+              matchStatus = Boolean(bc?.isBroadcasted);
+            } else {
+              matchStatus = true;
+            }
+          }
+        } else if (targetStatus === 'DISMANTLED') {
+          matchStatus = finalStatus === 'DISMANTLED';
+        } else if (targetStatus === 'SUSPEND') {
+          if (finalStatus === 'SUSPEND') {
+            if (suspendFollowUpFilter === 'FOLLOWED_UP') {
+              const { note } = extractSuspendData(item);
+              matchStatus = Boolean(note) && note !== 'Belum ada catatan reminder' && String(note).trim() !== '';
+            } else if (suspendFollowUpFilter === 'NOT_FOLLOWED_UP') {
+              const { note } = extractSuspendData(item);
+              matchStatus = !(Boolean(note) && note !== 'Belum ada catatan reminder' && String(note).trim() !== '');
+            } else if (suspendFollowUpFilter === 'WITH_BROADCAST') {
+              const bc = getCustomerBroadcastSummary(item._custPhone);
+              matchStatus = Boolean(bc?.isBroadcasted);
+            } else {
+              matchStatus = true;
+            }
+          }
+        } else if (targetStatus === 'WAITING') {
+          matchStatus = item._isWaiting;
+        } else {
+          matchStatus = filterStatus.includes(finalStatus);
+        }
+
+        if (!matchStatus) continue;
+      }
+
+      // 2. STATION FILTER (O(1) comparison)
+      if (normStation && item._stasiunNorm !== normStation) continue;
+
+      // 3. SALES FILTER (O(1) comparison)
+      if (normSales && item._salesNorm !== normSales) continue;
+
+      // 4. SEARCH FILTER (Hanya diproses jika pengguna mengetik pencarian)
+      if (cleanSearch && !item._searchStr.includes(cleanSearch)) continue;
+
+      // 5. DATE RANGE FILTER
+      if (hasDateFilter) {
+        let targetDateStr = '';
+        if (filterDateType === 'AKTIVASI') {
+          targetDateStr = standardizeDate(item.tglAktivasi || item.timestampAktivasi || item.tglIkr);
+        } else if (filterDateType === 'REGISTRASI') {
+          targetDateStr = standardizeDate(item.tanggalRegistrasi || item.createdAt);
+        } else if (filterDateType === 'IKR') {
+          targetDateStr = standardizeDate(item.tglIkr);
+        } else if (filterDateType === 'DISMANTLE') {
+          targetDateStr = standardizeDate(item.tanggalDismantle);
+        } else {
           if (finalStatus.includes('AKTIF') || finalStatus.includes('DONE')) {
             targetDateStr = standardizeDate(item.tglAktivasi || item.timestampAktivasi || item.tglIkr);
           } else if (finalStatus === 'DISMANTLED') {
@@ -736,18 +789,16 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
           }
         }
 
-        if (!targetDateStr) {
-          matchDate = false;
-        } else {
-          if (filterStartDate && targetDateStr < filterStartDate) matchDate = false;
-          if (filterEndDate && targetDateStr > filterEndDate) matchDate = false;
-        }
+        if (!targetDateStr) continue;
+        if (filterStartDate && targetDateStr < filterStartDate) continue;
+        if (filterEndDate && targetDateStr > filterEndDate) continue;
       }
 
-      return matchSearch && matchStation && matchSales && matchStatus && matchDate;
-    });
+      filtered.push(item);
+    }
 
-    if (sortAgeOrder) {
+    // 6. SORTING INSTAN (Pre-compute metric per baris hasil filter agar tidak lambat)
+    if (sortAgeOrder && filtered.length > 0) {
       const parseDateToTimestamp = (raw) => {
         if (!raw) return null;
         let str = String(raw).trim();
@@ -777,19 +828,6 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
         return null;
       };
 
-      const getFinalStatus = (item) => {
-        const rawAktivasi = String(item.aktivasi || '').trim().toLowerCase();
-        const globalStat = String(getGlobalStatusStr(item)).toUpperCase();
-        if (globalStat.includes('KENDALA')) return 'KENDALA';
-        if (rawAktivasi === 'pending' || globalStat === 'PENDING') return 'PENDING';
-        if (rawAktivasi === 'sudah' || rawAktivasi === 'aktif' || globalStat === 'AKTIF') return 'AKTIF';
-        if (rawAktivasi === 'ready to dismantle' || globalStat === 'READY TO DISMANTLE') return 'READY TO DISMANTLE';
-        if (rawAktivasi === 'dismantled' || rawAktivasi === 'dismantle' || globalStat === 'DISMANTLED') return 'DISMANTLED';
-        if (rawAktivasi === 'suspend' || globalStat === 'SUSPEND') return 'SUSPEND';
-        if (rawAktivasi === 'kendala') return 'KENDALA';
-        return globalStat;
-      };
-
       const STATUS_ORDER = {
         'WAITING': 1,
         'PENDING': 2,
@@ -800,163 +838,78 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
         'DISMANTLED': 7
       };
 
-      filtered.sort((a, b) => {
-        const statusA = getFinalStatus(a);
-        const statusB = getFinalStatus(b);
+      const getSortMetric = (item) => {
+        const st = item._finalStatus;
+        if (st === 'AKTIF') {
+          return parseDateToTimestamp(item.tglAktivasi || item.timestampAktivasi || item.tglIkr);
+        }
+        if (st === 'DISMANTLED') {
+          return parseDateToTimestamp(item.tanggalDismantle);
+        }
+        if (st === 'SUSPEND' || st === 'READY TO DISMANTLE') {
+          if (item.telatBayarHari !== null && item.telatBayarHari !== undefined && !isNaN(Number(item.telatBayarHari))) {
+            return Number(item.telatBayarHari);
+          }
+          if (item.tanggalBerakhir) {
+            const stdDate = standardizeDate(item.tanggalBerakhir);
+            if (stdDate) {
+              const expDate = new Date(stdDate);
+              if (!isNaN(expDate.getTime())) {
+                const today = new Date();
+                const todayZero = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+                const expDateZero = new Date(expDate.getFullYear(), expDate.getMonth(), expDate.getDate());
+                return Math.floor((todayZero - expDateZero) / (1000 * 60 * 60 * 24));
+              }
+            }
+          }
+          return null;
+        }
+        if (st === 'WAITING' || st === 'KENDALA') {
+          if (item.tanggalRegistrasi) {
+            const stdDate = standardizeDate(item.tanggalRegistrasi);
+            if (stdDate) {
+              const regDate = new Date(stdDate);
+              if (!isNaN(regDate.getTime())) {
+                const today = new Date();
+                const todayZero = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+                const regDateZero = new Date(regDate.getFullYear(), regDate.getMonth(), regDate.getDate());
+                return Math.floor((todayZero - regDateZero) / (1000 * 60 * 60 * 24));
+              }
+            }
+          }
+          return null;
+        }
+        return null;
+      };
 
-        // Jika status berbeda (misal saat tidak difilter/view semua), urutkan berdasarkan grup status
+      const sortMetrics = new Map();
+      for (let i = 0; i < filtered.length; i++) {
+        sortMetrics.set(filtered[i], getSortMetric(filtered[i]));
+      }
+
+      filtered.sort((a, b) => {
+        const statusA = a._finalStatus;
+        const statusB = b._finalStatus;
+
         if (statusA !== statusB) {
           const orderA = STATUS_ORDER[statusA] || 99;
           const orderB = STATUS_ORDER[statusB] || 99;
           return sortAgeOrder === 'asc' ? orderA - orderB : orderB - orderA;
         }
 
-        // 1. JIKA STATUS AKTIF: Urutkan berdasarkan Tanggal Aktivasi
-        if (statusA === 'AKTIF') {
-          const timeA = parseDateToTimestamp(a.tglAktivasi || a.timestampAktivasi || a.tglIkr);
-          const timeB = parseDateToTimestamp(b.tglAktivasi || b.timestampAktivasi || b.tglIkr);
+        const valA = sortMetrics.get(a);
+        const valB = sortMetrics.get(b);
 
-          if (timeA === null && timeB !== null) return 1;
-          if (timeB === null && timeA !== null) return -1;
-          if (timeA === null && timeB === null) return 0;
+        if (valA === null && valB !== null) return 1;
+        if (valB === null && valA !== null) return -1;
+        if (valA === null && valB === null) return 0;
 
-          // desc: Terbaru ke terlama; asc: Terlama ke terbaru
-          return sortAgeOrder === 'desc' ? timeB - timeA : timeA - timeB;
-        }
-
-        // 2. JIKA STATUS DISMANTLED: Urutkan berdasarkan Tanggal Dismantle
-        if (statusA === 'DISMANTLED') {
-          const timeA = parseDateToTimestamp(a.tanggalDismantle);
-          const timeB = parseDateToTimestamp(b.tanggalDismantle);
-
-          if (timeA === null && timeB !== null) return 1;
-          if (timeB === null && timeA !== null) return -1;
-          if (timeA === null && timeB === null) return 0;
-
-          return sortAgeOrder === 'desc' ? timeB - timeA : timeA - timeB;
-        }
-
-        // 3. JIKA STATUS SUSPEND / READY TO DISMANTLE: Urutkan hari keterlambatan bayar
-        if (statusA === 'SUSPEND' || statusA === 'READY TO DISMANTLE') {
-          const getTelat = (item) => {
-            if (item.telatBayarHari !== null && item.telatBayarHari !== undefined && !isNaN(Number(item.telatBayarHari))) {
-              return Number(item.telatBayarHari);
-            }
-            if (item.tanggalBerakhir) {
-              const stdDate = standardizeDate(item.tanggalBerakhir);
-              if (stdDate) {
-                const expDate = new Date(stdDate);
-                if (!isNaN(expDate.getTime())) {
-                  const today = new Date();
-                  const todayZero = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-                  const expDateZero = new Date(expDate.getFullYear(), expDate.getMonth(), expDate.getDate());
-                  return Math.floor((todayZero - expDateZero) / (1000 * 60 * 60 * 24));
-                }
-              }
-            }
-            return null;
-          };
-
-          const telatA = getTelat(a);
-          const telatB = getTelat(b);
-          if (telatA === null && telatB !== null) return 1;
-          if (telatB === null && telatA !== null) return -1;
-          if (telatA === null && telatB === null) return 0;
-
-          return sortAgeOrder === 'desc' ? telatB - telatA : telatA - telatB;
-        }
-
-        // 4. JIKA STATUS WAITING / KENDALA: Urutkan umur WO dari tanggal registrasi
-        if (statusA === 'WAITING' || statusA === 'KENDALA') {
-          const getUmurWo = (item) => {
-            if (item.tanggalRegistrasi) {
-              const stdDate = standardizeDate(item.tanggalRegistrasi);
-              if (stdDate) {
-                const regDate = new Date(stdDate);
-                if (!isNaN(regDate.getTime())) {
-                  const today = new Date();
-                  const todayZero = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-                  const regDateZero = new Date(regDate.getFullYear(), regDate.getMonth(), regDate.getDate());
-                  return Math.floor((todayZero - regDateZero) / (1000 * 60 * 60 * 24));
-                }
-              }
-            }
-            return null;
-          };
-
-          const umurA = getUmurWo(a);
-          const umurB = getUmurWo(b);
-          if (umurA === null && umurB !== null) return 1;
-          if (umurB === null && umurA !== null) return -1;
-          if (umurA === null && umurB === null) return 0;
-
-          return sortAgeOrder === 'desc' ? umurB - umurA : umurA - umurB;
-        }
-
-        return 0;
+        return sortAgeOrder === 'desc' ? valB - valA : valA - valB;
       });
     }
 
     return filtered;
-  }, [pelangganData, searchTerm, filterStation, filterSales, filterStatus, sortAgeOrder, dismantleWoFilter, kendalaPartnerFilter, suspendFollowUpFilter, suspendBroadcastFilter, dismantleBroadcastFilter, broadcastVersion, filterStartDate, filterEndDate, filterDateType]);
-
-  const summaryCounts = useMemo(() => {
-    const counts = { WAITING: 0, PENDING: 0, AKTIF: 0, SUSPEND: 0, 'READY TO DISMANTLE': 0, DISMANTLED: 0, KENDALA: 0 };
-    if (pelangganData && Array.isArray(pelangganData)) {
-      pelangganData.forEach(item => {
-        const matchStation = filterStation === '' || String(item.stasiun || '').toLowerCase().trim() === String(filterStation).toLowerCase().trim();
-        const matchSales = filterSales === '' || String(item.namaSales || '').toLowerCase().trim() === String(filterSales).toLowerCase().trim();
-        if (!matchStation || !matchSales) return;
-
-        const rawIkr = String(item.ikr || item.statusIkr || '').trim().toLowerCase();
-        const rawAktivasi = String(item.aktivasi || item.statusAktivasi || '').trim().toLowerCase();
-        const globalStat = String(getGlobalStatusStr(item)).toUpperCase();
-        let finalStatus = 'WAITING';
-        if (globalStat.includes('KENDALA')) finalStatus = 'KENDALA';
-        else if (rawAktivasi === 'pending' || globalStat === 'PENDING') finalStatus = 'PENDING';
-        else if (rawAktivasi === 'sudah' || rawAktivasi === 'aktif') finalStatus = 'AKTIF';
-        else if (rawAktivasi === 'ready to dismantle' || rawAktivasi === 'dismantling' || globalStat === 'READY TO DISMANTLE') finalStatus = 'READY TO DISMANTLE';
-        else if (rawAktivasi === 'dismantled' || rawAktivasi === 'dismantle' || globalStat === 'DISMANTLED') finalStatus = 'DISMANTLED';
-        else if (rawAktivasi === 'suspend') finalStatus = 'SUSPEND';
-        else if (rawAktivasi === 'kendala') finalStatus = 'KENDALA';
-        else if (rawIkr === 'sudah') finalStatus = 'SUDAH IKR';
-        else if (rawIkr === 'belum' || rawIkr === '') finalStatus = 'WAITING';
-        else finalStatus = globalStat;
-
-        // Evaluasi filter tanggal jika aktif
-        if (filterStartDate || filterEndDate) {
-          let targetDateStr = '';
-          if (filterDateType === 'AKTIVASI') {
-            targetDateStr = standardizeDate(item.tglAktivasi || item.timestampAktivasi || item.tglIkr);
-          } else if (filterDateType === 'REGISTRASI') {
-            targetDateStr = standardizeDate(item.tanggalRegistrasi || item.createdAt);
-          } else if (filterDateType === 'IKR') {
-            targetDateStr = standardizeDate(item.tglIkr);
-          } else if (filterDateType === 'DISMANTLE') {
-            targetDateStr = standardizeDate(item.tanggalDismantle);
-          } else {
-            if (finalStatus.includes('AKTIF') || finalStatus.includes('DONE')) {
-              targetDateStr = standardizeDate(item.tglAktivasi || item.timestampAktivasi || item.tglIkr);
-            } else if (finalStatus === 'DISMANTLED') {
-              targetDateStr = standardizeDate(item.tanggalDismantle) || standardizeDate(item.tglAktivasi);
-            } else if (finalStatus === 'WAITING' || finalStatus === 'KENDALA' || finalStatus === 'PENDING') {
-              targetDateStr = standardizeDate(item.tanggalRegistrasi || item.createdAt || item.tanggalKendala);
-            } else {
-              targetDateStr = standardizeDate(item.tglAktivasi || item.tanggalRegistrasi || item.createdAt);
-            }
-          }
-          if (!targetDateStr) return;
-          if (filterStartDate && targetDateStr < filterStartDate) return;
-          if (filterEndDate && targetDateStr > filterEndDate) return;
-        }
-
-        if (counts[finalStatus] !== undefined) {
-          counts[finalStatus]++;
-        }
-      });
-    }
-    return counts;
-  }, [pelangganData, filterStation, filterSales, filterStartDate, filterEndDate, filterDateType]);
+  }, [indexedPelangganData, deferredSearchTerm, filterStation, filterSales, filterStatus, sortAgeOrder, dismantleWoFilter, kendalaPartnerFilter, suspendFollowUpFilter, suspendBroadcastFilter, dismantleBroadcastFilter, broadcastVersion, filterStartDate, filterEndDate, filterDateType]);
 
   const colorStyles = {
     amber: { active: 'bg-amber-500 border-amber-500 text-white shadow-lg shadow-amber-500/30 scale-[1.02]', inactive: 'bg-white border-slate-200 text-slate-700 hover:border-amber-300 hover:bg-amber-50', iconActive: 'bg-white/20 text-white', iconInactive: 'bg-amber-100 text-amber-600' },
@@ -1438,11 +1391,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
             return (
               <div
                 key={c.key}
-                onClick={() => {
-                  const newFilter = isActive ? [] : [c.key];
-                  setFilterStatus(newFilter);
-                  setTempFilterStatus(newFilter);
-                }}
+                onClick={() => handleSelectStatusFilter(c.key)}
                 className={`px-2 sm:px-4 py-2 sm:py-3 min-h-[48px] sm:min-h-0 rounded-lg sm:rounded-2xl cursor-pointer transition-all border flex flex-col justify-between ${activeClass}`}
               >
                 <div className="flex items-center justify-between mb-1 sm:mb-1.5">
@@ -1765,7 +1714,10 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
             type="text"
             placeholder="Cari ID Pelanggan, Nama, atau Alamat..."
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+              setCurrentPage(1);
+            }}
             className="w-full pl-8 sm:pl-10 pr-3 sm:pr-4 py-1.5 sm:py-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all text-xs sm:text-sm"
           />
         </div>
@@ -2363,7 +2315,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
             const isSelected = selectedIds.includes(item.idPelanggan);
 
             return (
-              <div key={idx} className={`p-2.5 rounded-xl border transition-all ${isSelected ? 'bg-blue-50/70 border-blue-200 shadow-sm' : 'bg-white border-slate-100 shadow-sm'} flex flex-col gap-2`}>
+              <div key={item.idPelanggan || idx} className={`p-2.5 rounded-xl border transition-all ${isSelected ? 'bg-blue-50/70 border-blue-200 shadow-sm' : 'bg-white border-slate-100 shadow-sm'} flex flex-col gap-2`}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <input
@@ -2956,7 +2908,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                 const isSelected = selectedIds.includes(item.idPelanggan);
 
                 return (
-                  <tr key={idx} className={`transition-colors ${isSelected ? 'bg-blue-50/60 hover:bg-blue-50/80' : 'hover:bg-slate-50'}`}>
+                  <tr key={item.idPelanggan || idx} className={`transition-colors ${isSelected ? 'bg-blue-50/60 hover:bg-blue-50/80' : 'hover:bg-slate-50'}`}>
 
                     {/* Checkbox Row */}
                     <td className="px-3 py-3 text-center w-12 shrink-0">

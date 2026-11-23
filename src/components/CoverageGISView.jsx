@@ -13,10 +13,41 @@ function CoverageGISView({ data, targetCoords }) {
   const boundaryLayerRef = useRef(null);
 
   const [showBoundaries, setShowBoundaries] = useState(true);
-  const [boundaries, setBoundaries] = useState(coverageBoundaries || []);
-  const [isLiveCoverage, setIsLiveCoverage] = useState(false);
+  const [boundaries, setBoundaries] = useState(() => {
+    try {
+      const stored = localStorage.getItem('starlite_live_coverage_cache');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed.data) && parsed.data.length > 0) {
+          return parsed.data;
+        }
+      }
+    } catch (_e) {}
+    return coverageBoundaries || [];
+  });
+  const [isLiveCoverage, setIsLiveCoverage] = useState(() => {
+    try {
+      const stored = localStorage.getItem('starlite_live_coverage_cache');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed.data) && parsed.data.length > 0) {
+          return true;
+        }
+      }
+    } catch (_e) {}
+    return false;
+  });
   const [isSyncingCoverage, setIsSyncingCoverage] = useState(false);
-  const [lastCoverageSync, setLastCoverageSync] = useState(null);
+  const [lastCoverageSync, setLastCoverageSync] = useState(() => {
+    try {
+      const stored = localStorage.getItem('starlite_live_coverage_cache');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed.timestamp) return new Date(parsed.timestamp);
+      }
+    } catch (_e) {}
+    return null;
+  });
 
   // Auto-fetch Live Coverage Boundary dari API Partner saat mount
   useEffect(() => {
@@ -86,17 +117,49 @@ function CoverageGISView({ data, targetCoords }) {
     return R * c;
   };
 
+  // Pre-parse koordinat dan properti ODP satu kali (O(1) properties)
+  const parsedOdps = useMemo(() => {
+    const rawList = data?.odpData || [];
+    const result = [];
+    for (let i = 0; i < rawList.length; i++) {
+      const odp = rawList[i];
+      if (!odp) continue;
+      const lat = odp.latitude ? parseFloat(String(odp.latitude).trim().replace(',', '.')) : NaN;
+      const lng = odp.longitude ? parseFloat(String(odp.longitude).trim().replace(',', '.')) : NaN;
+      const hasCoords = !isNaN(lat) && !isNaN(lng);
+      const cap = Number(odp.kapasitas) || 0;
+      const used = Number(odp.portTerpakai) || 0;
+      const isFull = cap > 0 && used >= cap;
+      const available = Math.max(0, cap - used);
+      const stasiunProper = toProperCase(odp.stasiun || 'Tanpa Stasiun');
+      const displayTitle = odp.kodeOdp || odp.label || 'Nama ODP Kosong';
+
+      result.push({
+        ...odp,
+        _lat: lat,
+        _lng: lng,
+        _hasCoords: hasCoords,
+        _cap: cap,
+        _used: used,
+        _isFull: isFull,
+        _available: available,
+        _stasiunProper: stasiunProper,
+        _displayTitle: displayTitle
+      });
+    }
+    return result;
+  }, [data?.odpData]);
+
   // Daftar stasiun unik beserta jumlah ODP
   const availableStations = useMemo(() => {
     const map = new Map();
-    (data?.odpData || []).forEach(o => {
-      const st = toProperCase(o.stasiun || 'Tanpa Stasiun');
-      map.set(st, (map.get(st) || 0) + 1);
+    parsedOdps.forEach(o => {
+      map.set(o._stasiunProper, (map.get(o._stasiunProper) || 0) + 1);
     });
     return Array.from(map.entries())
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [data?.odpData]);
+  }, [parsedOdps]);
 
   // Default: Tampilkan boundary coverage saja diawal, titik ODP dipilih manual via filter stasiun
   useEffect(() => {
@@ -106,36 +169,38 @@ function CoverageGISView({ data, targetCoords }) {
     }
   }, [availableStations, hasInitializedStations]);
 
-  // Daftar ODP yang aktif dan tampil di peta (Fitur Cerdas Ringan)
+  // Daftar ODP yang aktif dan tampil di peta (Fitur Cerdas Ringan & Cepat)
   const visibleOdps = useMemo(() => {
-    if (!data || !data.odpData) return [];
+    if (parsedOdps.length === 0) return [];
 
-    let list = data.odpData;
+    let list = parsedOdps;
 
     // 1. Filter Stasiun (Checklist Stasiun)
     if (selectedStations.size < availableStations.length) {
-      list = list.filter(odp => {
-        const st = toProperCase(odp.stasiun || 'Tanpa Stasiun');
-        return selectedStations.has(st);
-      });
+      list = list.filter(odp => selectedStations.has(odp._stasiunProper));
     }
 
     // 2. Mode Cerdas Radius Terdekat:
     // Jika ada lokasi pelanggan (userLocation) dan smartRadiusOnly aktif,
-    // HANYA tampilkan ODP dalam radius (default 500m) agar peta sangat ringan!
+    // HANYA tampilkan ODP dalam radius (default 500m) dengan bounding-box filter cepat!
     if (userLocation && smartRadiusOnly) {
       const maxDist = Number(searchRadius) || 500;
+      const maxDeltaDeg = (maxDist + 50) / 111000;
+      const uLat = userLocation.lat;
+      const uLng = userLocation.lng;
+
       return list.filter(odp => {
-        const lat = parseFloat(String(odp.latitude).trim().replace(',', '.'));
-        const lng = parseFloat(String(odp.longitude).trim().replace(',', '.'));
-        if (isNaN(lat) || isNaN(lng)) return false;
-        const dist = calculateDistance(userLocation.lat, userLocation.lng, lat, lng);
+        if (!odp._hasCoords) return false;
+        if (Math.abs(odp._lat - uLat) > maxDeltaDeg || Math.abs(odp._lng - uLng) > maxDeltaDeg) {
+          return false;
+        }
+        const dist = calculateDistance(uLat, uLng, odp._lat, odp._lng);
         return dist <= maxDist;
       });
     }
 
     return list;
-  }, [data?.odpData, selectedStations, availableStations.length, userLocation, smartRadiusOnly, searchRadius]);
+  }, [parsedOdps, selectedStations, availableStations.length, userLocation, smartRadiusOnly, searchRadius]);
 
   useEffect(() => {
     if (window.L && mapRef.current && !mapInstance.current) {
@@ -169,45 +234,38 @@ function CoverageGISView({ data, targetCoords }) {
     return () => {
       if (mapInstance.current) { mapInstance.current.remove(); mapInstance.current = null; }
     };
-  }, [searchRadius]);
+  }, []);
 
   useEffect(() => {
     if (!mapInstance.current || !window.L) return;
     if (markerLayerRef.current) mapInstance.current.removeLayer(markerLayerRef.current);
     markerLayerRef.current = window.L.layerGroup().addTo(mapInstance.current);
 
+    const L = window.L;
     visibleOdps.forEach(odp => {
-      if (odp.latitude && odp.longitude) {
-        const lat = parseFloat(String(odp.latitude).trim().replace(',', '.'));
-        const lng = parseFloat(String(odp.longitude).trim().replace(',', '.'));
+      if (odp._hasCoords) {
+        const markerHtml = `<div style="background-color: ${odp._isFull ? '#ef4444' : '#10b981'}; width: 14px; height: 14px; border-radius: 50%; border: 2px solid white; box-shadow: 0 2px 4px rgba(0,0,0,0.4); cursor: pointer;"></div>`;
+        const customIcon = L.divIcon({ html: markerHtml, className: '', iconSize: [14, 14], iconAnchor: [7, 7] });
 
-        if (!isNaN(lat) && !isNaN(lng)) {
-          const cap = Number(odp.kapasitas) || 0;
-          const used = Number(odp.portTerpakai) || 0;
-          const isFull = cap > 0 && used >= cap;
-          const displayTitle = odp.kodeOdp || odp.label || 'Nama ODP Kosong';
+        const marker = L.marker([odp._lat, odp._lng], { icon: customIcon });
 
-          const markerHtml = `<div style="background-color: ${isFull ? '#ef4444' : '#10b981'}; width: 14px; height: 14px; border-radius: 50%; border: 2px solid white; box-shadow: 0 2px 4px rgba(0,0,0,0.4); cursor: pointer;"></div>`;
-          const customIcon = window.L.divIcon({ html: markerHtml, className: '', iconSize: [14, 14], iconAnchor: [7, 7] });
+        // Lazy popup binding agar DOM tidak terbebani ribuan string popup sekaligus
+        marker.bindPopup(() => `
+          <div style="font-family: 'Inter', sans-serif; padding: 3px; min-width: 140px;">
+            <strong style="font-size:12px; color:#1e293b; display: block; margin-bottom: 2px;">${odp._displayTitle}</strong>
+            <span style="font-size:10px; color:#64748b;">Stasiun: ${odp._stasiunProper}</span><br/>
+            <div style="margin-top: 6px; padding: 3px 6px; border-radius: 4px; font-size: 10px; font-weight: bold; color: white; background-color: ${odp._isFull ? '#ef4444' : '#10b981'}; display: inline-block;">
+              ${odp._isFull ? 'FULL' : 'TERSEDIA'} (${odp._used}/${odp._cap})
+            </div>
+          </div>
+        `);
 
-          const marker = window.L.marker([lat, lng], { icon: customIcon })
-            .bindPopup(`
-               <div style="font-family: 'Inter', sans-serif; padding: 3px; min-width: 140px;">
-                 <strong style="font-size:12px; color:#1e293b; display: block; margin-bottom: 2px;">${displayTitle}</strong>
-                 <span style="font-size:10px; color:#64748b;">Stasiun: ${toProperCase(odp.stasiun || '')}</span><br/>
-                 <div style="margin-top: 6px; padding: 3px 6px; border-radius: 4px; font-size: 10px; font-weight: bold; color: white; background-color: ${isFull ? '#ef4444' : '#10b981'}; display: inline-block;">
-                   ${isFull ? 'FULL' : 'TERSEDIA'} (${used}/${cap})
-                 </div>
-               </div>
-             `);
+        marker.on('click', () => {
+          setSelectedOdp(odp);
+          setRealRouteDistance(null);
+        });
 
-          marker.on('click', () => {
-            setSelectedOdp(odp);
-            setRealRouteDistance(null);
-          });
-
-          markerLayerRef.current.addLayer(marker);
-        }
+        markerLayerRef.current.addLayer(marker);
       }
     });
   }, [visibleOdps]);
@@ -267,33 +325,33 @@ function CoverageGISView({ data, targetCoords }) {
     });
   }, [showBoundaries, boundaries, isLiveCoverage]);
 
-  // --- FUNGSI INTI EKSEKUSI KALKULASI ---
+  // --- FUNGSI INTI EKSEKUSI KALKULASI (DENGAN BOUNDING-BOX FILTER CEPAT) ---
   const executeCoverageCalculation = (tLat, tLng, radius) => {
     setErrorMsg('');
     setSelectedOdp(null);
     setRealRouteDistance(null);
     setUserLocation({ lat: tLat, lng: tLng });
 
+    const maxDist = Number(radius) || 500;
+    const maxDeltaDeg = (maxDist + 50) / 111000;
     const results = [];
-    (data.odpData || []).forEach(odp => {
-      const oLat = parseFloat(String(odp.latitude).trim().replace(',', '.'));
-      const oLng = parseFloat(String(odp.longitude).trim().replace(',', '.'));
 
-      if (!isNaN(oLat) && !isNaN(oLng)) {
-        const dist = calculateDistance(tLat, tLng, oLat, oLng);
-        if (dist <= radius) {
-          const cap = Number(odp.kapasitas) || 0;
-          const used = Number(odp.portTerpakai) || 0;
-          const isFull = cap > 0 && used >= cap;
-          results.push({
-            ...odp,
-            distance: Math.round(dist),
-            isFull: isFull,
-            available: Math.max(0, cap - used)
-          });
-        }
+    for (let i = 0; i < parsedOdps.length; i++) {
+      const odp = parsedOdps[i];
+      if (!odp._hasCoords) continue;
+      if (Math.abs(odp._lat - tLat) > maxDeltaDeg || Math.abs(odp._lng - tLng) > maxDeltaDeg) {
+        continue;
       }
-    });
+      const dist = calculateDistance(tLat, tLng, odp._lat, odp._lng);
+      if (dist <= maxDist) {
+        results.push({
+          ...odp,
+          distance: Math.round(dist),
+          isFull: odp._isFull,
+          available: odp._available
+        });
+      }
+    }
 
     results.sort((a, b) => a.distance - b.distance);
     setRecommendations(results);
@@ -384,14 +442,16 @@ function CoverageGISView({ data, targetCoords }) {
     if (lineLayerRef.current) { mapInstance.current.removeLayer(lineLayerRef.current); lineLayerRef.current = null; }
 
     if (userLocation && selectedOdp) {
-      const oLat = parseFloat(String(selectedOdp.latitude).trim().replace(',', '.'));
-      const oLng = parseFloat(String(selectedOdp.longitude).trim().replace(',', '.'));
+      const oLat = selectedOdp._lat !== undefined ? selectedOdp._lat : parseFloat(String(selectedOdp.latitude).trim().replace(',', '.'));
+      const oLng = selectedOdp._lng !== undefined ? selectedOdp._lng : parseFloat(String(selectedOdp.longitude).trim().replace(',', '.'));
 
       if (!isNaN(oLat) && !isNaN(oLng)) {
         const startPoint = [userLocation.lat, userLocation.lng];
         const endPoint = [oLat, oLng];
 
         const drawPolyline = (latlngs) => {
+          if (!mapInstance.current || !window.L) return;
+          if (lineLayerRef.current) mapInstance.current.removeLayer(lineLayerRef.current);
           lineLayerRef.current = window.L.polyline(latlngs, {
             color: '#a855f7', weight: 4, opacity: 0.9, dashArray: '10, 10', className: 'animated-polyline', lineCap: 'round', lineJoin: 'round'
           }).addTo(mapInstance.current);
@@ -400,9 +460,10 @@ function CoverageGISView({ data, targetCoords }) {
           mapInstance.current.fitBounds(bounds, { padding: [50, 50], maxZoom: 18, animate: true, duration: 1 });
         };
 
+        const abortController = new AbortController();
         const osrmUrl = `https://router.project-osrm.org/route/v1/foot/${userLocation.lng},${userLocation.lat};${oLng},${oLat}?geometries=geojson`;
 
-        fetch(osrmUrl)
+        fetch(osrmUrl, { signal: abortController.signal })
           .then(response => response.json())
           .then(result => {
             if (result && result.routes && result.routes.length > 0) {
@@ -415,13 +476,25 @@ function CoverageGISView({ data, targetCoords }) {
             }
           })
           .catch(err => {
+            if (err.name === 'AbortError') return;
             console.error('Gagal mengambil rute dari OSRM, menggunakan garis lurus.', err);
             drawPolyline([startPoint, endPoint]);
             setRealRouteDistance(null);
           });
+
+        return () => {
+          abortController.abort();
+        };
       }
     }
   }, [selectedOdp, userLocation]);
+
+  // Filter stasiun di drawer legenda
+  const filteredAvailableStations = useMemo(() => {
+    const q = filterStationSearch.trim().toLowerCase();
+    if (!q) return availableStations;
+    return availableStations.filter(s => s.name.toLowerCase().includes(q));
+  }, [availableStations, filterStationSearch]);
 
   const handleCopy = (text) => {
     const textArea = document.createElement("textarea");
@@ -852,9 +925,7 @@ function CoverageGISView({ data, targetCoords }) {
 
                 {/* Daftar Checklist Stasiun */}
                 <div className="max-h-40 overflow-y-auto custom-scrollbar border border-slate-200/80 rounded-xl divide-y divide-slate-100 bg-white">
-                  {availableStations
-                    .filter(s => s.name.toLowerCase().includes(filterStationSearch.toLowerCase()))
-                    .map(st => {
+                  {filteredAvailableStations.map(st => {
                       const isChecked = selectedStations.has(st.name);
                       return (
                         <label

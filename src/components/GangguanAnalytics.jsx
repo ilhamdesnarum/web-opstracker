@@ -64,25 +64,67 @@ export default function GangguanAnalytics({ visitData = [] }) {
     return 'Lainnya';
   };
 
+  // Fast parser untuk mengekstrak { year, month } tanpa regex berulang & new Date()
+  const parseYearMonthFast = (timestamp) => {
+    if (!timestamp) return null;
+    const str = String(timestamp).trim();
+    // Case 1: YYYY-MM-DD or YYYY/MM/DD
+    if (str.length >= 7 && (str.charAt(4) === '-' || str.charAt(4) === '/')) {
+      const y = parseInt(str.substring(0, 4), 10);
+      const m = parseInt(str.substring(5, 7), 10) - 1;
+      if (!isNaN(y) && !isNaN(m)) return { year: y, month: m };
+    }
+    // Case 2: DD/MM/YYYY or DD-MM-YYYY
+    const dmyMatch = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
+    if (dmyMatch) {
+      return {
+        year: parseInt(dmyMatch[3], 10),
+        month: parseInt(dmyMatch[2], 10) - 1
+      };
+    }
+    // Fallback Date.parse
+    const parsed = Date.parse(str);
+    if (!isNaN(parsed)) {
+      const d = new Date(parsed);
+      return { year: d.getFullYear(), month: d.getMonth() };
+    }
+    return null;
+  };
+
+  // Pre-filter & pre-parse visitData hanya untuk selectedYear dalam 1 single pass
+  const yearVisits = useMemo(() => {
+    if (!visitData || !Array.isArray(visitData)) return [];
+    const parsedList = [];
+    for (let i = 0; i < visitData.length; i++) {
+      const v = visitData[i];
+      if (!v || !v.timestamp) continue;
+      const ym = parseYearMonthFast(v.timestamp);
+      if (!ym || ym.year !== selectedYear) continue;
+
+      const stasiunProper = v.stasiun ? toProperCase(v.stasiun) : '';
+      const isDone = ['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(String(v.status || '').toUpperCase());
+      const isWo = Boolean(v.noWo || v.no_wo) || String(v.tipeVisit || v.tipe_visit || '').toUpperCase().includes('WO');
+      const keluhanCat = categorizeKeluhan(v.keluhan);
+
+      parsedList.push({
+        ...v,
+        _month: ym.month,
+        _stasiunProper: stasiunProper,
+        _isDone: isDone,
+        _isWo: isWo,
+        _keluhanCat: keluhanCat
+      });
+    }
+    return parsedList;
+  }, [visitData, selectedYear]);
+
   // Kalkulasi stasiun dan total tiket tahun terpilih (diurutkan terbanyak)
   const stationStats = useMemo(() => {
     const map = {};
-    (visitData || []).forEach(v => {
-      if (!v.timestamp || !v.stasiun) return;
-      const str = String(v.timestamp).trim();
-      let dObj = null;
-      const dmyMatch = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
-      if (dmyMatch) {
-        dObj = new Date(parseInt(dmyMatch[3], 10), parseInt(dmyMatch[2], 10) - 1, parseInt(dmyMatch[1], 10));
-      } else {
-        const parsed = Date.parse(str);
-        if (!isNaN(parsed)) dObj = new Date(parsed);
-      }
-      if (dObj && dObj.getFullYear() === selectedYear) {
-        const st = toProperCase(v.stasiun);
-        map[st] = (map[st] || 0) + 1;
-      }
-    });
+    for (let i = 0; i < yearVisits.length; i++) {
+      const st = yearVisits[i]._stasiunProper;
+      if (st) map[st] = (map[st] || 0) + 1;
+    }
 
     return Object.entries(map)
       .map(([name, count], idx) => ({
@@ -91,7 +133,7 @@ export default function GangguanAnalytics({ visitData = [] }) {
         color: STATION_PALETTE[idx % STATION_PALETTE.length]
       }))
       .sort((a, b) => b.count - a.count);
-  }, [visitData, selectedYear]);
+  }, [yearVisits]);
 
   // Total tiket dari semua stasiun pada tahun terpilih
   const totalTiketTahunSemua = useMemo(() => {
@@ -113,35 +155,19 @@ export default function GangguanAnalytics({ visitData = [] }) {
     const proaktifCounts = new Array(12).fill(0);
     const woCounts = new Array(12).fill(0);
 
-    (visitData || []).forEach(v => {
-      if (!v.timestamp) return;
-      if (selectedStation !== 'ALL' && toProperCase(v.stasiun) !== selectedStation) {
-        return;
+    for (let i = 0; i < yearVisits.length; i++) {
+      const v = yearVisits[i];
+      if (selectedStation !== 'ALL' && v._stasiunProper !== selectedStation) {
+        continue;
       }
-
-      const str = String(v.timestamp).trim();
-      let dObj = null;
-
-      const dmyMatch = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
-      if (dmyMatch) {
-        dObj = new Date(parseInt(dmyMatch[3], 10), parseInt(dmyMatch[2], 10) - 1, parseInt(dmyMatch[1], 10));
-      } else {
-        const parsed = Date.parse(str);
-        if (!isNaN(parsed)) dObj = new Date(parsed);
+      const m = v._month;
+      if (m >= 0 && m < 12) {
+        counts[m]++;
+        if (v._isDone) resolvedCounts[m]++;
+        if (v._isWo) woCounts[m]++;
+        else proaktifCounts[m]++;
       }
-
-      if (dObj && dObj.getFullYear() === selectedYear) {
-        const m = dObj.getMonth();
-        if (m >= 0 && m < 12) {
-          counts[m]++;
-          const isDone = ['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(String(v.status || '').toUpperCase());
-          if (isDone) resolvedCounts[m]++;
-          const isWo = Boolean(v.noWo || v.no_wo) || String(v.tipeVisit || v.tipe_visit || '').toUpperCase().includes('WO');
-          if (isWo) woCounts[m]++;
-          else proaktifCounts[m]++;
-        }
-      }
-    });
+    }
 
     return MONTH_LABELS.map((name, idx) => {
       const isFuture = isFutureMonth(idx);
@@ -156,7 +182,7 @@ export default function GangguanAnalytics({ visitData = [] }) {
         isFuture
       };
     });
-  }, [visitData, selectedYear, selectedStation, now]);
+  }, [yearVisits, selectedYear, selectedStation, now]);
 
   // Kalkulasi data multi-line untuk perbandingan stasiun per bulan (maksimal bulan berjalan)
   const multiLineData = useMemo(() => {
@@ -174,32 +200,20 @@ export default function GangguanAnalytics({ visitData = [] }) {
       return obj;
     });
 
-    (visitData || []).forEach(v => {
-      if (!v.timestamp || !v.stasiun) return;
-      const str = String(v.timestamp).trim();
-      let dObj = null;
-      const dmyMatch = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
-      if (dmyMatch) {
-        dObj = new Date(parseInt(dmyMatch[3], 10), parseInt(dmyMatch[2], 10) - 1, parseInt(dmyMatch[1], 10));
-      } else {
-        const parsed = Date.parse(str);
-        if (!isNaN(parsed)) dObj = new Date(parsed);
-      }
-
-      if (dObj && dObj.getFullYear() === selectedYear) {
-        const m = dObj.getMonth();
-        if (m >= 0 && m < 12 && !isFutureMonth(m)) {
-          const st = toProperCase(v.stasiun);
-          if (data[m] && data[m][st] !== undefined && data[m][st] !== null) {
-            data[m][st]++;
-            data[m].total = (data[m].total || 0) + 1;
-          }
+    for (let i = 0; i < yearVisits.length; i++) {
+      const v = yearVisits[i];
+      const m = v._month;
+      if (m >= 0 && m < 12 && !isFutureMonth(m)) {
+        const st = v._stasiunProper;
+        if (data[m] && data[m][st] !== undefined && data[m][st] !== null) {
+          data[m][st]++;
+          data[m].total = (data[m].total || 0) + 1;
         }
       }
-    });
+    }
 
     return data;
-  }, [visitData, selectedYear, stationStats, now]);
+  }, [yearVisits, selectedYear, stationStats, now]);
 
   // Kalkulasi distribusi kategori keluhan (semua / stasiun terpilih pada tahun terpilih)
   const { keluhanData, totalKeluhanTahunIni, totalProaktifTahunIni, totalWoTahunIni } = useMemo(() => {
@@ -208,32 +222,17 @@ export default function GangguanAnalytics({ visitData = [] }) {
     let totalProaktif = 0;
     let totalWo = 0;
 
-    (visitData || []).forEach(v => {
-      if (!v.timestamp) return;
-      if (selectedStation !== 'ALL' && toProperCase(v.stasiun) !== selectedStation) {
-        return;
+    for (let i = 0; i < yearVisits.length; i++) {
+      const v = yearVisits[i];
+      if (selectedStation !== 'ALL' && v._stasiunProper !== selectedStation) {
+        continue;
       }
-
-      const str = String(v.timestamp).trim();
-      let dObj = null;
-
-      const dmyMatch = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
-      if (dmyMatch) {
-        dObj = new Date(parseInt(dmyMatch[3], 10), parseInt(dmyMatch[2], 10) - 1, parseInt(dmyMatch[1], 10));
-      } else {
-        const parsed = Date.parse(str);
-        if (!isNaN(parsed)) dObj = new Date(parsed);
-      }
-
-      if (dObj && dObj.getFullYear() === selectedYear) {
-        const cat = categorizeKeluhan(v.keluhan);
-        counts[cat] = (counts[cat] || 0) + 1;
-        total++;
-        const isWo = Boolean(v.noWo || v.no_wo) || String(v.tipeVisit || v.tipe_visit || '').toUpperCase().includes('WO');
-        if (isWo) totalWo++;
-        else totalProaktif++;
-      }
-    });
+      const cat = v._keluhanCat;
+      counts[cat] = (counts[cat] || 0) + 1;
+      total++;
+      if (v._isWo) totalWo++;
+      else totalProaktif++;
+    }
 
     const sorted = Object.entries(counts)
       .map(([name, value], idx) => ({
@@ -249,35 +248,22 @@ export default function GangguanAnalytics({ visitData = [] }) {
       totalProaktifTahunIni: totalProaktif,
       totalWoTahunIni: totalWo
     };
-  }, [visitData, selectedYear, selectedStation]);
+  }, [yearVisits, selectedStation]);
 
   // Kalkulasi stasiun dengan gangguan terbanyak vs paling sedikit tahun ini
   const stationInsights = useMemo(() => {
     const map = {};
-    (visitData || []).forEach(v => {
-      if (!v.timestamp || !v.stasiun) return;
-      let dObj = null;
-      const str = String(v.timestamp).trim();
-      const dmyMatch = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
-      if (dmyMatch) {
-        dObj = new Date(parseInt(dmyMatch[3], 10), parseInt(dmyMatch[2], 10) - 1, parseInt(dmyMatch[1], 10));
-      } else {
-        const parsed = Date.parse(str);
-        if (!isNaN(parsed)) dObj = new Date(parsed);
-      }
-
-      if (dObj && dObj.getFullYear() === selectedYear) {
-        const st = toProperCase(v.stasiun);
-        map[st] = (map[st] || 0) + 1;
-      }
-    });
+    for (let i = 0; i < yearVisits.length; i++) {
+      const st = yearVisits[i]._stasiunProper;
+      if (st) map[st] = (map[st] || 0) + 1;
+    }
 
     const list = Object.entries(map).sort((a, b) => b[1] - a[1]);
     const highest = list.length > 0 ? { name: list[0][0], count: list[0][1] } : null;
     const lowest = list.length > 1 ? { name: list[list.length - 1][0], count: list[list.length - 1][1] } : null;
 
     return { highest, lowest };
-  }, [visitData, selectedYear]);
+  }, [yearVisits]);
 
   // Tooltip custom untuk bar chart
   const CustomBarTooltip = ({ active, payload }) => {

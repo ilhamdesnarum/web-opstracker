@@ -187,9 +187,53 @@ function OverviewView({ data, onGoToDatabase }) {
     return `${d.getDate()} ${months[d.getMonth()]} - ${end.getDate()} ${months[end.getMonth()]} ${end.getFullYear()}`;
   };
 
+  // Pre-indexing pelangganData sekali saja untuk Overview
+  const indexedPelangganOverview = useMemo(() => {
+    const list = data?.pelangganData || [];
+    const len = list.length;
+    const result = new Array(len);
+
+    for (let i = 0; i < len; i++) {
+      const item = list[i];
+      const status = getGlobalStatusStr(item);
+      const _isActive = status.includes('AKTIF') || status === 'DONE';
+      const _isWaiting = status === 'WAITING';
+      const _tAkt = _isActive ? standardizeDate(item.tglAktivasi) : '';
+      const _st = String(item.stasiun || '').toLowerCase().trim();
+
+      // Pre-kalkulasi kabel precon meter & kategori
+      let strPrecon = String(item.kabelPrecon || '0').toLowerCase();
+      let totalMeters = 0;
+      let nums = strPrecon.match(/\d+/g);
+      if (nums) {
+        let vals = nums.map(Number).filter(n => n >= 10);
+        if (vals.length > 0) totalMeters = vals.reduce((a, b) => a + b, 0);
+      }
+      const _kabelCategory = totalMeters <= 100 ? 'rendah' : totalMeters <= 150 ? 'sedang' : 'tinggi';
+
+      item._kabelMeters = totalMeters;
+      item._kabelCategory = _kabelCategory;
+      item._tAktStd = _tAkt;
+
+      result[i] = {
+        raw: item,
+        _st,
+        _isActive,
+        _isWaiting,
+        _tAkt,
+        _kabelCategory,
+        _kabelMeters: totalMeters
+      };
+    }
+
+    return result;
+  }, [data?.pelangganData]);
+
   // 1. FILTER DATA BERDASARKAN WAKTU & STASIUN
   const { aktivasiList, outstandingList, filterRangeStr, startDateStr, endDateStr } = useMemo(() => {
-    if (!data.pelangganData) return { aktivasiList: [], outstandingList: [], filterRangeStr: '', startDateStr: '', endDateStr: '' };
+    if (!indexedPelangganOverview || indexedPelangganOverview.length === 0) {
+      return { aktivasiList: [], outstandingList: [], filterRangeStr: '', startDateStr: '', endDateStr: '' };
+    }
 
     let start = '', end = '', rangeStr = '';
     const t = new Date();
@@ -231,64 +275,48 @@ function OverviewView({ data, onGoToDatabase }) {
 
     const actList = [];
     const outList = [];
+    const filterSt = stationFilter ? String(stationFilter).toLowerCase().trim() : '';
 
-    data.pelangganData.forEach(item => {
-      // Cek kecocokan Stasiun (Abaikan Case Sensitive)
-      const isStationMatch = stationFilter === '' || String(item.stasiun || '').toLowerCase().trim() === String(stationFilter).toLowerCase().trim();
-      if (!isStationMatch) return; // Lewati jika tidak cocok
+    for (let i = 0; i < indexedPelangganOverview.length; i++) {
+      const p = indexedPelangganOverview[i];
+      if (filterSt && p._st !== filterSt) continue;
 
-      const status = getGlobalStatusStr(item);
-
-      if (status.includes('AKTIF') || status === 'DONE') {
-        const tAkt = standardizeDate(item.tglAktivasi);
+      if (p._isActive) {
+        const tAkt = p._tAkt;
+        if (!tAkt) continue;
         let inRange = true;
         if (start && end) inRange = tAkt >= start && tAkt <= end;
         else if (end) inRange = tAkt <= end;
         else if (start) inRange = tAkt >= start;
-        if (inRange) actList.push(item);
+        if (inRange) actList.push(p.raw);
+      } else if (p._isWaiting) {
+        outList.push(p.raw);
       }
-      else if (status === 'WAITING') {
-        // Outstanding data TIDAK DIFILTER BERDASARKAN RENTANG WAKTU.
-        // Karena data antrean (Waiting) merepresentasikan kondisi saat ini secara real-time.
-        outList.push(item);
-      }
-    });
+    }
 
-    // Urutkan
+    // Urutkan dengan komparasi primitif (jauh lebih cepat daripada localeCompare pada ribuan objek)
     actList.sort((a, b) => {
       const dA = a.tglAktivasi || ''; const dB = b.tglAktivasi || '';
-      return dB.localeCompare(dA);
+      return dB > dA ? 1 : dB < dA ? -1 : 0;
     });
     outList.sort((a, b) => {
-      // Jika ada tanggal input/IKR, urutkan dari yg terlama menunggu
       const dA = a.tglIkr || ''; const dB = b.tglIkr || '';
-      return dA.localeCompare(dB);
+      return dA > dB ? 1 : dA < dB ? -1 : 0;
     });
 
     return { aktivasiList: actList, outstandingList: outList, filterRangeStr: rangeStr, startDateStr: start, endDateStr: end };
-  }, [data.pelangganData, timeFilter, customMonth, startDate, endDate, stationFilter]);
+  }, [indexedPelangganOverview, timeFilter, customMonth, startDate, endDate, stationFilter]);
 
-  // --- LOGIKA TINGKAT KESULITAN DINAMIS (UPDATED: WEIGHTED AVERAGE) ---
+  // --- LOGIKA TINGKAT KESULITAN DINAMIS (UPDATED: WEIGHTED AVERAGE & PRE-INDEXED) ---
   const difficultyStats = useMemo(() => {
     let rendah = 0, sedang = 0, tinggi = 0;
 
-    // Iterasi aktivasiList yang sudah difilter sesuai rentang waktu & stasiun
-    aktivasiList.forEach(item => {
-      let strPrecon = String(item.kabelPrecon || '0').toLowerCase();
-      let totalMeters = 0;
-
-      let nums = strPrecon.match(/\d+/g);
-      if (nums) {
-        let vals = nums.map(Number).filter(n => n >= 10);
-        if (vals.length > 0) {
-          totalMeters = vals.reduce((a, b) => a + b, 0);
-        }
-      }
-
-      if (totalMeters <= 100) rendah++;
-      else if (totalMeters <= 150) sedang++;
+    for (let i = 0; i < aktivasiList.length; i++) {
+      const cat = aktivasiList[i]._kabelCategory || 'rendah';
+      if (cat === 'rendah') rendah++;
+      else if (cat === 'sedang') sedang++;
       else tinggi++;
-    });
+    }
 
     let dominant = "Belum ada progres";
     let color = "text-slate-400";
@@ -351,13 +379,17 @@ function OverviewView({ data, onGoToDatabase }) {
       }
     }
 
-    aktivasiList.forEach(item => {
-      let dateStr = standardizeDate(item.tglAktivasi);
-      if (!dateStr) return; // Abaikan jika tidak ada valid date
+    // Cache date range string untuk weekly agar tidak memanggil getWeekDateRange berulang
+    const weekRangeCache = new Map();
+
+    for (let i = 0; i < aktivasiList.length; i++) {
+      const item = aktivasiList[i];
+      let dateStr = item._tAktStd || standardizeDate(item.tglAktivasi);
+      if (!dateStr) continue; // Abaikan jika tidak ada valid date
 
       // Filter: Maksimal di bulan berjalan (tidak menampilkan data di masa depan / setelah bulan berjalan)
       const itemYearMonth = dateStr.substring(0, 7);
-      if (itemYearMonth > currentYearMonth) return;
+      if (itemYearMonth > currentYearMonth) continue;
 
       let key = '';
       let dateRangeStr = null;
@@ -366,7 +398,7 @@ function OverviewView({ data, onGoToDatabase }) {
       // Pemetaan Sumbu-X
       if (trendMode === 'yearly') {
         key = dateStr.substring(0, 4); // YYYY
-        if (key > currentYearStr) return;
+        if (key > currentYearStr) continue;
         label = key;
       } else if (trendMode === 'monthly') {
         key = itemYearMonth; // YYYY-MM
@@ -374,16 +406,20 @@ function OverviewView({ data, onGoToDatabase }) {
         const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Ags', 'Sep', 'Okt', 'Nov', 'Des'];
         label = `${months[parseInt(m) - 1]} ${y}`;
       } else if (trendMode === 'weekly') {
-        if (dateStr.substring(0, 10) > todayStr) return;
+        if (dateStr.substring(0, 10) > todayStr) continue;
         const d = new Date(dateStr);
         const weekNum = getISOWeekNumber(d);
         const year = d.getFullYear();
         key = `${year} - W${weekNum.toString().padStart(2, '0')}`;
-        dateRangeStr = getWeekDateRange(year, weekNum);
         label = key;
+
+        if (!weekRangeCache.has(key)) {
+          weekRangeCache.set(key, getWeekDateRange(year, weekNum));
+        }
+        dateRangeStr = weekRangeCache.get(key);
       } else if (trendMode === 'daily') {
         key = dateStr.substring(0, 10); // YYYY-MM-DD
-        if (key > todayStr) return;
+        if (key > todayStr) continue;
         const [y, m, d] = key.split('-');
         label = `${d}/${m}/${y}`;
       }
@@ -393,7 +429,7 @@ function OverviewView({ data, onGoToDatabase }) {
       }
 
       map[key].aktivasi++;
-    });
+    }
 
     // Urutkan rentang waktu secara kronologis (dari masa lalu ke masa kini)
     return Object.values(map)
@@ -703,24 +739,13 @@ function OverviewView({ data, onGoToDatabase }) {
                           {item.tglAktivasi ? String(item.tglAktivasi).split('T')[0] : '-'}
                         </td>
                         <td className="px-3 py-2.5 sm:px-6 sm:py-3 text-center">
-                          {(() => {
-                            let strPrecon = String(item.kabelPrecon || '0').toLowerCase();
-                            let totalMeters = 0;
-                            let nums = strPrecon.match(/\d+/g);
-                            if (nums) {
-                              let vals = nums.map(Number).filter(n => n >= 10);
-                              if (vals.length > 0) {
-                                totalMeters = vals.reduce((a, b) => a + b, 0);
-                              }
-                            }
-                            return totalMeters > 0 ? (
-                              <span className="px-1.5 py-0.5 sm:px-2 sm:py-1 bg-slate-100 text-slate-600 rounded text-[9px] sm:text-xs font-bold border border-slate-200">
-                                {totalMeters}m
-                              </span>
-                            ) : (
-                              <span className="text-slate-300">-</span>
-                            );
-                          })()}
+                          {(item._kabelMeters || 0) > 0 ? (
+                            <span className="px-1.5 py-0.5 sm:px-2 sm:py-1 bg-slate-100 text-slate-600 rounded text-[9px] sm:text-xs font-bold border border-slate-200">
+                              {item._kabelMeters}m
+                            </span>
+                          ) : (
+                            <span className="text-slate-300">-</span>
+                          )}
                         </td>
                         <td className="px-3 py-2.5 sm:px-6 sm:py-3">
                           <span className="px-1.5 py-0.5 sm:px-2.5 sm:py-1 rounded text-[9px] sm:text-xs font-bold bg-blue-50 text-blue-700">

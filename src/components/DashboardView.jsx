@@ -194,76 +194,231 @@ export function DashboardView({
     }
   }, [selectedDate, isSelectedToday]);
 
+  // =========================================================================
+  // --- OPTIMIZED PRE-INDEXED DASHBOARD PIPELINE (O(1) ODP & Fast Lookups) ---
+  // =========================================================================
+
+  // 1. ODP lookup map dimemoize sekali saat data.odpData berubah
+  const odpLookupMap = useMemo(() => buildOdpLookupMap(data.odpData), [data.odpData]);
+
+  // Helper ekstraksi jam string cepat
+  const extractTimeString = (str) => {
+    if (!str) return '00:00';
+    const tsStr = String(str);
+    const timeMatch = tsStr.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/);
+    if (timeMatch) {
+      return `${timeMatch[1].padStart(2, '0')}:${timeMatch[2]}`;
+    }
+    if (tsStr.includes('T')) {
+      return tsStr.split('T')[1].substring(0, 5);
+    }
+    return '00:00';
+  };
+
+  const defaultStations = useMemo(() => [
+    'Brumbung', 'Wadu', 'Kradenan', 'Sulur', 'Randublatung', 'Alastua', 'Krengseng', 'Weleri', 'Kaliwungu', 'Kalibodri', 'Semarang Tawang'
+  ], []);
+
+  const normalizeSt = (name) => {
+    let s = String(name || '').trim().toLowerCase();
+    if (s === 'tawang') return 'semarang tawang';
+    return s;
+  };
+
+  const { baseStations, stationLookup, stationMap } = useMemo(() => {
+    const hasSheetData = safeStationData && safeStationData.length > 0;
+    let base = safeStationData;
+    if (!hasSheetData) {
+      const stationNamesSet = new Set();
+      (data.pelangganData || []).forEach(p => {
+        let rawSt = String(p.stasiun || '').trim();
+        if (rawSt) {
+          if (rawSt.toLowerCase() === 'tawang') rawSt = 'Semarang Tawang';
+          stationNamesSet.add(rawSt);
+        }
+      });
+      const combined = Array.from(new Set([...Array.from(stationNamesSet), ...defaultStations]));
+      base = combined.map(st => ({ stasiun: st }));
+    }
+
+    const lookup = (base || []).map(station => {
+      const rawSt = String(station.stasiun || '').trim();
+      const stKey = normalizeSt(rawSt);
+      return { station, rawSt, stKey };
+    });
+
+    const map = new Map();
+    lookup.forEach(item => {
+      map.set(item.stKey, item.stKey);
+    });
+
+    return { baseStations: base, stationLookup: lookup, stationMap: map };
+  }, [safeStationData, data.pelangganData, defaultStations]);
+
+  const findMatchedStKey = (rawName) => {
+    if (!rawName) return null;
+    const s = normalizeSt(rawName);
+    const direct = stationMap.get(s);
+    if (direct) return direct;
+    const partial = stationLookup.find(item => item.stKey.includes(s) || s.includes(item.stKey));
+    return partial ? partial.stKey : null;
+  };
+
+  // 2. Pre-indexing PelangganData: Single pass menghitung flag status, tanggal terstandar & segmentasi
+  const indexedPelangganDashboard = useMemo(() => {
+    const list = data.pelangganData || [];
+    const len = list.length;
+    const result = new Array(len);
+
+    for (let i = 0; i < len; i++) {
+      const p = list[i];
+      const akt = String(p.status_aktivasi || p.aktivasi || p.statusAktivasi || '').trim().toUpperCase();
+      const ikr = String(p.status_ikr || p.ikr || p.statusIkr || '').trim().toUpperCase();
+      const aktLower = akt.toLowerCase();
+      const ikrLower = ikr.toLowerCase();
+
+      const _isAktif = aktLower.includes('sudah') || aktLower === 'aktif';
+      const _isSuspend = akt === 'SUSPEND';
+      const _isReady = akt === 'READY TO DISMANTLE' || akt === 'DISMANTLING' || akt.includes('READY');
+      const _isDis = akt === 'DISMANTLED' || akt === 'DISMANTLE';
+      const _isAktivasi = _isAktif || _isSuspend || _isReady || _isDis || ikr === 'SUDAH';
+      const _isIkr = ikrLower.includes('sudah');
+      const _isTotalPelangganAktif = ikr === 'SUDAH' || ikr.includes('DISMANTLE');
+
+      const _isInner = isInnercityCustomer(p, odpLookupMap);
+      const _isPerc = !_isInner && isPercepatanCustomer(p, odpLookupMap);
+
+      const rawAkt = p.tglAktivasi || p.timestampAktivasi || (_isAktif ? (p.tanggalRegistrasi || p.createdAt) : '');
+      const _tAkt = standardizeDate(rawAkt);
+      const _tIkr = standardizeDate(p.tglIkr);
+      const _tReg = standardizeDate(p.tanggalRegistrasi);
+      const _tRegHistory = standardizeDate(p.tanggalRegistrasi || p.created_at || p.createdAt || '');
+      const _tDis = getCustomerDismantleDate(p);
+
+      const rawSt = String(p.stasiun || '').trim();
+      const _stNormalized = normalizeSt(rawSt);
+      const _stKey = findMatchedStKey(rawSt);
+
+      // Evaluasi Kendala
+      const isAktifOrDone = _isAktif || _isDis;
+      const hasActiveIssue = Boolean(p.issueKendala || p.issue_kendala) && !isAktifOrDone;
+      const isGlobalKendala = getGlobalStatusStr(p) === 'KENDALA' ||
+        akt === 'KENDALA' ||
+        ikr === 'KENDALA' ||
+        hasActiveIssue;
+
+      let _isKendalaValid = false;
+      let _cleanIssue = '';
+      let _cleanReporter = '-';
+      let _tKendala = '';
+
+      if (isGlobalKendala) {
+        const { issue, reporter } = extractKendalaData(p);
+        const rep = String(reporter || p.reporterKendala || p.reporter_kendala || '').trim().toLowerCase();
+        if (rep !== 'sistem' && rep !== 'system') {
+          const rawDate = p.tanggalKendala || p.tanggal_kendala || p.timestampKendala || p.waktuLapor;
+          if (rawDate) {
+            _tKendala = standardizeDate(rawDate);
+            if (_tKendala) {
+              _isKendalaValid = true;
+              _cleanIssue = issue && !String(issue).includes("GMT+") && !String(issue).includes("Waktu Indonesia")
+                ? issue
+                : (p.catatan || p.keluhan || p.issueKendala || p.issue_kendala || 'Kendala lapangan');
+              _cleanReporter = String(reporter || p.reporterKendala || p.reporter_kendala || '').trim() || '-';
+            }
+          }
+        }
+      }
+
+      const _isNonIkrStatus = ['suspend', 'dismantle', 'kendala', 'pending', 'belum'].some(st =>
+        ikrLower.includes(st) || aktLower.includes(st)
+      );
+
+      const _idUpper = String(p.idPelanggan || p.id_pelanggan || '').trim().toUpperCase();
+
+      result[i] = {
+        raw: p,
+        _idUpper,
+        _stNormalized,
+        _stKey,
+        _stLower: rawSt.toLowerCase(),
+        _isAktif,
+        _isSuspend,
+        _isReady,
+        _isDis,
+        _isAktivasi,
+        _isIkr,
+        _isTotalPelangganAktif,
+        _isInner,
+        _isPerc,
+        _tAkt,
+        _tIkr,
+        _tReg,
+        _tRegHistory,
+        _tDis,
+        _isKendalaValid,
+        _cleanIssue,
+        _cleanReporter,
+        _tKendala,
+        _isNonIkrStatus,
+        _timeAkt: extractTimeString(p.timestampAktivasi || p.tglAktivasi),
+        _timeReg: extractTimeString(p.tanggalRegistrasi || p.created_at || p.createdAt)
+      };
+    }
+
+    return result;
+  }, [data.pelangganData, odpLookupMap, stationMap, stationLookup]);
+
+  // 3. STATS HARIAN: Satu pass cepat menghitung aktivasi dan IKR pada selectedDate
+  const dailyStats = useMemo(() => {
+    let aktivasi = 0;
+    let ikr = 0;
+
+    for (let i = 0; i < indexedPelangganDashboard.length; i++) {
+      const row = indexedPelangganDashboard[i];
+      if (row._tAkt === selectedDate && row._isAktif) aktivasi++;
+      if (row._tIkr === selectedDate) ikr++;
+    }
+
+    return { aktivasi, ikr };
+  }, [indexedPelangganDashboard, selectedDate]);
+
   // Total BAST: jika hari ini dan data partner tersedia, gunakan data partner API.
-  // Jika hari lain atau API belum siap, gunakan fallback dari pelangganData Supabase.
+  // Jika hari lain atau API belum siap, gunakan fallback dari dailyStats.aktivasi (O(1)).
   const bastDisplayCount = useMemo(() => {
     if (isSelectedToday && partnerBastData.length > 0) {
       return partnerBastData.length;
     }
-    return (data.pelangganData || []).filter(p => {
-      const isAkt = String(p.status_aktivasi || p.aktivasi || p.statusAktivasi || '').toLowerCase().includes('sudah') ||
-        String(p.status_aktivasi || p.aktivasi || p.statusAktivasi || '').toLowerCase() === 'aktif';
-      const rawAkt = p.tglAktivasi || p.timestampAktivasi || (isAkt ? (p.tanggalRegistrasi || p.createdAt) : '');
-      const tAkt = standardizeDate(rawAkt);
-      return tAkt === selectedDate && isAkt;
-    }).length;
-  }, [isSelectedToday, partnerBastData, data.pelangganData, selectedDate]);
+    return dailyStats.aktivasi;
+  }, [isSelectedToday, partnerBastData.length, dailyStats.aktivasi]);
 
-  // --- TOTAL PELANGGAN AKTIF ---
+  // Total Pelanggan Aktif Kumulatif
   const totalPelangganAktif = useMemo(() => {
-    return (data.pelangganData || []).filter(p => {
-      const ikr = String(p.status_ikr || p.ikr || '').toUpperCase();
-      return ikr === 'SUDAH' || ikr.includes('DISMANTLE');
-    }).length;
-  }, [data.pelangganData]);
+    let count = 0;
+    for (let i = 0; i < indexedPelangganDashboard.length; i++) {
+      if (indexedPelangganDashboard[i]._isTotalPelangganAktif) count++;
+    }
+    return count;
+  }, [indexedPelangganDashboard]);
 
-  // --- LIST KENDALA HARIAN (MURNI DARI DATABASE SUPABASE) ---
+  // Kendala Candidates (Pre-filtered sehingga filter harian sangat cepat)
+  const kendalaCandidates = useMemo(() => {
+    return indexedPelangganDashboard.filter(p => p._isKendalaValid);
+  }, [indexedPelangganDashboard]);
+
   const kendalaList = useMemo(() => {
-    return (data.pelangganData || []).filter(item => {
-      // 1. Cek apakah status pelanggan adalah KENDALA atau memiliki issue kendala aktif
-      const isAktifOrDone = String(item.statusAktivasi || item.aktivasi || item.status_aktivasi || '').toLowerCase().includes('sudah') ||
-        String(item.statusAktivasi || item.aktivasi || item.status_aktivasi || '').toLowerCase().includes('aktif') ||
-        String(item.statusAktivasi || item.aktivasi || item.status_aktivasi || '').toLowerCase().includes('dismantle');
-
-      const hasActiveIssue = Boolean(item.issueKendala || item.issue_kendala) && !isAktifOrDone;
-
-      const isGlobalKendala = getGlobalStatusStr(item) === 'KENDALA' ||
-        String(item.statusAktivasi || item.aktivasi || item.status_aktivasi || '').trim().toUpperCase() === 'KENDALA' ||
-        String(item.statusIkr || item.ikr || item.status_ikr || '').trim().toUpperCase() === 'KENDALA' ||
-        hasActiveIssue;
-      if (!isGlobalKendala) return false;
-
-      // 2. Filter kendala: Hanya abaikan jika pelapor secara eksplisit adalah Sistem
-      const { issue, reporter } = extractKendalaData(item);
-      const rep = String(reporter || item.reporterKendala || item.reporter_kendala || '').trim().toLowerCase();
-
-      if (rep === 'sistem' || rep === 'system') return false;
-
-      // 3. Evaluasi tanggal kendala: Wajib memiliki tanggal kendala riil dari lapangan (bukan fallback ke created_at sistem)
-      const rawDate = item.tanggalKendala || item.tanggal_kendala || item.timestampKendala || item.waktuLapor;
-      if (!rawDate) return false;
-
-      const itemDate = standardizeDate(rawDate);
-      return itemDate === selectedDate;
-    }).map(item => {
-      const { issue, reporter } = extractKendalaData(item);
-      const cleanIssue = issue && !String(issue).includes("GMT+") && !String(issue).includes("Waktu Indonesia")
-        ? issue
-        : (item.catatan || item.keluhan || item.issueKendala || item.issue_kendala || 'Kendala lapangan');
-
-      const actualReporter = String(reporter || item.reporterKendala || item.reporter_kendala || '').trim();
-
-      return {
-        ...item,
-        extractedIssue: cleanIssue,
-        extractedReporter: actualReporter || '-'
-      };
-    });
-  }, [data.pelangganData, selectedDate]);
+    return kendalaCandidates
+      .filter(item => item._tKendala === selectedDate)
+      .map(item => ({
+        ...item.raw,
+        extractedIssue: item._cleanIssue,
+        extractedReporter: item._cleanReporter
+      }));
+  }, [kendalaCandidates, selectedDate]);
 
   const totalKendalaHarian = kendalaList.length;
 
-  // --- LIST VISIT / GANGGUAN ---
+  // Visit / Gangguan Harian
   const visitList = useMemo(() => {
     const raw = (data.visitData || []).filter(item => {
       const itemDate = standardizeDate(item.timestamp);
@@ -274,49 +429,24 @@ export function DashboardView({
 
   const totalVisitHarian = visitList.length;
 
-  // --- STATS HARIAN ---
-  const dailyStats = useMemo(() => {
-    let aktivasi = 0;
-    let ikr = 0;
-
-    (data.pelangganData || []).forEach(row => {
-      const isAkt = String(row.status_aktivasi || row.aktivasi || row.statusAktivasi || '').toLowerCase().includes('sudah') ||
-        String(row.status_aktivasi || row.aktivasi || row.statusAktivasi || '').toLowerCase() === 'aktif';
-      const rawAkt = row.tglAktivasi || row.timestampAktivasi || (isAkt ? (row.tanggalRegistrasi || row.createdAt) : '');
-      const tAkt = standardizeDate(rawAkt);
-      if (tAkt === selectedDate && isAkt) aktivasi++;
-
-      const tIkr = standardizeDate(row.tglIkr);
-      if (tIkr === selectedDate) ikr++;
-    });
-
-    return { aktivasi, ikr };
-  }, [data.pelangganData, selectedDate]);
-
-  // --- KOMPARASI BAST PARTNER VS REPORT PETUGAS LAPANGAN ---
+  // Komparasi BAST Partner vs Report Petugas
   const bastComparison = useMemo(() => {
-    // Kumpulkan ID pelanggan yang dilaporkan aktif pada tanggal ini
     const reportedIdSet = new Set();
     const reportedCustomers = [];
-    (data.pelangganData || []).forEach(p => {
-      const pAkt = String(p.status_aktivasi || p.aktivasi || p.statusAktivasi || '').trim().toLowerCase();
-      const isAktif = pAkt.includes('sudah') || pAkt === 'aktif';
-      const rawAkt = p.tglAktivasi || p.timestampAktivasi || (isAktif ? (p.tanggalRegistrasi || p.createdAt) : '');
-      const tAkt = standardizeDate(rawAkt);
 
-      if (tAkt === selectedDate && isAktif) {
-        const id = String(p.idPelanggan || p.id_pelanggan || '').trim().toUpperCase();
-        if (id) {
-          reportedIdSet.add(id);
-          reportedCustomers.push(p);
+    for (let i = 0; i < indexedPelangganDashboard.length; i++) {
+      const p = indexedPelangganDashboard[i];
+      if (p._tAkt === selectedDate && p._isAktif) {
+        if (p._idUpper) {
+          reportedIdSet.add(p._idUpper);
+          reportedCustomers.push(p.raw);
         }
       }
-    });
+    }
 
     const totalReported = reportedIdSet.size || dailyStats.aktivasi || 0;
     const totalBast = bastDisplayCount;
 
-    // Data BAST aktif (live dari API partner untuk hari ini)
     const activeBastList = isSelectedToday && partnerBastData.length > 0 ? partnerBastData : [];
     const bastIdSet = new Set(activeBastList.map(b => String(b.idPelanggan || '').trim().toUpperCase()));
 
@@ -328,7 +458,6 @@ export function DashboardView({
       });
     }
 
-    // Pelanggan di Report Petugas yang belum terbit BAST di Web Partner
     let unbastList = [];
     if (activeBastList.length > 0) {
       unbastList = reportedCustomers.filter(p => {
@@ -339,7 +468,6 @@ export function DashboardView({
 
     const unreportedCount = unreportedList.length;
     const unbastCount = unbastList.length;
-    // Discrepancy terjadi jika ada pelanggan BAST yang belum dilaporkan atau ada pelanggan dilaporkan yang belum BAST atau totalnya berbeda
     const hasDiscrepancy = activeBastList.length > 0
       ? (unreportedCount > 0 || unbastCount > 0 || totalBast !== totalReported)
       : (totalBast !== totalReported && totalBast > 0 && totalReported > 0);
@@ -357,73 +485,37 @@ export function DashboardView({
       hasDiscrepancy,
       diff
     };
-  }, [data.pelangganData, selectedDate, dailyStats.aktivasi, bastDisplayCount, isSelectedToday, partnerBastData]);
+  }, [indexedPelangganDashboard, selectedDate, dailyStats.aktivasi, bastDisplayCount, isSelectedToday, partnerBastData]);
 
-  // --- STASIUN DINAMIS (Single-pass grouping O(N) dengan O(1) ODP lookup) ---
-  const dynamicStationData = useMemo(() => {
-    const defaultStations = ['Brumbung', 'Wadu', 'Kradenan', 'Sulur', 'Randublatung', 'Alastua', 'Krengseng', 'Weleri', 'Kaliwungu', 'Kalibodri', 'Semarang Tawang'];
-    const hasSheetData = safeStationData && safeStationData.length > 0;
-
-    let baseStations = safeStationData;
-    if (!hasSheetData) {
-      const stationNamesSet = new Set();
-      (data.pelangganData || []).forEach(p => {
-        let rawSt = String(p.stasiun || '').trim();
-        if (rawSt) {
-          if (rawSt.toLowerCase() === 'tawang') rawSt = 'Semarang Tawang';
-          stationNamesSet.add(rawSt);
-        }
-      });
-      const combined = Array.from(new Set([...Array.from(stationNamesSet), ...defaultStations]));
-      baseStations = combined.map(st => ({ stasiun: st }));
-    }
-
-    const normalizeSt = (name) => {
-      let s = String(name || '').trim().toLowerCase();
-      if (s === 'tawang') return 'semarang tawang';
-      return s;
-    };
-
-    // Pre-build lookup list for baseStations
-    const stationLookup = (baseStations || []).map(station => {
-      const rawSt = String(station.stasiun || '').trim();
-      const stKey = normalizeSt(rawSt);
-      return { station, rawSt, stKey };
-    });
-
-    const findMatchedStKey = (rawName) => {
-      if (!rawName) return null;
-      const s = normalizeSt(rawName);
-      const exact = stationLookup.find(item => item.stKey === s);
-      if (exact) return exact.stKey;
-      const partial = stationLookup.find(item => item.stKey.includes(s) || s.includes(item.stKey));
-      return partial ? partial.stKey : null;
-    };
-
-    // 1. Group PO by station
-    const poByStation = {};
+  // Group PO by station
+  const poByStation = useMemo(() => {
+    const map = {};
     (data.detailPoData || []).forEach(po => {
       const matchedKey = findMatchedStKey(po.stasiun);
       if (!matchedKey) return;
-      if (!poByStation[matchedKey]) poByStation[matchedKey] = [];
-      poByStation[matchedKey].push(po);
+      if (!map[matchedKey]) map[matchedKey] = [];
+      map[matchedKey].push(po);
     });
+    return map;
+  }, [data.detailPoData, stationMap, stationLookup]);
 
-    // 2. Pre-index ODPs and group customer metrics by station in single pass
-    const odpLookupMap = buildOdpLookupMap(data.odpData);
+  // Base cumulative station metrics (tidak bergantung pada selectedDate)
+  const baseStationData = useMemo(() => {
     const metricsByStation = {};
 
-    (data.pelangganData || []).forEach(p => {
-      const matchedKey = findMatchedStKey(p.stasiun);
-      if (!matchedKey) return;
+    for (let i = 0; i < indexedPelangganDashboard.length; i++) {
+      const p = indexedPelangganDashboard[i];
+      const matchedKey = p._stKey;
+      if (!matchedKey) continue;
 
       if (!metricsByStation[matchedKey]) {
         metricsByStation[matchedKey] = {
-          aktifPadaTanggalIni: 0,
           liveAktReg: 0,
           liveAktPerc: 0,
+          liveAktInner: 0,
           liveHcAktReg: 0,
           liveHcAktPerc: 0,
+          liveHcAktInner: 0,
           liveTotAkt: 0,
           liveTotHcAkt: 0,
           liveSuspend: 0,
@@ -431,70 +523,53 @@ export function DashboardView({
           liveDismantled: 0,
           liveSuspendReg: 0,
           liveSuspendPerc: 0,
+          liveSuspendInner: 0,
           liveReadyReg: 0,
           liveReadyPerc: 0,
+          liveReadyInner: 0,
           liveDismantledReg: 0,
           liveDismantledPerc: 0,
+          liveDismantledInner: 0,
         };
       }
       const m = metricsByStation[matchedKey];
 
-      const akt = String(p.status_aktivasi || p.aktivasi || p.statusAktivasi || '').trim().toUpperCase();
-      const ikr = String(p.status_ikr || p.ikr || p.statusIkr || '').trim().toUpperCase();
-
-      const isAktif = akt === 'AKTIF' || akt === 'SUDAH';
-      const isSuspend = akt === 'SUSPEND';
-      const isReady = akt === 'READY TO DISMANTLE' || akt === 'DISMANTLING' || akt.includes('READY');
-      const isDis = akt === 'DISMANTLED' || akt === 'DISMANTLE';
-      const isAktivasi = isAktif || isSuspend || isReady || isDis || ikr === 'SUDAH';
-
-      const isInner = isInnercityCustomer(p, odpLookupMap);
-      const isPerc = !isInner && isPercepatanCustomer(p, odpLookupMap);
-
-      if (isSuspend) {
+      if (p._isSuspend) {
         m.liveSuspend++;
-        if (isInner) m.liveSuspendInner = (m.liveSuspendInner || 0) + 1;
-        else if (isPerc) m.liveSuspendPerc++;
+        if (p._isInner) m.liveSuspendInner = (m.liveSuspendInner || 0) + 1;
+        else if (p._isPerc) m.liveSuspendPerc++;
         else m.liveSuspendReg++;
       }
-      if (isReady) {
+      if (p._isReady) {
         m.liveReady++;
-        if (isInner) m.liveReadyInner = (m.liveReadyInner || 0) + 1;
-        else if (isPerc) m.liveReadyPerc++;
+        if (p._isInner) m.liveReadyInner = (m.liveReadyInner || 0) + 1;
+        else if (p._isPerc) m.liveReadyPerc++;
         else m.liveReadyReg++;
       }
-      if (isDis) {
+      if (p._isDis) {
         m.liveDismantled++;
-        if (isInner) m.liveDismantledInner = (m.liveDismantledInner || 0) + 1;
-        else if (isPerc) m.liveDismantledPerc++;
+        if (p._isInner) m.liveDismantledInner = (m.liveDismantledInner || 0) + 1;
+        else if (p._isPerc) m.liveDismantledPerc++;
         else m.liveDismantledReg++;
       }
 
-      if (isAktivasi) {
+      if (p._isAktivasi) {
         m.liveTotAkt++;
-        if (isAktif) m.liveTotHcAkt++;
+        if (p._isAktif) m.liveTotHcAkt++;
 
-        if (isInner) {
+        if (p._isInner) {
           m.liveAktInner = (m.liveAktInner || 0) + 1;
-          if (isAktif) m.liveHcAktInner = (m.liveHcAktInner || 0) + 1;
-        } else if (isPerc) {
+          if (p._isAktif) m.liveHcAktInner = (m.liveHcAktInner || 0) + 1;
+        } else if (p._isPerc) {
           m.liveAktPerc++;
-          if (isAktif) m.liveHcAktPerc++;
+          if (p._isAktif) m.liveHcAktPerc++;
         } else {
           m.liveAktReg++;
-          if (isAktif) m.liveHcAktReg++;
+          if (p._isAktif) m.liveHcAktReg++;
         }
       }
+    }
 
-      // Aktivasi Hari Ini (pada selectedDate)
-      const rawAkt = p.tglAktivasi || p.timestampAktivasi || (isAktif ? (p.tanggalRegistrasi || p.createdAt) : '');
-      const tAkt = standardizeDate(rawAkt);
-      if (tAkt === selectedDate && isAktif) {
-        m.aktifPadaTanggalIni++;
-      }
-    });
-
-    // 3. Assemble station data
     return stationLookup.map(({ station, rawSt, stKey }) => {
       const poForStation = poByStation[stKey] || [];
 
@@ -513,7 +588,6 @@ export function DashboardView({
       const totalHpStation = poHpReg + poHpPerc + poHpInner;
 
       const m = metricsByStation[stKey] || {
-        aktifPadaTanggalIni: 0,
         liveAktReg: 0,
         liveAktPerc: 0,
         liveAktInner: 0,
@@ -624,6 +698,7 @@ export function DashboardView({
 
       return {
         ...station,
+        stKey,
         stasiun: rawSt,
         hpReguler: poHpReg,
         hpPercepatan: poHpPerc,
@@ -652,10 +727,29 @@ export function DashboardView({
         performaHc: perfStation,
         hpPercepatanVal: poHpPerc,
         hpInnercityVal: poHpInner,
-        aktifHariIniVal: Number(m.aktifPadaTanggalIni || 0),
       };
     });
-  }, [safeStationData, data.pelangganData, data.detailPoData, data.odpData, selectedDate]);
+  }, [stationLookup, poByStation, indexedPelangganDashboard]);
+
+  // Hitungan aktivasi hari ini per stasiun (cepat & reaktif terhadap selectedDate)
+  const dailyStationAktCount = useMemo(() => {
+    const map = {};
+    for (let i = 0; i < indexedPelangganDashboard.length; i++) {
+      const p = indexedPelangganDashboard[i];
+      if (p._tAkt === selectedDate && p._isAktif && p._stKey) {
+        map[p._stKey] = (map[p._stKey] || 0) + 1;
+      }
+    }
+    return map;
+  }, [indexedPelangganDashboard, selectedDate]);
+
+  // Dynamic station data dengan aktivasi hari ini terpasang
+  const dynamicStationData = useMemo(() => {
+    return baseStationData.map(st => ({
+      ...st,
+      aktifHariIniVal: Number(dailyStationAktCount[st.stKey] || 0)
+    }));
+  }, [baseStationData, dailyStationAktCount]);
 
   const totalAktivasiHarian = useMemo(() => {
     const fromChart = dynamicStationData.reduce((acc, curr) => acc + (Number(curr.aktifHariIniVal) || 0), 0);
@@ -745,19 +839,19 @@ export function DashboardView({
   }, [dynamicStationData]);
 
   // --- LIST & TOTAL DISMANTLED (HARIAN & KUMULATIF) ---
+  const dismantledCandidates = useMemo(() => {
+    return indexedPelangganDashboard.filter(p => p._isDis);
+  }, [indexedPelangganDashboard]);
+
   const dismantledList = useMemo(() => {
-    return (data.pelangganData || []).filter(item => {
-      const akt = String(item.status_aktivasi || item.aktivasi || item.statusAktivasi || '').trim().toUpperCase();
-      return akt === 'DISMANTLED' || akt === 'DISMANTLE';
-    });
-  }, [data.pelangganData]);
+    return dismantledCandidates.map(p => p.raw);
+  }, [dismantledCandidates]);
 
   const dismantledDailyList = useMemo(() => {
-    return dismantledList.filter(item => {
-      const disDate = getCustomerDismantleDate(item);
-      return disDate === selectedDate;
-    });
-  }, [dismantledList, selectedDate]);
+    return dismantledCandidates
+      .filter(p => p._tDis === selectedDate)
+      .map(p => p.raw);
+  }, [dismantledCandidates, selectedDate]);
 
   const totalDismantledHarian = useMemo(() => {
     return dismantledDailyList.length;
@@ -789,7 +883,6 @@ export function DashboardView({
   // =========================================================================
   const registrasiPerStasiun = useMemo(() => {
     const stats = {};
-    const defaultStations = ['Brumbung', 'Wadu', 'Kradenan', 'Sulur', 'Randublatung', 'Alastua', 'Krengseng', 'Weleri', 'Kaliwungu', 'Kalibodri', 'Semarang Tawang'];
     const stationList = safeStationData.length > 0 ? safeStationData : defaultStations.map(s => ({ stasiun: s }));
 
     stationList.forEach(st => {
@@ -798,25 +891,24 @@ export function DashboardView({
       if (s) stats[s] = 0;
     });
 
-    // Sumber tunggal: pelangganData dari Supabase (bukan dataRegistrasi dari GAS/Sheet)
-    (data.pelangganData || []).forEach(p => {
-      const regDate = standardizeDate(p.tanggalRegistrasi);
-      if (regDate === selectedDate) {
-        let st = String(p.stasiun || '').trim().toLowerCase();
-        if (st === 'tawang') st = 'semarang tawang';
+    // Menggunakan index yang sudah dipre-compute
+    for (let i = 0; i < indexedPelangganDashboard.length; i++) {
+      const p = indexedPelangganDashboard[i];
+      if (p._tReg === selectedDate) {
+        const st = p._stNormalized;
         if (stats[st] !== undefined) {
           stats[st] += 1;
-        } else {
+        } else if (st) {
           stats[st] = 1;
         }
       }
-    });
+    }
 
     return Object.keys(stats).sort().map(key => ({
       stasiun: key,
       total: stats[key]
     }));
-  }, [data.pelangganData, safeStationData, selectedDate]);
+  }, [indexedPelangganDashboard, safeStationData, defaultStations, selectedDate]);
 
   const totalRegistrasiHarian = registrasiPerStasiun.reduce((acc, curr) => acc + curr.total, 0);
 
@@ -826,7 +918,6 @@ export function DashboardView({
   const [showVisitModal, setShowVisitModal] = useState(false);
   const [showDismantledModal, setShowDismantledModal] = useState(false);
   const [dismantledSearchTerm, setDismantledSearchTerm] = useState('');
-  // STATE BARU: Menyimpan nama stasiun yang diklik (bukan true/false lagi)
   const [selectedRegStation, setSelectedRegStation] = useState(null);
   const [selectedPoStation, setSelectedPoStation] = useState(null);
 
@@ -852,21 +943,20 @@ export function DashboardView({
   }, [activeDismantledList, dismantledSearchTerm]);
 
   // --- LIST DAFTAR REGISTRASI UNTUK POP-UP (DIFILTER BERDASARKAN STASIUN YANG DIKLIK) ---
-  // Sumber tunggal: pelangganData dari Supabase (bukan dataRegistrasi dari GAS/Sheet)
   const registrasiList = useMemo(() => {
-    if (!selectedRegStation) return []; // Jangan proses jika modal tidak terbuka
+    if (!selectedRegStation) return [];
+    let selSt = String(selectedRegStation || '').trim().toLowerCase();
+    if (selSt === 'tawang') selSt = 'semarang tawang';
 
-    return (data.pelangganData || []).filter(p => {
-      const regDate = standardizeDate(p.tanggalRegistrasi);
-      if (regDate !== selectedDate) return false;
-
-      let pSt = String(p.stasiun || '').trim().toLowerCase();
-      if (pSt === 'tawang') pSt = 'semarang tawang';
-      let selSt = String(selectedRegStation || '').trim().toLowerCase();
-      if (selSt === 'tawang') selSt = 'semarang tawang';
-      return pSt === selSt;
-    });
-  }, [data.pelangganData, selectedDate, selectedRegStation]);
+    const result = [];
+    for (let i = 0; i < indexedPelangganDashboard.length; i++) {
+      const p = indexedPelangganDashboard[i];
+      if (p._tReg === selectedDate && p._stNormalized === selSt) {
+        result.push(p.raw);
+      }
+    }
+    return result;
+  }, [indexedPelangganDashboard, selectedDate, selectedRegStation]);
 
   // --- LIST DAFTAR DETAIL PO UNTUK POP-UP PER STASIUN ---
   const detailPoList = useMemo(() => {
@@ -880,38 +970,27 @@ export function DashboardView({
     });
   }, [data.detailPoData, selectedPoStation]);
 
-
-  // --- LOGIKA SELISIH ---
+  // --- LOGIKA SELISIH (Dengan Early Skip O(1) untuk 99.9% Baris) ---
   const discrepancyList = useMemo(() => {
-    return (data.pelangganData || [])
-      .map(row => {
-        const isAkt = String(row.status_aktivasi || row.aktivasi || row.statusAktivasi || '').toLowerCase().includes('sudah') ||
-          String(row.status_aktivasi || row.aktivasi || row.statusAktivasi || '').toLowerCase() === 'aktif';
-        const isIkr = String(row.status_ikr || row.ikr || row.statusIkr || '').toLowerCase().includes('sudah');
+    const result = [];
+    for (let i = 0; i < indexedPelangganDashboard.length; i++) {
+      const row = indexedPelangganDashboard[i];
+      const isIkrSelected = row._isIkr && row._tIkr === selectedDate;
+      const isAktSelected = row._isAktif && row._tAkt === selectedDate;
 
-        const isNonIkrStatus = ['suspend', 'dismantle', 'kendala', 'pending', 'belum'].some(st =>
-          String(row.status_ikr || '').toLowerCase().includes(st) ||
-          String(row.status_aktivasi || '').toLowerCase().includes(st)
-        );
+      // Early exit: jika IKR dan AKT bukan pada tanggal yang dipilih, lewati langsung
+      if (!isIkrSelected && !isAktSelected) continue;
 
-        const rawAkt = row.tglAktivasi || row.timestampAktivasi || (isAkt ? (row.tanggalRegistrasi || row.createdAt) : '');
-        const tIkr = standardizeDate(row.tglIkr);
-        const tAkt = standardizeDate(rawAkt);
+      if (row._isNonIkrStatus && !row._isAktif) continue;
 
-        const isIkrSelected = isIkr && tIkr === selectedDate;
-        const isAktSelected = isAkt && tAkt === selectedDate;
-
-        if (isNonIkrStatus && !isAkt) return null;
-
-        if (isIkrSelected && !isAktSelected) {
-          return { ...row, discrepancyType: 'BELUM REPORT AKTIVASI' };
-        } else if (isAktSelected && !isIkrSelected) {
-          return { ...row, discrepancyType: 'AKTIVASI KENDALA KEMARIN' };
-        }
-        return null;
-      })
-      .filter(row => row !== null);
-  }, [data.pelangganData, selectedDate]);
+      if (isIkrSelected && !isAktSelected) {
+        result.push({ ...row.raw, discrepancyType: 'BELUM REPORT AKTIVASI' });
+      } else if (isAktSelected && !isIkrSelected) {
+        result.push({ ...row.raw, discrepancyType: 'AKTIVASI KENDALA KEMARIN' });
+      }
+    }
+    return result;
+  }, [indexedPelangganDashboard, selectedDate]);
 
   // --- FILTER RIWAYAT ---
   const [historyTab, setHistoryTab] = useState('aktivasi'); // 'aktivasi' | 'registrasi'
@@ -919,74 +998,38 @@ export function DashboardView({
   const [isHistoryDropdownOpen, setIsHistoryDropdownOpen] = useState(false);
 
   const uniqueHistoryStations = useMemo(() => {
-    let rawStations = [];
-    if (data?.stationData && data.stationData.length > 0) {
-      rawStations = data.stationData.map(s => s.stasiun).filter(Boolean);
-    } else if (data?.pelangganData && data.pelangganData.length > 0) {
-      rawStations = data.pelangganData.map(p => p.stasiun).filter(Boolean);
-    } else if (data?.odpData && data.odpData.length > 0) {
-      rawStations = data.odpData.map(o => o.stasiun).filter(Boolean);
-    }
-
-    const properStations = rawStations.map(st => toProperCase(st));
-    return [...new Set(properStations)].sort();
-  }, [data?.stationData, data?.pelangganData, data?.odpData]);
+    const list = stationLookup.map(item => toProperCase(item.rawSt)).filter(Boolean);
+    return [...new Set(list)].sort();
+  }, [stationLookup]);
 
   const historyAktivasi = useMemo(() => {
-    return (data.pelangganData || [])
-      .filter(row => {
-        const isAkt = String(row.status_aktivasi || row.aktivasi || row.statusAktivasi || '').toLowerCase().includes('sudah') ||
-          String(row.status_aktivasi || row.aktivasi || row.statusAktivasi || '').toLowerCase() === 'aktif';
-        const rawAkt = row.tglAktivasi || row.timestampAktivasi || (isAkt ? (row.tanggalRegistrasi || row.createdAt) : '');
-        const tAkt = standardizeDate(rawAkt);
-        const isSelectedDay = tAkt === selectedDate && isAkt;
-        const isStationMatch = historyFilter === '' || String(row.stasiun || '').toLowerCase().trim() === String(historyFilter).toLowerCase().trim();
-        return isSelectedDay && isStationMatch;
-      })
-      .map(row => {
-        let jam = "00:00";
-        const tsStr = String(row.timestampAktivasi || row.tglAktivasi || "");
-        const timeMatch = tsStr.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/);
-
-        if (timeMatch) {
-          jam = `${timeMatch[1].padStart(2, '0')}:${timeMatch[2]}`;
-        } else if (tsStr.includes('T')) {
-          jam = tsStr.split('T')[1].substring(0, 5);
-        }
-
-        return { ...row, time: jam };
-      })
-      .sort((a, b) => b.time.localeCompare(a.time));
-  }, [data.pelangganData, historyFilter, selectedDate]);
+    const filterNorm = historyFilter ? String(historyFilter).toLowerCase().trim() : '';
+    const result = [];
+    for (let i = 0; i < indexedPelangganDashboard.length; i++) {
+      const row = indexedPelangganDashboard[i];
+      if (row._tAkt !== selectedDate || !row._isAktif) continue;
+      if (filterNorm && row._stLower !== filterNorm) continue;
+      result.push({ ...row.raw, time: row._timeAkt });
+    }
+    return result.sort((a, b) => b.time.localeCompare(a.time));
+  }, [indexedPelangganDashboard, historyFilter, selectedDate]);
 
   const historyRegistrasi = useMemo(() => {
-    return (data.pelangganData || [])
-      .filter(row => {
-        const rawReg = row.tanggalRegistrasi || row.created_at || row.createdAt || '';
-        const tReg = standardizeDate(rawReg);
-        const isSelectedDay = tReg === selectedDate;
-        const isStationMatch = historyFilter === '' || String(row.stasiun || '').toLowerCase().trim() === String(historyFilter).toLowerCase().trim();
-        return isSelectedDay && isStationMatch;
-      })
-      .map(row => {
-        let jam = "00:00";
-        const tsStr = String(row.tanggalRegistrasi || row.created_at || row.createdAt || "");
-        const timeMatch = tsStr.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/);
+    const filterNorm = historyFilter ? String(historyFilter).toLowerCase().trim() : '';
+    const result = [];
+    for (let i = 0; i < indexedPelangganDashboard.length; i++) {
+      const row = indexedPelangganDashboard[i];
+      if (row._tRegHistory !== selectedDate) continue;
+      if (filterNorm && row._stLower !== filterNorm) continue;
 
-        if (timeMatch) {
-          jam = `${timeMatch[1].padStart(2, '0')}:${timeMatch[2]}`;
-        } else if (tsStr.includes('T')) {
-          jam = tsStr.split('T')[1].substring(0, 5);
-        }
+      let sales = row.raw.namaSales || row.raw.sales;
+      const isMandiri = !sales || sales === '-' || String(sales).trim().toLowerCase() === 'daftar mandiri';
+      if (isMandiri) sales = 'Daftar Mandiri';
 
-        let sales = row.namaSales || row.sales;
-        const isMandiri = !sales || sales === '-' || String(sales).trim().toLowerCase() === 'daftar mandiri';
-        if (isMandiri) sales = 'Daftar Mandiri';
-
-        return { ...row, time: jam, salesDisplay: sales };
-      })
-      .sort((a, b) => b.time.localeCompare(a.time));
-  }, [data.pelangganData, historyFilter, selectedDate]);
+      result.push({ ...row.raw, time: row._timeReg, salesDisplay: sales });
+    }
+    return result.sort((a, b) => b.time.localeCompare(a.time));
+  }, [indexedPelangganDashboard, historyFilter, selectedDate]);
 
   const [petugasMode, setPetugasMode] = useState('aktivasi');
 
@@ -1009,28 +1052,24 @@ export function DashboardView({
         map[pDis].dismantled += 1;
       });
     } else {
-      (data.pelangganData || []).forEach(row => {
-        const stasiun = row.stasiun || 'Tanpa Stasiun';
+      for (let i = 0; i < indexedPelangganDashboard.length; i++) {
+        const row = indexedPelangganDashboard[i];
+        const stasiun = row.raw.stasiun || 'Tanpa Stasiun';
 
         if (petugasMode === 'aktivasi') {
-          const pAkt = row.petugasAktivasi;
-          const isAkt = String(row.status_aktivasi || row.aktivasi || row.statusAktivasi || '').toLowerCase().includes('sudah') ||
-            String(row.status_aktivasi || row.aktivasi || row.statusAktivasi || '').toLowerCase() === 'aktif';
-          const rawAkt = row.tglAktivasi || row.timestampAktivasi || (isAkt ? (row.tanggalRegistrasi || row.createdAt) : '');
-          const tAkt = standardizeDate(rawAkt);
-          if (pAkt && tAkt === selectedDate && isAkt) {
+          const pAkt = row.raw.petugasAktivasi;
+          if (pAkt && row._tAkt === selectedDate && row._isAktif) {
             if (!map[pAkt]) map[pAkt] = { nama: pAkt, stasiun: stasiun, aktivasi: 0 };
             map[pAkt].aktivasi += 1;
           }
         } else if (petugasMode === 'ikr') {
-          const pIkr = row.petugasIkr;
-          const tIkr = standardizeDate(row.tglIkr);
-          if (pIkr && tIkr === selectedDate) {
+          const pIkr = row.raw.petugasIkr;
+          if (pIkr && row._tIkr === selectedDate) {
             if (!map[pIkr]) map[pIkr] = { nama: pIkr, stasiun: stasiun, ikr: 0 };
             map[pIkr].ikr += 1;
           }
         }
-      });
+      }
     }
 
     return Object.values(map)
@@ -1044,11 +1083,28 @@ export function DashboardView({
         ...p,
         chartKey: `${p.nama}|${p.stasiun}`
       }));
-  }, [data.pelangganData, kendalaList, dismantledDailyList, petugasMode, selectedDate]);
+  }, [indexedPelangganDashboard, kendalaList, dismantledDailyList, petugasMode, selectedDate]);
 
   const maxNameLength = chartPetugasData.reduce((max, p) => Math.max(max, (p.nama || '').length), 0);
   const dynamicYAxisWidth = Math.min(Math.max(90, maxNameLength * 8 + 20), 200);
   const dynamicHeight = Math.max(300, chartPetugasData.length * 45);
+
+  const modalBastData = useMemo(() => {
+    if (partnerBastData.length > 0) return partnerBastData;
+    const list = [];
+    for (let i = 0; i < indexedPelangganDashboard.length; i++) {
+      const p = indexedPelangganDashboard[i];
+      if (p._tAkt === selectedDate && p._isAktif) {
+        list.push({
+          idPelanggan: p.raw.idPelanggan || p.raw.id_pelanggan,
+          namaPelanggan: p.raw.namaPelanggan || p.raw.nama_pelanggan,
+          stasiun: p.raw.stasiun,
+          jam: formatToWibTime(p.raw.tglAktivasi || p.raw.timestampAktivasi)
+        });
+      }
+    }
+    return list;
+  }, [partnerBastData, indexedPelangganDashboard, selectedDate]);
 
   const renderStatValue = (actualValue, variant = 'stat') => {
     if (isSyncing) {
@@ -2497,17 +2553,7 @@ export function DashboardView({
       <BastPartnerModal
         isOpen={showBastModal}
         onClose={() => setShowBastModal(false)}
-        bastData={partnerBastData.length > 0 ? partnerBastData : (data.pelangganData || []).filter(p => {
-          const isAkt = String(p.status_aktivasi || p.aktivasi || p.statusAktivasi || '').toLowerCase().includes('sudah') ||
-            String(p.status_aktivasi || p.aktivasi || p.statusAktivasi || '').toLowerCase() === 'aktif';
-          const rawAkt = p.tglAktivasi || p.timestampAktivasi || (isAkt ? (p.tanggalRegistrasi || p.createdAt) : '');
-          return standardizeDate(rawAkt) === selectedDate;
-        }).map(p => ({
-          idPelanggan: p.idPelanggan || p.id_pelanggan,
-          namaPelanggan: p.namaPelanggan || p.nama_pelanggan,
-          stasiun: p.stasiun,
-          jam: formatToWibTime(p.tglAktivasi || p.timestampAktivasi)
-        }))}
+        bastData={modalBastData}
         pelangganData={data.pelangganData}
         selectedDate={selectedDate}
         formattedDate={formattedDate}

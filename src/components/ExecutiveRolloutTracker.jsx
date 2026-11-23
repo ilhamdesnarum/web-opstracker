@@ -18,8 +18,8 @@ import {
   Clock,
   XCircle
 } from 'lucide-react';
-import { toProperCase, buildOdpLookupMap, isPoPercepatan, isPoInnercity } from '../utils';
-import { matchCustomerToPo } from './PoReleaseModal';
+import { toProperCase, buildOdpLookupMap, isPoPercepatan, isPoInnercity, isInnercityCustomer, isPercepatanCustomer } from '../utils';
+import { matchCustomerToPo, cleanTahapStr } from './PoReleaseModal';
 import { CustomerStatusDrilldownModal } from './CustomerStatusDrilldownModal';
 import { ManagePoFormModal } from './ManagePoFormModal';
 import { HomepassDetailModal } from './HomepassDetailModal';
@@ -77,62 +77,87 @@ export const ExecutiveRolloutTracker = ({
   };
 
   // --- GLOBAL CUSTOMER HEALTH CALCULATIONS ---
-  const customerHealthTotals = useMemo(() => {
-    let aktif = 0;
-    let suspend = 0;
-    let ready = 0;
-    let dismantled = 0;
+  // --- GLOBAL CUSTOMER HEALTH CALCULATIONS & PRE-INDEXED LISTS ---
+  const customerHealthLists = useMemo(() => {
+    const suspendList = [];
+    const readyList = [];
+    const dismantledList = [];
+    let aktifCount = 0;
 
     (pelangganData || []).forEach(p => {
       const akt = String(p.status_aktivasi || p.aktivasi || p.statusAktivasi || '').trim().toUpperCase();
       const ikr = String(p.status_ikr || p.ikr || p.statusIkr || '').trim().toUpperCase();
 
       if (akt === 'SUSPEND') {
-        suspend++;
+        suspendList.push(p);
       } else if (akt === 'READY TO DISMANTLE' || akt.includes('READY')) {
-        ready++;
+        readyList.push(p);
       } else if (akt === 'DISMANTLED' || akt === 'DISMANTLE') {
-        dismantled++;
+        dismantledList.push(p);
       } else if (akt === 'AKTIF' || akt === 'SUDAH' || ikr === 'SUDAH') {
-        aktif++;
+        aktifCount++;
       }
     });
 
+    let suspendCount = suspendList.length;
+    let readyCount = readyList.length;
+    let dismantledCount = dismantledList.length;
+
     // Fallback jika pelangganData belum selesai sinkron di browser
-    if (suspend === 0 && ready === 0 && (detailPoData || []).length > 0) {
+    if (suspendCount === 0 && readyCount === 0 && (detailPoData || []).length > 0) {
       detailPoData.forEach(po => {
-        suspend += Number(po.suspend || 0);
-        ready += Number(po.readyToDismantle || po.readyDismantle || 0);
-        dismantled += Number(po.dismantled || 0);
+        suspendCount += Number(po.suspend || 0);
+        readyCount += Number(po.readyToDismantle || po.readyDismantle || 0);
+        dismantledCount += Number(po.dismantled || 0);
       });
     }
 
-    return { aktif, suspend, ready, dismantled };
+    return {
+      totals: {
+        aktif: aktifCount,
+        suspend: suspendCount,
+        ready: readyCount,
+        dismantled: dismantledCount
+      },
+      suspendList,
+      readyList,
+      dismantledList
+    };
   }, [pelangganData, detailPoData]);
+
+  const customerHealthTotals = customerHealthLists.totals;
 
   // --- PRE-INDEX ODP DATA (O(1) Lookup) ---
   const odpLookupMap = useMemo(() => buildOdpLookupMap(odpData), [odpData]);
 
-  // --- PRE-COMPUTE STATION DATA (Single-pass grouping O(N)) ---
+  // String kestabilan nama stasiun untuk mencegah recalculation berat saat hanya tanggal dashboard yang berubah
+  const stableStationNames = useMemo(() => {
+    return (dynamicStationData || []).map(r => r.stasiun).join('|');
+  }, [dynamicStationData]);
+
+  // --- PRE-COMPUTE STATION DATA (Single-pass grouping O(N) dengan O(1) Station Map) ---
   const stationDataMaps = useMemo(() => {
     const poMap = {};
     const custMap = {};
 
+    const stationLookupMap = new Map();
     const stationList = (dynamicStationData || []).map(row => {
       const stName = row.stasiun;
       let targetSt = String(stName).toLowerCase().trim();
       if (targetSt === 'tawang') targetSt = 'semarang tawang';
       poMap[stName] = [];
       custMap[stName] = [];
-      return { stName, targetSt };
+      const entry = { stName, targetSt };
+      stationLookupMap.set(targetSt, entry);
+      return entry;
     });
 
     const findStationEntry = (rawName) => {
       if (!rawName) return null;
       let s = String(rawName).toLowerCase().trim();
       if (s === 'tawang') s = 'semarang tawang';
-      let match = stationList.find(item => item.targetSt === s);
-      if (match) return match;
+      const direct = stationLookupMap.get(s);
+      if (direct) return direct;
       return stationList.find(item => item.targetSt.includes(s) || s.includes(item.targetSt)) || null;
     };
 
@@ -151,9 +176,9 @@ export const ExecutiveRolloutTracker = ({
     });
 
     return { poMap, custMap };
-  }, [dynamicStationData, detailPoData, pelangganData]);
+  }, [stableStationNames, detailPoData, pelangganData]);
 
-  // --- PRE-COMPUTE PO CUSTOMER STATS & MATCHES (Memoized to prevent render lag) ---
+  // --- PRE-COMPUTE PO CUSTOMER STATS & MATCHES (Optimized with Pre-indexed Matching) ---
   const poCustomerStatsMap = useMemo(() => {
     const statsMap = new Map();
 
@@ -161,9 +186,98 @@ export const ExecutiveRolloutTracker = ({
       const pos = stationDataMaps.poMap[stName] || [];
       const custs = stationDataMaps.custMap[stName] || [];
 
+      if (pos.length === 0) return;
+
+      // Pre-index pelanggan stasiun ini SEKALI saja (hindari hitung ulang ODP Map & regex di perulangan PO)
+      const indexedCusts = custs.map(c => {
+        let cTahapRaw = c.tahapPembangunan || c.tahap_pembangunan || '';
+        const rawOdpStr = String(c.odp || c.odpAktual || c.kodeOdp || c.label || '').trim();
+        if (rawOdpStr && odpLookupMap) {
+          const cleanRawOdp = rawOdpStr.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+          if (cleanRawOdp) {
+            const matchedOdp = odpLookupMap.get(cleanRawOdp);
+            if (matchedOdp && (matchedOdp.tahap_pembangunan || matchedOdp.tahapPembangunan)) {
+              cTahapRaw = matchedOdp.tahap_pembangunan || matchedOdp.tahapPembangunan;
+            }
+          }
+        }
+        const cTahap = cleanTahapStr(cTahapRaw);
+        const cPo = String(c.no_po_release || c.noPoRelease || c.noPo || '').trim().toUpperCase();
+        const custIsInner = isInnercityCustomer(c, odpLookupMap);
+        const custIsPerc = !custIsInner && isPercepatanCustomer(c, odpLookupMap);
+
+        const akt = String(c.status_aktivasi || c.aktivasi || c.statusAktivasi || '').trim().toUpperCase();
+        const ikr = String(c.status_ikr || c.ikr || c.statusIkr || '').trim().toUpperCase();
+
+        const isAktif = akt === 'AKTIF' || akt === 'SUDAH';
+        const isSuspend = akt === 'SUSPEND';
+        const isReady = akt === 'READY TO DISMANTLE' || akt.includes('READY') || akt === 'DISMANTLING';
+        const isDis = akt === 'DISMANTLED' || akt === 'DISMANTLE';
+        const isAktivasi = isAktif || isSuspend || isReady || isDis || ikr === 'SUDAH';
+
+        return {
+          raw: c,
+          cPo,
+          cTahap,
+          custIsInner,
+          custIsPerc,
+          isCHandover: cTahap.includes('handover'),
+          cNum: cTahap.replace(/[^0-9]/g, ''),
+          cSuffix: cTahap.replace(/[^a-z]/g, '').replace('reguler', '').replace('percepatan', '').replace('tahap', '').replace('hp', ''),
+          isAktif,
+          isSuspend,
+          isReady,
+          isDis,
+          isAktivasi
+        };
+      });
+
       pos.forEach(po => {
         const poKey = po.id || po.noPoRelease || `${stName}_${po.tahapPembangunan || ''}_${po.noPoRelease || ''}`;
-        const matchedCusts = custs.filter(c => matchCustomerToPo(po, c, odpLookupMap));
+
+        const pPo = String(po.no_po_release || po.noPoRelease || '').trim().toUpperCase();
+        const pTahap = cleanTahapStr(po.tahapPembangunan || po.tahap_pembangunan || po.hpByPo || po.segmen || '');
+        const poIsInner = isPoInnercity(po);
+        const poIsPerc = !poIsInner && isPoPercepatan(po);
+        const isPHandover = pTahap.includes('handover');
+        const pNum = pTahap.replace(/[^0-9]/g, '');
+        const pSuffix = pTahap.replace(/[^a-z]/g, '').replace('reguler', '').replace('percepatan', '').replace('direct', '');
+
+        const matchesPo = (c) => {
+          if (c.cPo && pPo) {
+            return c.cPo === pPo;
+          }
+          if (c.cTahap && pTahap && c.cTahap === pTahap) {
+            return true;
+          }
+          if (poIsInner !== c.custIsInner) return false;
+          if (poIsPerc !== c.custIsPerc) return false;
+
+          if (c.cTahap && pTahap) {
+            if (!poIsPerc) {
+              if (c.cTahap === 'tahap1' && (pTahap.includes('512') && !pTahap.includes('512a') && !pTahap.includes('512b') && !pTahap.includes('512c') || pTahap.includes('tahap1'))) return true;
+              if (c.cTahap === 'tahap2' && (pTahap.includes('512a') || pTahap.includes('tahap2'))) return true;
+              if (c.cTahap === 'tahap3' && (pTahap.includes('512b') || pTahap.includes('tahap3'))) return true;
+              if (c.cTahap === 'tahap4' && (pTahap.includes('512c') || pTahap.includes('tahap4'))) return true;
+            }
+            if (c.isCHandover && isPHandover) {
+              if (pNum && c.cNum && pNum === c.cNum) return true;
+              return false;
+            }
+            if (!c.isCHandover && !isPHandover) {
+              if (pNum && c.cNum && pNum === c.cNum) {
+                return pSuffix === c.cSuffix;
+              }
+            }
+          }
+          return false;
+        };
+
+        const matchedCusts = [];
+        const aktifCusts = [];
+        const suspendCusts = [];
+        const readyCusts = [];
+        const dismantledCusts = [];
 
         let poAkt = 0;
         let poAktif = 0;
@@ -171,43 +285,33 @@ export const ExecutiveRolloutTracker = ({
         let poReady = 0;
         let poDismantled = 0;
 
-        const aktifCusts = [];
-        const suspendCusts = [];
-        const readyCusts = [];
-        const dismantledCusts = [];
-
-        if (matchedCusts.length > 0) {
-          matchedCusts.forEach(c => {
-            const akt = String(c.status_aktivasi || c.aktivasi || c.statusAktivasi || '').trim().toUpperCase();
-            const ikr = String(c.status_ikr || c.ikr || c.statusIkr || '').trim().toUpperCase();
-
-            const isAktif = akt === 'AKTIF' || akt === 'SUDAH';
-            const isSuspend = akt === 'SUSPEND';
-            const isReady = akt === 'READY TO DISMANTLE' || akt.includes('READY') || akt === 'DISMANTLING';
-            const isDis = akt === 'DISMANTLED' || akt === 'DISMANTLE';
-            const isAktivasi = isAktif || isSuspend || isReady || isDis || ikr === 'SUDAH';
-
-            if (isSuspend) {
+        for (let i = 0; i < indexedCusts.length; i++) {
+          const ic = indexedCusts[i];
+          if (matchesPo(ic)) {
+            matchedCusts.push(ic.raw);
+            if (ic.isSuspend) {
               poSuspend++;
-              suspendCusts.push(c);
+              suspendCusts.push(ic.raw);
             }
-            if (isReady) {
+            if (ic.isReady) {
               poReady++;
-              readyCusts.push(c);
+              readyCusts.push(ic.raw);
             }
-            if (isDis) {
+            if (ic.isDis) {
               poDismantled++;
-              dismantledCusts.push(c);
+              dismantledCusts.push(ic.raw);
             }
-            if (isAktivasi) {
+            if (ic.isAktivasi) {
               poAkt++;
-              if (isAktif) {
+              if (ic.isAktif) {
                 poAktif++;
-                aktifCusts.push(c);
+                aktifCusts.push(ic.raw);
               }
             }
-          });
-        } else {
+          }
+        }
+
+        if (matchedCusts.length === 0) {
           poAkt = Number(po.totalAktivasiHc || 0);
           poAktif = Number(po.hcAktif || 0);
           poSuspend = Number(po.suspend || 0);
@@ -434,21 +538,21 @@ export const ExecutiveRolloutTracker = ({
           {/* Interactive Status Chips */}
           <div className="flex items-center justify-between gap-1 pt-0.5 w-full">
             <button
-              onClick={() => handleOpenDrilldown('SUSPEND', 'Semua Stasiun', pelangganData.filter(p => String(p.status_aktivasi || p.aktivasi || '').trim().toUpperCase() === 'SUSPEND'))}
+              onClick={() => handleOpenDrilldown('SUSPEND', 'Semua Stasiun', customerHealthLists.suspendList)}
               className="flex-1 text-[9px] font-extrabold px-1 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded border border-amber-200/70 transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1 whitespace-nowrap"
               title="Lihat pelanggan Suspend"
             >
               <AlertCircle size={9} className="text-amber-500" /> {customerHealthTotals.suspend} Suspend
             </button>
             <button
-              onClick={() => handleOpenDrilldown('READY TO DISMANTLE', 'Semua Stasiun', pelangganData.filter(p => String(p.status_aktivasi || p.aktivasi || '').trim().toUpperCase().includes('READY')))}
+              onClick={() => handleOpenDrilldown('READY TO DISMANTLE', 'Semua Stasiun', customerHealthLists.readyList)}
               className="flex-1 text-[9px] font-extrabold px-1 py-1 bg-orange-50 hover:bg-orange-100 text-orange-800 rounded border border-orange-200/70 transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1 whitespace-nowrap"
               title="Lihat pelanggan Ready Dismantle"
             >
               <Clock size={9} className="text-orange-500" /> {customerHealthTotals.ready} Dismantle
             </button>
             <button
-              onClick={() => handleOpenDrilldown('DISMANTLED', 'Semua Stasiun', pelangganData.filter(p => String(p.status_aktivasi || p.aktivasi || '').trim().toUpperCase().includes('DISMANTLE')))}
+              onClick={() => handleOpenDrilldown('DISMANTLED', 'Semua Stasiun', customerHealthLists.dismantledList)}
               className="flex-1 text-[9px] font-extrabold px-1 py-1 bg-rose-50 hover:bg-rose-100 text-rose-800 rounded border border-rose-200/70 transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1 whitespace-nowrap"
               title="Lihat pelanggan Dismantled"
             >

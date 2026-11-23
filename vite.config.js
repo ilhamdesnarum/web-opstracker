@@ -18,7 +18,7 @@ export default defineConfig({
           fileName: 'version.json',
           source: JSON.stringify({
             buildTime: buildTimestamp,
-            version: '2.8.0',
+            version: '2.9.0',
             builtAt: new Date(buildTimestamp).toISOString()
           }, null, 2)
         });

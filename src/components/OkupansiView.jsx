@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo, useEffect } from 'react';
+import React, { useState, useRef, useMemo, useEffect, useDeferredValue } from 'react';
 import ReactDOM from 'react-dom';
 import { ResponsiveContainer, BarChart, CartesianGrid, XAxis, YAxis, Tooltip, Bar } from 'recharts';
 import XLSX from 'xlsx-js-style';
@@ -10,11 +10,15 @@ import { toProperCase, cleanOdpStr, isStationMatch, normalizeTahapStr, formatHum
 import { setCachedData } from '../utils/cacheManager';
 import { getGlobalStatusStr } from '../utils/customerHelpers';
 
+// Singleton Collator untuk natural sorting tanpa overhead alokasi ulang
+const naturalCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
 export function OkupansiView({ data, setData }) {
   const [selectedStation, setSelectedStation] = useState('');
   const [selectedOdc, setSelectedOdc] = useState(null);
   const [isStationDropdownOpen, setIsStationDropdownOpen] = useState(false);
   const [searchOdc, setSearchOdc] = useState('');
+  const deferredSearchOdc = useDeferredValue(searchOdc);
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [parsedExcelData, setParsedExcelData] = useState([]);
   const [inputTahap, setInputTahap] = useState('');
@@ -45,6 +49,7 @@ export function OkupansiView({ data, setData }) {
   const [manageStationFilter, setManageStationFilter] = useState('');
   const [manageTahapFilter, setManageTahapFilter] = useState('');
   const [manageSearch, setManageSearch] = useState('');
+  const deferredManageSearch = useDeferredValue(manageSearch);
   const [managePage, setManagePage] = useState(1);
   const [manageSortKey, setManageSortKey] = useState('kodeOdp'); // 'kodeOdp' | 'kodeOdc' | 'port'
   const [manageSortOrder, setManageSortOrder] = useState('asc'); // 'asc' | 'desc'
@@ -76,30 +81,41 @@ export function OkupansiView({ data, setData }) {
   const { customerCountByOdp, odpWithCustomersSet } = useMemo(() => {
     const map = {};
     const odpSet = new Set();
-    (data?.pelangganData || []).forEach(p => {
-      const keys = [
-        cleanOdpStr(p.odpAktual),
-        cleanOdpStr(p.odp),
-        cleanOdpStr(p.kodeOdp),
-        cleanOdpStr(p.kode_odp)
-      ].filter(Boolean);
+    const list = data?.pelangganData || [];
+    const len = list.length;
 
-      if (keys.length === 0) return;
-      keys.forEach(k => odpSet.add(k));
+    for (let i = 0; i < len; i++) {
+      const p = list[i];
 
       // Exclude pelanggan berstatus DISMANTLED agar kapasitas port menjadi idle
       const globStat = typeof getGlobalStatusStr === 'function' ? String(getGlobalStatusStr(p)).toUpperCase() : '';
       const rawAkt = String(p.aktivasi || p.statusAktivasi || '').trim().toUpperCase();
       if (globStat === 'DISMANTLED' || rawAkt === 'DISMANTLED' || rawAkt === 'DISMANTLE') {
-        return;
+        continue;
       }
 
-      // Hitung per key unik untuk pelanggan aktif
-      const uniqueKeys = Array.from(new Set(keys));
-      uniqueKeys.forEach(k => {
-        map[k] = (map[k] || 0) + 1;
-      });
-    });
+      const k1 = p.odpAktual ? cleanOdpStr(p.odpAktual) : '';
+      const k2 = p.odp ? cleanOdpStr(p.odp) : '';
+      const k3 = p.kodeOdp ? cleanOdpStr(p.kodeOdp) : '';
+      const k4 = p.kode_odp ? cleanOdpStr(p.kode_odp) : '';
+
+      if (k1) {
+        odpSet.add(k1);
+        map[k1] = (map[k1] || 0) + 1;
+      }
+      if (k2 && k2 !== k1) {
+        odpSet.add(k2);
+        map[k2] = (map[k2] || 0) + 1;
+      }
+      if (k3 && k3 !== k1 && k3 !== k2) {
+        odpSet.add(k3);
+        map[k3] = (map[k3] || 0) + 1;
+      }
+      if (k4 && k4 !== k1 && k4 !== k2 && k4 !== k3) {
+        odpSet.add(k4);
+        map[k4] = (map[k4] || 0) + 1;
+      }
+    }
     return { customerCountByOdp: map, odpWithCustomersSet: odpSet };
   }, [data?.pelangganData]);
 
@@ -294,14 +310,17 @@ export function OkupansiView({ data, setData }) {
     return counts;
   }, [data?.odpData, manageStationFilter]);
 
-  // Data ODP terfilter untuk modal Kelola ODP
+  // Data ODP terfilter untuk modal Kelola ODP (Lazy - hanya diproses saat modal terbuka)
   const filteredManageOdps = useMemo(() => {
+    if (!showManageOdpModal) return [];
+
     let list = data?.odpData || [];
 
     // Deduplikasi list ODP berdasarkan kode ODP unik agar tidak ada duplikasi data di modal
     const seenCodes = new Set();
     const uniqueList = [];
-    for (const o of list) {
+    for (let i = 0; i < list.length; i++) {
+      const o = list[i];
       const k = cleanOdpStr(o.kodeOdp || o.label || o.kode_odp);
       if (k) {
         if (!seenCodes.has(k)) {
@@ -321,8 +340,8 @@ export function OkupansiView({ data, setData }) {
       const targetTahap = normalizeTahapStr(manageTahapFilter);
       list = list.filter(o => normalizeTahapStr(o.tahapPembangunan || o.tahap_pembangunan || o.Tahap) === targetTahap);
     }
-    if (manageSearch.trim()) {
-      const q = manageSearch.trim().toLowerCase();
+    if (deferredManageSearch.trim()) {
+      const q = deferredManageSearch.trim().toLowerCase();
       list = list.filter(o =>
         String(o.kodeOdp || o.kode_odp || '').toLowerCase().includes(q) ||
         String(o.label || '').toLowerCase().includes(q) ||
@@ -337,11 +356,11 @@ export function OkupansiView({ data, setData }) {
         if (manageSortKey === 'kodeOdp') {
           const valA = String(a.kodeOdp || a.label || a.kode_odp || '');
           const valB = String(b.kodeOdp || b.label || b.kode_odp || '');
-          comp = valA.localeCompare(valB, undefined, { numeric: true, sensitivity: 'base' });
+          comp = naturalCollator.compare(valA, valB);
         } else if (manageSortKey === 'kodeOdc') {
           const valA = String(a.kodeOdc || a.kode_odc || '');
           const valB = String(b.kodeOdc || b.kode_odc || '');
-          comp = valA.localeCompare(valB, undefined, { numeric: true, sensitivity: 'base' });
+          comp = naturalCollator.compare(valA, valB);
         } else if (manageSortKey === 'port') {
           const aKey = cleanOdpStr(a.kodeOdp || a.label || a.kode_odp);
           const bKey = cleanOdpStr(b.kodeOdp || b.label || b.kode_odp);
@@ -357,7 +376,7 @@ export function OkupansiView({ data, setData }) {
       });
     }
     return list;
-  }, [data?.odpData, customerCountByOdp, manageStationFilter, manageTahapFilter, manageSearch, manageSortKey, manageSortOrder]);
+  }, [showManageOdpModal, data?.odpData, customerCountByOdp, manageStationFilter, manageTahapFilter, deferredManageSearch, manageSortKey, manageSortOrder]);
 
   const MANAGE_ITEMS_PER_PAGE = 12;
   const totalManagePages = Math.max(1, Math.ceil(filteredManageOdps.length / MANAGE_ITEMS_PER_PAGE));
@@ -762,7 +781,7 @@ export function OkupansiView({ data, setData }) {
     const properStations = rawStations.map(st => toProperCase(st));
     const finalUnique = [...new Set(properStations)].sort();
     return finalUnique;
-  }, [data]);
+  }, [data?.stationData, data?.pelangganData]);
 
   // Set default station to the first one available
   useEffect(() => {
@@ -1074,7 +1093,7 @@ export function OkupansiView({ data, setData }) {
       odc.tersisa = Math.max(0, odc.kapasitas - odc.terpakai);
       odc.percent = odc.kapasitas > 0 ? (odc.terpakai / odc.kapasitas) * 100 : 0;
 
-      odc.odps.sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' }));
+      odc.odps.sort((a, b) => naturalCollator.compare(a.label, b.label));
 
       totalOdcKapasitas += odc.kapasitas;
       totalOdcTerpakai += odc.terpakai;
@@ -1082,7 +1101,7 @@ export function OkupansiView({ data, setData }) {
       return odc;
     });
 
-    odcs.sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' }));
+    odcs.sort((a, b) => naturalCollator.compare(a.label, b.label));
 
     const kpi = {
       totalOdc: odcs.length,
@@ -1092,10 +1111,10 @@ export function OkupansiView({ data, setData }) {
       occupancyRate: totalOdcKapasitas > 0 ? ((totalOdcTerpakai / totalOdcKapasitas) * 100).toFixed(1) : 0
     };
 
-    const existingTahapList = [...new Set(uniqueStationOdps.map(o => o.tahapPembangunan || o.tahap_pembangunan || o.Tahap || '').filter(t => String(t).trim() !== ''))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+    const existingTahapList = [...new Set(uniqueStationOdps.map(o => o.tahapPembangunan || o.tahap_pembangunan || o.Tahap || '').filter(t => String(t).trim() !== ''))].sort((a, b) => naturalCollator.compare(a, b));
 
     return { odcs, kpi, existingTahapList };
-  }, [selectedStation, data.odpData]);
+  }, [selectedStation, data?.odpData, customerCountByOdp, odpWithCustomersSet]);
 
   // Set ODC default saat data stasiun baru diload
   useEffect(() => {
@@ -1107,12 +1126,14 @@ export function OkupansiView({ data, setData }) {
     }
   }, [okupansiData]);
 
-  // Fitur Pencarian ODC
+  // Fitur Pencarian ODC (dengan deferred value agar responsif)
   const filteredOdcs = useMemo(() => {
+    if (!deferredSearchOdc.trim()) return okupansiData.odcs;
+    const q = deferredSearchOdc.toLowerCase().trim();
     return okupansiData.odcs.filter(odc =>
-      odc.label.toLowerCase().includes(searchOdc.toLowerCase())
+      odc.label.toLowerCase().includes(q)
     );
-  }, [okupansiData.odcs, searchOdc]);
+  }, [okupansiData.odcs, deferredSearchOdc]);
 
   // Pengelompokan ODC berdasarkan Tahap Pembangunan
   const groupedOdcs = useMemo(() => {
@@ -1128,7 +1149,7 @@ export function OkupansiView({ data, setData }) {
       groups[tahap].push(odc);
     });
 
-    return Object.keys(groups).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })).map(key => ({
+    return Object.keys(groups).sort((a, b) => naturalCollator.compare(a, b)).map(key => ({
       tahap: key,
       odcs: groups[key]
     }));

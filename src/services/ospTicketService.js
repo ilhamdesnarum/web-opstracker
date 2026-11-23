@@ -6,6 +6,7 @@
 // =========================================================================
 
 import { toProperCase, formatDateDisplay } from '../utils.js';
+import { getCachedData, setCachedData } from '../utils/cacheManager.js';
 
 const DEFAULT_PARTNER_TOKEN = "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjA2ODA4N2Q5LTQ3MjItNDMxMi05OTAzLTg0YzJhYTViYmU0NiIsIm5hbWUiOiJBREkgUFJBU0VUWU8iLCJwaG9uZV9udW1iZXIiOiI2MjgxMjM0NTY5NSIsImVtYWlsIjoic3VwcG9ydEByYW5ldC5pZCIsInBhcnRuZXJfbWFzdGVyX2lkIjpbImZjN2E0YTFkLWY2ZDMtNGQxNi05MDBkLTFhYTk3MTU0OGFkMSJdLCJwYXJ0bmVyX25hbWUiOlsiREVTTkFSVU0gSkFZQSBBS0FTSEEiXSwibGFzdF9wYXNzd29yZF91cGRhdGUiOm51bGwsImlhdCI6MTc5MjA0MjM4MCwiZXhwIjoxODIzNTc4MzgwfQ.gwPy7CC5ct1I_vCp1-74DUrNgrAI8B9FsUR3EkPh_-c";
 
@@ -27,11 +28,19 @@ export function cleanStationName(raw) {
   return proper;
 }
 
+const dateTimeWibCache = new Map();
+
 export function formatDateTimeWib(dateInput) {
   if (!dateInput) return '-';
+  const cached = dateTimeWibCache.get(dateInput);
+  if (cached !== undefined) return cached;
+
   try {
     const d = new Date(dateInput);
-    if (isNaN(d.getTime())) return String(dateInput);
+    if (isNaN(d.getTime())) {
+      dateTimeWibCache.set(dateInput, String(dateInput));
+      return String(dateInput);
+    }
     
     const day = String(d.getDate()).padStart(2, '0');
     const month = String(d.getMonth() + 1).padStart(2, '0');
@@ -39,7 +48,10 @@ export function formatDateTimeWib(dateInput) {
     const hours = String(d.getHours()).padStart(2, '0');
     const minutes = String(d.getMinutes()).padStart(2, '0');
     
-    return `${day}-${month}-${year}, ${hours}:${minutes}`;
+    const res = `${day}-${month}-${year}, ${hours}:${minutes}`;
+    if (dateTimeWibCache.size > 2000) dateTimeWibCache.clear();
+    dateTimeWibCache.set(dateInput, res);
+    return res;
   } catch (_e) {
     return String(dateInput);
   }
@@ -213,6 +225,7 @@ export function normalizeTicket(item) {
 
     // SLA & Timing
     createdAt: item.created_at,
+    createdAtMs: item.created_at ? new Date(item.created_at).getTime() : 0,
     updatedAt: item.updated_at,
     startTimeFormatted: formatDateTimeWib(item.created_at),
     finishTimeFormatted: finishTime ? formatDateTimeWib(finishTime) : '-',
@@ -235,11 +248,12 @@ export function normalizeTicket(item) {
   };
 }
 
-// In-memory cache for OSP tickets
+// In-memory cache for OSP tickets (dihidrasi dari localStorage untuk render instan pertama kali)
+const _persistedOspCache = typeof window !== 'undefined' ? getCachedData('otas_osp_tickets_cache_v2') : null;
 let ospTicketsCache = {
-  timestamp: 0,
-  data: [],
-  count: 0
+  timestamp: _persistedOspCache?.timestamp || 0,
+  data: Array.isArray(_persistedOspCache?.data) ? _persistedOspCache.data : [],
+  count: _persistedOspCache?.count || 0
 };
 
 /**
@@ -315,8 +329,8 @@ async function fetchOspPage(url, token, retries = 2) {
  */
 export async function fetchAllOspTickets(forceRefresh = false) {
   const now = Date.now();
-  // 5 seconds cache to prevent duplicate rapid requests while staying fresh
-  if (!forceRefresh && (now - ospTicketsCache.timestamp < 5000) && ospTicketsCache.data.length > 0) {
+  // 30 seconds cache to prevent duplicate rapid requests while staying fresh
+  if (!forceRefresh && (now - ospTicketsCache.timestamp < 30000) && ospTicketsCache.data.length > 0) {
     return {
       success: true,
       count: ospTicketsCache.count,
@@ -360,19 +374,18 @@ export async function fetchAllOspTickets(forceRefresh = false) {
       });
     }
 
-    // Normalize and sort by created_at DESC
-    const normalized = allRawItems.map(normalizeTicket).sort((a, b) => {
-      const tA = new Date(a.createdAt || 0).getTime();
-      const tB = new Date(b.createdAt || 0).getTime();
-      return tB - tA;
-    });
+    // Normalize and sort by createdAtMs DESC (numerik O(1) cepat)
+    const normalized = allRawItems.map(normalizeTicket).sort((a, b) => b.createdAtMs - a.createdAtMs);
 
-    // Save to cache
+    // Save to memory cache & persist to localStorage
     ospTicketsCache = {
       timestamp: Date.now(),
       data: normalized,
       count: totalCount || normalized.length
     };
+    try {
+      setCachedData('otas_osp_tickets_cache_v2', ospTicketsCache);
+    } catch (_e) {}
 
     return {
       success: true,

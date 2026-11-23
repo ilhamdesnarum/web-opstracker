@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } from 'react';
 import ReactDOM from 'react-dom';
 import XLSX from 'xlsx-js-style';
 import * as fflate from 'fflate';
@@ -93,35 +93,36 @@ function isPointInPolygon(lat, lng, polyCoords) {
   return inside;
 }
 
+const NO_COORDS_ANALYSIS = Object.freeze({
+  hasCoords: false,
+  coords: null,
+  inBoundary: false,
+  boundaryName: '',
+  nearestOdp: null,
+  nearestAvailableOdp: null,
+  category: 'NO_COORDS',
+  badgeLabel: 'Tanpa Koordinat',
+  badgeBg: 'bg-slate-100 text-slate-600 border-slate-300',
+  dotColor: 'bg-slate-400',
+  subText: 'Koordinat lokasi belum tersedia',
+  recommendedPreStatus: '',
+  recommendedWoStatus: '',
+  recommendedPotStatus: '',
+  recommendedStasiun: '',
+  recommendedRemarks: ''
+});
+
 // Analisis cepat 1 titik pelanggan terhadap seluruh Poligon Boundary & ODP
 function analyzePointCoverage(coords, indexedBoundaries, indexedOdps) {
-  if (!coords) {
-    return {
-      hasCoords: false,
-      coords: null,
-      inBoundary: false,
-      boundaryName: '',
-      nearestOdp: null,
-      nearestAvailableOdp: null,
-      category: 'NO_COORDS',
-      badgeLabel: 'Tanpa Koordinat',
-      badgeBg: 'bg-slate-100 text-slate-600 border-slate-300',
-      dotColor: 'bg-slate-400',
-      subText: 'Koordinat lokasi belum tersedia',
-      recommendedPreStatus: '',
-      recommendedWoStatus: '',
-      recommendedPotStatus: '',
-      recommendedStasiun: '',
-      recommendedRemarks: ''
-    };
-  }
+  if (!coords) return NO_COORDS_ANALYSIS;
 
   const { lat, lng } = coords;
 
   // 1. Cek apakah masuk dalam salah satu poligon Area Boundary Pembangunan
   let inBoundary = false;
   let boundaryName = '';
-  for (let i = 0; i < indexedBoundaries.length; i++) {
+  const boundLen = indexedBoundaries.length;
+  for (let i = 0; i < boundLen; i++) {
     const b = indexedBoundaries[i];
     if (lat < b.minLat || lat > b.maxLat || lng < b.minLng || lng > b.maxLng) continue;
     if (isPointInPolygon(lat, lng, b.coordinates)) {
@@ -137,12 +138,18 @@ function analyzePointCoverage(coords, indexedBoundaries, indexedOdps) {
   let nearestAvailableOdp = null;
   let minAvailDist = Infinity;
 
-  for (let i = 0; i < indexedOdps.length; i++) {
+  const odpCount = indexedOdps.length;
+  for (let i = 0; i < odpCount; i++) {
     const odp = indexedOdps[i];
-    // Filter kasar derajat (~6km) agar perhitungan super cepat jika ribuan ODP
+    // Filter Cartesian cepat dalam meter:
+    // 1 deg Lat ~= 110,574 m; 1 deg Lng ~= 105,000 m (wilayah Jawa sekitar -7 LS)
     const dLat = Math.abs(lat - odp.lat);
+    const latM = dLat * 110574;
+    if (latM > minDist && (odp.isFull || latM > minAvailDist)) continue;
+
     const dLng = Math.abs(lng - odp.lng);
-    if (dLat > 0.08 && dLng > 0.08 && minDist < 8000) continue;
+    const lngM = dLng * 105000;
+    if (lngM > minDist && (odp.isFull || lngM > minAvailDist)) continue;
 
     const dist = calculateDistanceMeters(lat, lng, odp.lat, odp.lng);
     if (dist < minDist) {
@@ -288,6 +295,8 @@ function analyzePointCoverage(coords, indexedBoundaries, indexedOdps) {
 function CoverageMapPopupModal({
   modalData,
   odpData = [],
+  indexedOdps = [],
+  onGoToCoverage,
   activeSubTab,
   onClose,
   onQuickUpdateFromMap
@@ -301,7 +310,16 @@ function CoverageMapPopupModal({
 
   const [radius, setRadius] = useState(500);
   const [showBoundaries, setShowBoundaries] = useState(true);
-  const [boundaries, setBoundaries] = useState(coverageBoundaries || []);
+  const [boundaries, setBoundaries] = useState(() => {
+    try {
+      const stored = localStorage.getItem('starlite_live_coverage_cache');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed?.data) && parsed.data.length > 0) return parsed.data;
+      }
+    } catch (_e) {}
+    return coverageBoundaries || [];
+  });
   const [selectedOdp, setSelectedOdp] = useState(null);
   const [routeDistance, setRouteDistance] = useState(null);
 
@@ -321,34 +339,55 @@ function CoverageMapPopupModal({
     return () => { mounted = false; };
   }, []);
 
-  // Daftar ODP terdekat dalam radius
+  // Daftar ODP terdekat dalam radius (menggunakan indexedOdps cepat jika tersedia)
   const nearbyOdps = useMemo(() => {
     if (!coords) return [];
+    const maxDeg = radius / 100000;
     const list = [];
-    (odpData || []).forEach(odp => {
-      const oLat = parseFloat(String(odp.latitude || '').trim().replace(',', '.'));
-      const oLng = parseFloat(String(odp.longitude || '').trim().replace(',', '.'));
-      if (isNaN(oLat) || isNaN(oLng)) return;
-      const dist = calculateDistanceMeters(coords.lat, coords.lng, oLat, oLng);
-      if (dist <= radius) {
-        const cap = Number(odp.kapasitas) || 8;
-        const used = Number(odp.portTerpakai) || 0;
-        const isFull = cap > 0 && used >= cap;
-        list.push({
-          ...odp,
-          lat: oLat,
-          lng: oLng,
-          distance: Math.round(dist),
-          cap,
-          used,
-          available: Math.max(0, cap - used),
-          isFull
-        });
+    const sourceOdps = (indexedOdps && indexedOdps.length > 0) ? indexedOdps : null;
+
+    if (sourceOdps) {
+      for (let i = 0; i < sourceOdps.length; i++) {
+        const odp = sourceOdps[i];
+        if (Math.abs(coords.lat - odp.lat) > maxDeg || Math.abs(coords.lng - odp.lng) > maxDeg) continue;
+        const dist = calculateDistanceMeters(coords.lat, coords.lng, odp.lat, odp.lng);
+        if (dist <= radius) {
+          list.push({
+            ...odp,
+            distance: Math.round(dist)
+          });
+        }
       }
-    });
+    } else {
+      const rawOdps = odpData || [];
+      for (let i = 0; i < rawOdps.length; i++) {
+        const odp = rawOdps[i];
+        if (!odp) continue;
+        const oLat = parseFloat(String(odp.latitude || '').trim().replace(',', '.'));
+        const oLng = parseFloat(String(odp.longitude || '').trim().replace(',', '.'));
+        if (isNaN(oLat) || isNaN(oLng)) continue;
+        if (Math.abs(coords.lat - oLat) > maxDeg || Math.abs(coords.lng - oLng) > maxDeg) continue;
+        const dist = calculateDistanceMeters(coords.lat, coords.lng, oLat, oLng);
+        if (dist <= radius) {
+          const cap = Number(odp.kapasitas) || 8;
+          const used = Number(odp.portTerpakai) || 0;
+          const isFull = cap > 0 && used >= cap;
+          list.push({
+            ...odp,
+            lat: oLat,
+            lng: oLng,
+            distance: Math.round(dist),
+            cap,
+            used,
+            available: Math.max(0, cap - used),
+            isFull
+          });
+        }
+      }
+    }
     list.sort((a, b) => a.distance - b.distance);
     return list;
-  }, [coords, odpData, radius]);
+  }, [coords, indexedOdps, odpData, radius]);
 
   // Pilih otomatis ODP terdekat pertama yang tersedia (atau ODP terdekat)
   useEffect(() => {
@@ -790,6 +829,21 @@ function CoverageMapPopupModal({
                   <span>G-Maps</span>
                 </a>
 
+                {onGoToCoverage && coords && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onGoToCoverage(coords.lat, coords.lng);
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 min-h-[38px] rounded-xl text-xs font-bold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 transition-all cursor-pointer"
+                    title="Buka titik koordinat pelanggan ini di halaman Peta Coverage GIS"
+                  >
+                    <Icon name="navigation" size={13} />
+                    <span>GIS</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => onQuickUpdateFromMap(item, null)}
@@ -1012,6 +1066,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
 
   // Filter & Search
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearch = useDeferredValue(searchQuery);
   const [kpiFilter, setKpiFilter] = useState('ALL'); // 'ALL' | 'UNUPDATED' | 'UPDATED' | 'ACTIVE' | 'MATCHED'
   const [opsSubFilter, setOpsSubFilter] = useState('ALL'); // 'ALL' | 'AKTIF' | 'NEED_SYNC' | 'KENDALA' | 'PROSES' | 'DISMANTLED'
   const [coverageFilter, setCoverageFilter] = useState('ALL'); // 'ALL' | 'TERCOVER_ODP' | 'ODP_MEDIUM' | 'ODP_FULL' | 'IN_BOUNDARY_NO_ODP' | 'OUT_OF_RADIUS' | 'NO_COORDS'
@@ -1021,8 +1076,19 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = densityMode === 'table' ? 25 : 10;
 
-  // Poligon Boundary Area Pembangunan untuk Auto-Cek seluruh baris
-  const [liveBoundaries, setLiveBoundaries] = useState(coverageBoundaries || []);
+  // Poligon Boundary Area Pembangunan untuk Auto-Cek seluruh baris (hidrasi cepat dari cache lokal)
+  const [liveBoundaries, setLiveBoundaries] = useState(() => {
+    try {
+      const stored = localStorage.getItem('starlite_live_coverage_cache');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed?.data) && parsed.data.length > 0) {
+          return parsed.data;
+        }
+      }
+    } catch (_e) {}
+    return coverageBoundaries || [];
+  });
   useEffect(() => {
     let mounted = true;
     fetchLiveCoverageBoundaries(false)
@@ -1315,27 +1381,50 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
     return `${activeSubTab}_${item.rowId || item.idPelanggan || item.rowNum || item.telepon || item.index || ''}`;
   }, [activeSubTab]);
 
-  // Auto-Cek Coverage & ODP Terdekat untuk seluruh baris pada tab aktif
-  const coverageAnalysisMap = useMemo(() => {
+  // Pre-match seluruh baris pada tab aktif ke database OpsTracker (O(N) 1x pass)
+  const matchedCustomerMap = useMemo(() => {
     const map = new Map();
     rawItems.forEach(item => {
       const uid = getItemUniqueId(item);
-      const matched = findOpsTrackerMatch(item);
+      map.set(uid, findOpsTrackerMatch(item));
+    });
+    return map;
+  }, [rawItems, getItemUniqueId, findOpsTrackerMatch]);
+
+  // Auto-Cek Coverage & ODP Terdekat untuk seluruh baris pada tab aktif (dengan cache per koordinat)
+  const coverageAnalysisMap = useMemo(() => {
+    const map = new Map();
+    const coordCache = new Map();
+
+    rawItems.forEach(item => {
+      const uid = getItemUniqueId(item);
+      const matched = matchedCustomerMap.get(uid);
       const coords =
         parseValidCoords(item.latitude, item.longitude) ||
         parseValidCoords(matched?.latitude, matched?.longitude);
-      const analysis = analyzePointCoverage(coords, indexedBoundaries, indexedOdps);
+
+      if (!coords) {
+        map.set(uid, NO_COORDS_ANALYSIS);
+        return;
+      }
+
+      const coordKey = `${coords.lat.toFixed(5)},${coords.lng.toFixed(5)}`;
+      let analysis = coordCache.get(coordKey);
+      if (!analysis) {
+        analysis = analyzePointCoverage(coords, indexedBoundaries, indexedOdps);
+        coordCache.set(coordKey, analysis);
+      }
       map.set(uid, analysis);
     });
     return map;
-  }, [rawItems, getItemUniqueId, findOpsTrackerMatch, indexedBoundaries, indexedOdps]);
+  }, [rawItems, getItemUniqueId, matchedCustomerMap, indexedBoundaries, indexedOdps]);
 
   const getItemCoverage = useCallback((item) => {
     const uid = getItemUniqueId(item);
-    return coverageAnalysisMap.get(uid) || analyzePointCoverage(null, [], []);
+    return coverageAnalysisMap.get(uid) || NO_COORDS_ANALYSIS;
   }, [coverageAnalysisMap, getItemUniqueId]);
 
-  // Statistik KPI untuk tab aktif
+  // Statistik KPI untuk tab aktif (menggunakan matchedCustomerMap O(1))
   const kpiStats = useMemo(() => {
     let total = rawItems.length;
     let updated = 0;
@@ -1357,7 +1446,8 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
       const isPortalActive = isRowActiveStatus(activeSubTab, item);
       if (isPortalActive) active++;
 
-      const matched = findOpsTrackerMatch(item);
+      const uid = getItemUniqueId(item);
+      const matched = matchedCustomerMap.get(uid);
       if (matched) {
         matchedOps++;
         const opsInfo = getOpsTrackerStatusInfo(matched);
@@ -1395,7 +1485,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
       pctActive,
       statusCounts
     };
-  }, [rawItems, activeSubTab, findOpsTrackerMatch]);
+  }, [rawItems, activeSubTab, matchedCustomerMap, getItemUniqueId]);
 
   // Helper: Dapatkan stasiun efektif (dari data portal, match OpsTracker, atau rekomendasi ODP/Boundary)
   const getEffectiveItemStation = useCallback((item) => {
@@ -1410,7 +1500,8 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
     const direct = normalize(item.stasiun);
     if (direct) return direct;
 
-    const matched = findOpsTrackerMatch(item);
+    const uid = getItemUniqueId(item);
+    const matched = matchedCustomerMap.get(uid) || findOpsTrackerMatch(item);
     const matchedStas = normalize(matched?.stasiun);
     if (matchedStas) return matchedStas;
 
@@ -1419,7 +1510,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
     if (recStas) return recStas;
 
     return '';
-  }, [findOpsTrackerMatch, getItemCoverage]);
+  }, [matchedCustomerMap, findOpsTrackerMatch, getItemCoverage, getItemUniqueId]);
 
   // Opsi dropdown filter dinamis berdasarkan data tab aktif
   const filterOptions = useMemo(() => {
@@ -1442,16 +1533,59 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
     };
   }, [rawItems, activeSubTab, getEffectiveItemStation]);
 
+  // Pre-index search string huruf kecil untuk seluruh baris agar pencarian 60 FPS
+  const searchIndexMap = useMemo(() => {
+    const map = new Map();
+    rawItems.forEach(item => {
+      const uid = getItemUniqueId(item);
+      const matched = matchedCustomerMap.get(uid);
+      const cov = coverageAnalysisMap.get(uid);
+      const effStas = getEffectiveItemStation(item);
+
+      const hay = [
+        item.nama,
+        item.namaMember,
+        item.namaDidaftarkan,
+        item.telepon,
+        item.alamat,
+        item.kota,
+        item.kecamatan,
+        item.kelurahan,
+        item.stasiun,
+        effStas,
+        item.idPelanggan,
+        item.idPelangganAktif,
+        item.idMember,
+        item.idDidaftarkan,
+        item.status,
+        item.updStatus,
+        item.statusPelanggan,
+        item.remarks,
+        item.updRemarks,
+        matched?.idPelanggan,
+        matched?.namaPelanggan,
+        matched?.stasiun,
+        cov?.nearestOdp?.kodeOdp,
+        cov?.nearestOdp?.stasiun,
+        cov?.badgeLabel
+      ].filter(Boolean).join(' ').toLowerCase();
+
+      map.set(uid, hay);
+    });
+    return map;
+  }, [rawItems, getItemUniqueId, matchedCustomerMap, coverageAnalysisMap, getEffectiveItemStation]);
+
   // Baris setelah filter KPI, OpsTracker, Status, Kota, Stasiun, & Pencarian (sebelum filter kategori coverage)
   const baseFilteredItems = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
 
     return rawItems.filter(item => {
       if (kpiFilter === 'UNUPDATED' && isRowUpdated(activeSubTab, item)) return false;
       if (kpiFilter === 'UPDATED' && !isRowUpdated(activeSubTab, item)) return false;
       if (kpiFilter === 'ACTIVE' && !isRowActiveStatus(activeSubTab, item)) return false;
 
-      const matched = findOpsTrackerMatch(item);
+      const uid = getItemUniqueId(item);
+      const matched = matchedCustomerMap.get(uid);
       if (kpiFilter === 'MATCHED' && !matched) return false;
 
       if (opsSubFilter !== 'ALL') {
@@ -1477,41 +1611,13 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
       }
 
       if (q) {
-        const cov = getItemCoverage(item);
-        const hay = [
-          item.nama,
-          item.namaMember,
-          item.namaDidaftarkan,
-          item.telepon,
-          item.alamat,
-          item.kota,
-          item.kecamatan,
-          item.kelurahan,
-          item.stasiun,
-          getEffectiveItemStation(item),
-          item.idPelanggan,
-          item.idPelangganAktif,
-          item.idMember,
-          item.idDidaftarkan,
-          item.status,
-          item.updStatus,
-          item.statusPelanggan,
-          item.remarks,
-          item.updRemarks,
-          matched?.idPelanggan,
-          matched?.namaPelanggan,
-          matched?.stasiun,
-          cov?.nearestOdp?.kodeOdp,
-          cov?.nearestOdp?.stasiun,
-          cov?.badgeLabel
-        ].filter(Boolean).join(' ').toLowerCase();
-
-        if (!hay.includes(q)) return false;
+        const searchStr = searchIndexMap.get(uid) || '';
+        if (!searchStr.includes(q)) return false;
       }
 
       return true;
     });
-  }, [rawItems, activeSubTab, searchQuery, kpiFilter, opsSubFilter, statusFilter, kotaFilter, stasiunFilter, findOpsTrackerMatch, getItemCoverage, getEffectiveItemStation]);
+  }, [rawItems, activeSubTab, deferredSearch, kpiFilter, opsSubFilter, statusFilter, kotaFilter, stasiunFilter, matchedCustomerMap, searchIndexMap, getItemUniqueId, getEffectiveItemStation]);
 
   // Statistik Hasil Auto-Cek Coverage & ODP pada baris yang sedang tampil (baseFilteredItems)
   const coverageStats = useMemo(() => {
@@ -4472,6 +4578,8 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
         <CoverageMapPopupModal
           modalData={mapModalData}
           odpData={odpData}
+          indexedOdps={indexedOdps}
+          onGoToCoverage={onGoToCoverage}
           activeSubTab={activeSubTab}
           onClose={() => setMapModalData(null)}
           onQuickUpdateFromMap={handleQuickUpdateFromMap}

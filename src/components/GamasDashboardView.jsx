@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useDeferredValue } from 'react';
 import ReactDOM from 'react-dom';
 import {
   fetchAllOspTickets,
@@ -6,28 +6,70 @@ import {
   calculateDuration,
   formatDateTimeWib
 } from '../services/ospTicketService';
+import { getCachedData } from '../utils/cacheManager';
 
 import Icon from './Icon';
 
-export default function GamasDashboardView({ onGamasUpdate }) {
-  // Topologi Rantai Stasiun
-  const STATION_CHAIN = [
-    { name: "Wadu", abbr: "WDU" },
-    { name: "Randublatung", abbr: "RBG" },
-    { name: "Sulur", abbr: "SL" },
-    { name: "Kradenan", abbr: "KNN" },
-    { name: "Brumbung", abbr: "BBG" },
-    { name: "Alastua", abbr: "ATA" },
-    { name: "Semarang Tawang", abbr: "SMT" },
-    { name: "Kaliwungu", abbr: "KLN" },
-    { name: "Kalibodri", abbr: "KBD" },
-    { name: "Weleri", abbr: "WLR" },
-    { name: "Krengseng", abbr: "KNS" },
-  ];
+// Topologi Rantai Stasiun (Module-level constant agar tidak di-recreate tiap render)
+const STATION_CHAIN = [
+  { name: "Wadu", abbr: "WDU" },
+  { name: "Randublatung", abbr: "RBG" },
+  { name: "Sulur", abbr: "SL" },
+  { name: "Kradenan", abbr: "KNN" },
+  { name: "Brumbung", abbr: "BBG" },
+  { name: "Alastua", abbr: "ATA" },
+  { name: "Semarang Tawang", abbr: "SMT" },
+  { name: "Kaliwungu", abbr: "KLN" },
+  { name: "Kalibodri", abbr: "KBD" },
+  { name: "Weleri", abbr: "WLR" },
+  { name: "Krengseng", abbr: "KNS" },
+];
 
-  // State data
-  const [tickets, setTickets] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
+const STATION_LOOKUP = new Map();
+STATION_CHAIN.forEach(sc => {
+  const lower = sc.name.toLowerCase();
+  STATION_LOOKUP.set(lower, sc);
+  STATION_LOOKUP.set(sc.abbr.toLowerCase(), sc);
+});
+
+function matchStationChain(stName, stationCode, ticketNumber) {
+  if (stationCode) {
+    const sc = STATION_LOOKUP.get(String(stationCode).toLowerCase());
+    if (sc) return sc;
+  }
+  if (stName) {
+    const lower = String(stName).toLowerCase();
+    const sc = STATION_LOOKUP.get(lower);
+    if (sc) return sc;
+    for (let i = 0; i < STATION_CHAIN.length; i++) {
+      const s = STATION_CHAIN[i];
+      if (lower.includes(s.name.toLowerCase()) || s.name.toLowerCase().includes(lower)) {
+        return s;
+      }
+    }
+  }
+  if (ticketNumber) {
+    for (let i = 0; i < STATION_CHAIN.length; i++) {
+      const s = STATION_CHAIN[i];
+      if (ticketNumber.includes(`-${s.abbr}-`)) {
+        return s;
+      }
+    }
+  }
+  return null;
+}
+
+export default function GamasDashboardView({ onGamasUpdate }) {
+  // State data dihidrasi dari persistent cache agar render pertama kali langsung instan (0ms blank/spinner)
+  const [tickets, setTickets] = useState(() => {
+    const cached = typeof window !== 'undefined' ? getCachedData('otas_osp_tickets_cache_v2') : null;
+    return Array.isArray(cached?.data) ? cached.data : (Array.isArray(cached) ? cached : []);
+  });
+  const [isLoading, setIsLoading] = useState(() => {
+    const cached = typeof window !== 'undefined' ? getCachedData('otas_osp_tickets_cache_v2') : null;
+    const hasData = (Array.isArray(cached?.data) && cached.data.length > 0) || (Array.isArray(cached) && cached.length > 0);
+    return !hasData;
+  });
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState(null);
   const [errorMessage, setErrorMessage] = useState(null);
@@ -35,6 +77,7 @@ export default function GamasDashboardView({ onGamasUpdate }) {
 
   // Filters state
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [statusFilter, setStatusFilter] = useState('Open'); // 'Open' (default) | 'Semua' | status name
   const [stationFilter, setStationFilter] = useState('');
   const [oltBrandFilter, setOltBrandFilter] = useState('');
@@ -112,7 +155,7 @@ export default function GamasDashboardView({ onGamasUpdate }) {
     { key: 'Batal', label: 'Batal', color: 'rose', icon: 'x-circle', bg: 'bg-rose-500' },
   ];
 
-  // Sanitize tickets to ensure 'Done' or visit 'finish' without NOC validation is always mapped to 'Menunggu Validasi' and 'Selesai WO'
+  // Sanitize tickets & pre-compute flags and search strings
   const sanitizedTickets = useMemo(() => {
     return tickets.map(t => {
       let status = t.status;
@@ -128,17 +171,37 @@ export default function GamasDashboardView({ onGamasUpdate }) {
         penugasanColor = 'bg-emerald-50 text-emerald-700 border-emerald-300';
       }
 
+      const isClosed = status === 'Selesai' || status === 'Batal';
+      const isFieldGamasActive = !isClosed && status !== 'Menunggu Validasi' && penugasanBadge !== 'Selesai WO';
+      const isWaitingVal = status === 'Menunggu Validasi' || penugasanBadge === 'Selesai WO';
+      const matchedStation = matchStationChain(t.stationName, t.stationCode, t.ticketNumber);
+
+      const searchStr = `${t.ticketNumber || ''} ${t.stationName || ''} ${t.oltName || ''} ${t.ipOlt || ''} ${t.leadName || ''} ${t.teknisiName || ''} ${t.notes || ''} ${t.city || ''} ${t.oltBrand || ''}`.toLowerCase();
+
       return {
         ...t,
         status,
         penugasanBadge,
-        penugasanColor
+        penugasanColor,
+        _isClosed: isClosed,
+        _isFieldGamasActive: isFieldGamasActive,
+        _isWaitingValidation: isWaitingVal,
+        _matchedStation: matchedStation,
+        _stationLower: (t.stationName || '').toLowerCase(),
+        _searchStr: searchStr
       };
     });
   }, [tickets]);
 
-  // Status Counts
-  const statusCounts = useMemo(() => {
+  // Single-pass status metrics, open/active counts, and distinct dropdown options
+  const {
+    statusCounts,
+    totalOpenTickets,
+    totalActiveFieldGamas,
+    totalWaitingValidation,
+    distinctStations,
+    distinctBrands
+  } = useMemo(() => {
     const counts = {
       'Semua': sanitizedTickets.length,
       'Menunggu Ditugaskan': 0,
@@ -148,89 +211,84 @@ export default function GamasDashboardView({ onGamasUpdate }) {
       'Selesai': 0,
       'Batal': 0,
     };
-    sanitizedTickets.forEach(t => {
+    let open = 0;
+    let activeField = 0;
+    let waitingVal = 0;
+    const stationsSet = new Set();
+    const brandsSet = new Set();
+
+    for (let i = 0; i < sanitizedTickets.length; i++) {
+      const t = sanitizedTickets[i];
       if (counts[t.status] !== undefined) {
-        counts[t.status] += 1;
+        counts[t.status]++;
       }
-    });
-    return counts;
+      if (!t._isClosed) {
+        open++;
+        if (t._isFieldGamasActive) activeField++;
+        if (t._isWaitingValidation) waitingVal++;
+      }
+      if (t.stationName && t.stationName !== '-') stationsSet.add(t.stationName);
+      if (t.oltBrand && t.oltBrand !== '-') brandsSet.add(t.oltBrand);
+    }
+
+    return {
+      statusCounts: counts,
+      totalOpenTickets: open,
+      totalActiveFieldGamas: activeField,
+      totalWaitingValidation: waitingVal,
+      distinctStations: Array.from(stationsSet).sort(),
+      distinctBrands: Array.from(brandsSet).sort()
+    };
   }, [sanitizedTickets]);
 
-  // Topology Station Stats (Active Gamas per station)
+  // Topology Station Stats (Active Gamas per station) via O(1) matchedStation
   const stationTopologyMap = useMemo(() => {
     const map = {};
-    STATION_CHAIN.forEach(st => {
+    for (let i = 0; i < STATION_CHAIN.length; i++) {
+      const st = STATION_CHAIN[i];
       map[st.name.toLowerCase()] = {
         total: 0,
         active: 0,
         activeTickets: []
       };
-    });
+    }
 
-    sanitizedTickets.forEach(t => {
-      const stName = (t.stationName || '').toLowerCase();
-      // Match with station chain
-      const matched = STATION_CHAIN.find(sc =>
-        stName.includes(sc.name.toLowerCase()) ||
-        sc.name.toLowerCase().includes(stName) ||
-        (sc.abbr && (t.stationCode === sc.abbr || t.ticketNumber.includes(`-${sc.abbr}-`)))
-      );
-
+    for (let i = 0; i < sanitizedTickets.length; i++) {
+      const t = sanitizedTickets[i];
+      const matched = t._matchedStation;
       if (matched) {
         const key = matched.name.toLowerCase();
-        if (!map[key]) map[key] = { total: 0, active: 0, activeTickets: [] };
-        map[key].total += 1;
-        // Gamas aktif di stasiun hanya jika perbaikan di lapangan masih berlangsung (bukan Selesai, Batal, Menunggu Validasi, atau Selesai WO)
-        const isFieldGamasActive = t.status !== 'Selesai' &&
-                                   t.status !== 'Batal' &&
-                                   t.status !== 'Menunggu Validasi' &&
-                                   t.penugasanBadge !== 'Selesai WO';
-        if (isFieldGamasActive) {
-          map[key].active += 1;
-          map[key].activeTickets.push(t);
+        const entry = map[key];
+        if (entry) {
+          entry.total += 1;
+          if (t._isFieldGamasActive) {
+            entry.active += 1;
+            entry.activeTickets.push(t);
+          }
         }
       }
-    });
+    }
 
     return map;
   }, [sanitizedTickets]);
 
-  // Distinct Station List for dropdown filter
-  const distinctStations = useMemo(() => {
-    const set = new Set();
-    sanitizedTickets.forEach(t => {
-      if (t.stationName && t.stationName !== '-') set.add(t.stationName);
-    });
-    return Array.from(set).sort();
-  }, [sanitizedTickets]);
-
-  // Distinct OLT Brands for dropdown filter
-  const distinctBrands = useMemo(() => {
-    const set = new Set();
-    sanitizedTickets.forEach(t => {
-      if (t.oltBrand && t.oltBrand !== '-') set.add(t.oltBrand);
-    });
-    return Array.from(set).sort();
-  }, [sanitizedTickets]);
-
   // Filtered tickets
   const filteredTickets = useMemo(() => {
+    const q = deferredSearchQuery.trim().toLowerCase();
+    const activeSt = selectedStationNode || stationFilter;
+    const fLower = activeSt ? activeSt.toLowerCase() : '';
+
     return sanitizedTickets.filter(t => {
       // 1. Status Filter
       if (statusFilter === 'Open') {
-        // Tampilkan tiket yang sedang open / belum close atau selesai
-        if (t.status === 'Selesai' || t.status === 'Batal') {
-          return false;
-        }
+        if (t._isClosed) return false;
       } else if (statusFilter !== 'Semua' && t.status !== statusFilter) {
         return false;
       }
 
       // 2. Station Filter (from dropdown or topology node click)
-      const activeStFilter = selectedStationNode || stationFilter;
-      if (activeStFilter) {
-        const stLower = (t.stationName || '').toLowerCase();
-        const fLower = activeStFilter.toLowerCase();
+      if (fLower) {
+        const stLower = t._stationLower;
         if (!stLower.includes(fLower) && !fLower.includes(stLower)) {
           return false;
         }
@@ -245,25 +303,14 @@ export default function GamasDashboardView({ onGamasUpdate }) {
       if (slaFilter === 'compliant' && t.isSlaBreached) return false;
       if (slaFilter === 'breached' && !t.isSlaBreached) return false;
 
-      // 5. Search query
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchNumber = (t.ticketNumber || '').toLowerCase().includes(q);
-        const matchStation = (t.stationName || '').toLowerCase().includes(q);
-        const matchOlt = (t.oltName || '').toLowerCase().includes(q);
-        const matchIp = (t.ipOlt || '').toLowerCase().includes(q);
-        const matchLead = (t.leadName || '').toLowerCase().includes(q);
-        const matchTeknisi = (t.teknisiName || '').toLowerCase().includes(q);
-        const matchNotes = (t.notes || '').toLowerCase().includes(q);
-        const matchCity = (t.city || '').toLowerCase().includes(q);
-        if (!matchNumber && !matchStation && !matchOlt && !matchIp && !matchLead && !matchTeknisi && !matchNotes && !matchCity) {
-          return false;
-        }
+      // 5. Search query (1 string lookup)
+      if (q && !t._searchStr.includes(q)) {
+        return false;
       }
 
       return true;
     });
-  }, [sanitizedTickets, statusFilter, stationFilter, selectedStationNode, oltBrandFilter, slaFilter, searchQuery]);
+  }, [sanitizedTickets, statusFilter, stationFilter, selectedStationNode, oltBrandFilter, slaFilter, deferredSearchQuery]);
 
   // Paginated Tickets
   const totalPages = Math.ceil(filteredTickets.length / pageSize) || 1;
@@ -410,25 +457,6 @@ export default function GamasDashboardView({ onGamasUpdate }) {
     }
     return 'Sistem Otomatis';
   };
-
-  const totalOpenTickets = useMemo(() => {
-    return sanitizedTickets.filter(t => t.status !== 'Selesai' && t.status !== 'Batal').length;
-  }, [sanitizedTickets]);
-
-  const totalActiveFieldGamas = useMemo(() => {
-    return sanitizedTickets.filter(t =>
-      t.status !== 'Selesai' &&
-      t.status !== 'Batal' &&
-      t.status !== 'Menunggu Validasi' &&
-      t.penugasanBadge !== 'Selesai WO'
-    ).length;
-  }, [sanitizedTickets]);
-
-  const totalWaitingValidation = useMemo(() => {
-    return sanitizedTickets.filter(t =>
-      t.status === 'Menunggu Validasi' || t.penugasanBadge === 'Selesai WO'
-    ).length;
-  }, [sanitizedTickets]);
 
   return (
     <div className="space-y-6 pb-12 animate-fade">

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useDeferredValue } from 'react';
 import ReactDOM from 'react-dom';
 import Icon from './Icon';
 import GangguanCalendarTable from './GangguanCalendarTable';
@@ -24,6 +24,7 @@ export default function DataGangguanView({
   onLocalWoDispatchDelete
 }) {
   const [searchTerm, setSearchTerm] = useState('');
+  const deferredSearchTerm = useDeferredValue(searchTerm);
   const [statusFilter, setStatusFilter] = useState('');
   const [stationFilter, setStationFilter] = useState('');
   const [timeFilter, setTimeFilter] = useState('hari_ini');
@@ -109,38 +110,65 @@ export default function DataGangguanView({
     loadPartnerVisits();
   }, []);
 
-  // Cek apakah tiket pelanggan ini sudah tercatat di OpsTracker
+  const todayWib = useMemo(() => getTodayWibDateString(), []);
+
+  // Pre-index pelangganData ke Map O(1) terpisah agar tidak dibuat ulang tiap kali visit berubah
+  const customerMap = useMemo(() => {
+    const map = new Map();
+    if (!pelangganData || !Array.isArray(pelangganData)) return map;
+    for (let i = 0; i < pelangganData.length; i++) {
+      const p = pelangganData[i];
+      if (p && p.idPelanggan) {
+        map.set(String(p.idPelanggan).trim().toUpperCase(), p);
+      }
+    }
+    return map;
+  }, [pelangganData]);
+
+  // Pre-index visitData untuk pengecekan tiket partner O(1) instan
+  const opsTrackerVisitMap = useMemo(() => {
+    const map = new Map();
+    if (!visitData || !Array.isArray(visitData)) return map;
+    for (let i = 0; i < visitData.length; i++) {
+      const v = visitData[i];
+      if (!v) continue;
+      const vCustId = String(v.idPelanggan || '').trim().toLowerCase();
+      if (!vCustId) continue;
+      let entry = map.get(vCustId);
+      if (!entry) {
+        entry = { hasOpen: false, dates: new Set() };
+        map.set(vCustId, entry);
+      }
+      const isDone = ['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(String(v.status || '').toUpperCase());
+      if (!isDone) entry.hasOpen = true;
+      if (v.timestamp) {
+        const vDate = standardizeDate(v.timestamp);
+        if (vDate) entry.dates.add(vDate);
+      }
+    }
+    return map;
+  }, [visitData]);
+
+  // Cek apakah tiket pelanggan ini sudah tercatat di OpsTracker (O(1) lookup)
   const isTicketAlreadyInOpsTracker = (partnerTicket) => {
     const custId = String(partnerTicket.customerId || '').trim().toLowerCase();
     if (!custId) return false;
+    const entry = opsTrackerVisitMap.get(custId);
+    if (!entry) return false;
+    if (entry.hasOpen) return true;
     const ticketDate = partnerTicket.dateFormatted || '';
-    const todayStr = getTodayWibDateString();
-
-    return (visitData || []).some(v => {
-      const vCustId = String(v.idPelanggan || '').trim().toLowerCase();
-      if (vCustId !== custId) return false;
-
-      // Cek apakah tanggal visit di OpsTracker cocok dengan tanggal tiket partner
-      const vDate = v.timestamp ? standardizeDate(v.timestamp) : '';
-      if (ticketDate && vDate === ticketDate) return true;
-      if (vDate === todayStr) return true;
-
-      // Jika tiket berstatus OPEN / aktif di OpsTracker
-      const isDone = ['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(String(v.status || '').toUpperCase());
-      if (!isDone) return true;
-
-      return false;
-    });
+    if (ticketDate && entry.dates.has(ticketDate)) return true;
+    if (entry.dates.has(todayWib)) return true;
+    return false;
   };
 
   // Handler pemicu otomatis form input tiket baru
   const handleTriggerNewTicketFromPartner = (partnerTicket) => {
     const custId = String(partnerTicket.customerId || '').trim();
 
-    // 1. Cari pelanggan di database lokal
-    const matchedCust = (pelangganData || []).find(p =>
-      String(p.idPelanggan || '').trim().toLowerCase() === custId.toLowerCase()
-    );
+    // 1. Cari pelanggan di database lokal via customerMap O(1)
+    const normCustId = custId.toUpperCase();
+    const matchedCust = customerMap.get(normCustId) || customerMap.get(normCustId.replace(/O/g, '0'));
 
     if (matchedCust) {
       setNewTicketSelectedPelanggan(matchedCust);
@@ -227,8 +255,6 @@ export default function DataGangguanView({
     setShowNewTicketModal(true);
   };
 
-  const todayWib = useMemo(() => getTodayWibDateString(), []);
-
   // Filter list yang memenuhi kriteria tampilan WO Visit Open:
   // 1. Tiket OPEN dari rentang H-2 s/d Hari Ini (tetap dimonitor jika belum selesai)
   // 2. Tiket SELESAI HANYA yang selesai pada Hari Ini saja
@@ -250,13 +276,27 @@ export default function DataGangguanView({
 
   const partnerStats = useMemo(() => {
     const list = validPartnerVisits || [];
-    const openTickets = list.filter(t => t.isOpen);
-    const needInputCount = openTickets.filter(t => !isTicketAlreadyInOpsTracker(t)).length;
-    const doneTodayCount = list.filter(t => t.isDone).length;
-    const recordedCount = openTickets.filter(t => isTicketAlreadyInOpsTracker(t)).length;
-    const total = list.length; // Total tiket valid (Open H-2 s/d hari ini + Selesai hari ini)
-    return { total, openTickets, needInputCount, recordedCount, doneTodayCount };
-  }, [validPartnerVisits, visitData]);
+    const openTickets = [];
+    let needInputCount = 0;
+    let doneTodayCount = 0;
+    let recordedCount = 0;
+
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i];
+      if (t.isOpen) {
+        openTickets.push(t);
+        if (isTicketAlreadyInOpsTracker(t)) {
+          recordedCount++;
+        } else {
+          needInputCount++;
+        }
+      }
+      if (t.isDone) {
+        doneTodayCount++;
+      }
+    }
+    return { total: list.length, openTickets, needInputCount, recordedCount, doneTodayCount };
+  }, [validPartnerVisits, opsTrackerVisitMap, todayWib]);
 
   const displayedPartnerVisits = useMemo(() => {
     const list = validPartnerVisits || [];
@@ -268,7 +308,7 @@ export default function DataGangguanView({
     }
     // Tab 'all' -> menampilkan seluruh list valid (semua tiket open H-2 s/d hari ini + selesai hari ini saja)
     return list;
-  }, [validPartnerVisits, partnerFilterMode, visitData]);
+  }, [validPartnerVisits, partnerFilterMode, opsTrackerVisitMap, todayWib]);
 
   // Pagination State for Data Gangguan
   const [currentPageVisit, setCurrentPageVisit] = useState(1);
@@ -287,6 +327,7 @@ export default function DataGangguanView({
   // ========== STATE MODAL INPUT TIKET BARU ==========
   const [showNewTicketModal, setShowNewTicketModal] = useState(false);
   const [newTicketSearch, setNewTicketSearch] = useState('');
+  const deferredNewTicketSearch = useDeferredValue(newTicketSearch);
   const [newTicketSelectedPelanggan, setNewTicketSelectedPelanggan] = useState(null);
   const [newTicketKeluhan, setNewTicketKeluhan] = useState('');
   const [newTicketCatatan, setNewTicketCatatan] = useState('');
@@ -311,13 +352,21 @@ export default function DataGangguanView({
   ];
 
   const filteredPelangganSuggestions = useMemo(() => {
-    if (!newTicketSearch.trim() || newTicketSearch.length < 2) return [];
-    const q = newTicketSearch.toLowerCase();
-    return (pelangganData || []).filter(p =>
-      String(p.idPelanggan || '').toLowerCase().includes(q) ||
-      String(p.namaPelanggan || '').toLowerCase().includes(q)
-    ).slice(0, 8);
-  }, [newTicketSearch, pelangganData]);
+    const q = deferredNewTicketSearch.trim().toLowerCase();
+    if (!q || q.length < 2 || !pelangganData) return [];
+    const results = [];
+    for (let i = 0; i < pelangganData.length; i++) {
+      const p = pelangganData[i];
+      if (!p) continue;
+      const idMatch = p.idPelanggan && String(p.idPelanggan).toLowerCase().includes(q);
+      const nameMatch = p.namaPelanggan && String(p.namaPelanggan).toLowerCase().includes(q);
+      if (idMatch || nameMatch) {
+        results.push(p);
+        if (results.length >= 8) break; // Early exit once 8 matches found!
+      }
+    }
+    return results;
+  }, [deferredNewTicketSearch, pelangganData]);
 
   const filteredPetugasList = useMemo(() => {
     if (!newTicketPetugasSearch.trim()) return petugasList;
@@ -529,64 +578,6 @@ export default function DataGangguanView({
     return [...new Set([...defaultStations, ...properStations])].sort();
   }, [visitData]);
 
-  const enrichedVisitData = useMemo(() => {
-    if (!visitData || !Array.isArray(visitData)) return [];
-    const customerMap = {};
-    (pelangganData || []).forEach(p => {
-      if (p.idPelanggan) customerMap[String(p.idPelanggan).trim().toUpperCase()] = p;
-    });
-
-    const partnerMap = new Map();
-    const partnerNameMap = new Map();
-    (partnerVisits || []).forEach(pv => {
-      const pId = String(pv.customerId || '').trim().toUpperCase();
-      if (pId) {
-        partnerMap.set(pId, pv);
-        const normId = pId.replace(/O/g, '0');
-        partnerMap.set(normId, pv);
-      }
-      const pName = String(pv.customerName || '').trim().toLowerCase();
-      if (pName && pName !== 'tanpa nama') {
-        partnerNameMap.set(pName, pv);
-      }
-    });
-
-    const cleanVisits = deduplicateVisitData(visitData);
-    return cleanVisits.map(item => {
-      const custId = String(item.idPelanggan || '').trim().toUpperCase();
-      const normCustId = custId.replace(/O/g, '0');
-      const custName = String(item.namaPelanggan || '').trim().toLowerCase();
-      const customer = customerMap[custId] || customerMap[normCustId];
-      const partnerTicket = partnerMap.get(custId) || partnerMap.get(normCustId) || partnerNameMap.get(custName);
-
-      const resolvedNoWo = item.noWo || item.no_wo || (partnerTicket ? partnerTicket.ticketNumber : '');
-      const rawTipe = item.tipeVisit || item.tipe_visit || '';
-      const resolvedTipeVisit = (resolvedNoWo || String(rawTipe).toUpperCase().includes('WO')) ? 'WO_VISIT' : (rawTipe || 'PROAKTIF');
-
-      let res = {
-        ...item,
-        noWo: resolvedNoWo,
-        no_wo: resolvedNoWo,
-        tipeVisit: resolvedTipeVisit,
-        tipe_visit: resolvedTipeVisit
-      };
-
-      if (customer) {
-        res = {
-          ...res,
-          nomorHp: item.nomorHp || customer.nomorHp || '',
-          latitude: item.latitude || customer.latitude || '',
-          longitude: item.longitude || customer.longitude || '',
-          odpAktual: item.odpAktual || customer.odpAktual || customer.kodeOdp || '',
-          portOdp: item.portOdp || item.port || customer.portOdp || '',
-          snOnt: item.snOnt || customer.snOnt || '',
-          alamat: item.alamat || customer.alamat || ''
-        };
-      }
-      return res;
-    });
-  }, [visitData, pelangganData, partnerVisits]);
-
   const parseTimestampMs = (tStr) => {
     if (!tStr) return 0;
     const str = String(tStr).trim();
@@ -614,6 +605,68 @@ export default function DataGangguanView({
     return isNaN(parsed) ? 0 : parsed;
   };
 
+  const enrichedVisitData = useMemo(() => {
+    if (!visitData || !Array.isArray(visitData)) return [];
+
+    const partnerMap = new Map();
+    const partnerNameMap = new Map();
+    (partnerVisits || []).forEach(pv => {
+      const pId = String(pv.customerId || '').trim().toUpperCase();
+      if (pId) {
+        partnerMap.set(pId, pv);
+        const normId = pId.replace(/O/g, '0');
+        partnerMap.set(normId, pv);
+      }
+      const pName = String(pv.customerName || '').trim().toLowerCase();
+      if (pName && pName !== 'tanpa nama') {
+        partnerNameMap.set(pName, pv);
+      }
+    });
+
+    const cleanVisits = deduplicateVisitData(visitData);
+    return cleanVisits.map(item => {
+      const custId = String(item.idPelanggan || '').trim().toUpperCase();
+      const normCustId = custId.replace(/O/g, '0');
+      const custName = String(item.namaPelanggan || '').trim().toLowerCase();
+      const customer = customerMap.get(custId) || customerMap.get(normCustId);
+      const partnerTicket = partnerMap.get(custId) || partnerMap.get(normCustId) || partnerNameMap.get(custName);
+
+      const resolvedNoWo = item.noWo || item.no_wo || (partnerTicket ? partnerTicket.ticketNumber : '');
+      const rawTipe = item.tipeVisit || item.tipe_visit || '';
+      const resolvedTipeVisit = (resolvedNoWo || String(rawTipe).toUpperCase().includes('WO')) ? 'WO_VISIT' : (rawTipe || 'PROAKTIF');
+
+      let res = {
+        ...item,
+        noWo: resolvedNoWo,
+        no_wo: resolvedNoWo,
+        tipeVisit: resolvedTipeVisit,
+        tipe_visit: resolvedTipeVisit
+      };
+
+      if (customer) {
+        res = {
+          ...res,
+          nomorHp: item.nomorHp || customer.nomorHp || '',
+          latitude: item.latitude || customer.latitude || '',
+          longitude: item.longitude || customer.longitude || '',
+          odpAktual: item.odpAktual || customer.odpAktual || customer.kodeOdp || '',
+          portOdp: item.portOdp || item.port || customer.portOdp || '',
+          snOnt: item.snOnt || customer.snOnt || '',
+          alamat: item.alamat || customer.alamat || ''
+        };
+      }
+
+      // Pre-compute nilai untuk filtering & sorting instan tanpa overhead di render loop
+      res._stdDate = res.timestamp ? standardizeDate(res.timestamp) : '';
+      res._timeMs = parseTimestampMs(res.timestamp);
+      res._searchStr = `${res.namaPelanggan || ''} ${res.idPelanggan || ''} ${res.keluhan || ''} ${res.petugas || ''} ${res.odpAktual || ''}`.toLowerCase();
+      res._isDone = ['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(String(res.status || '').toUpperCase());
+      res._isWo = Boolean(res.noWo || res.no_wo) || String(res.tipeVisit || '').toUpperCase().includes('WO');
+
+      return res;
+    });
+  }, [visitData, customerMap, partnerVisits]);
+
   const baseFilteredData = useMemo(() => {
     if (!enrichedVisitData || !Array.isArray(enrichedVisitData)) return [];
     const today = new Date();
@@ -626,51 +679,52 @@ export default function DataGangguanView({
     const startOfWeekStr = startOfWeek.getFullYear() + '-' + String(startOfWeek.getMonth() + 1).padStart(2, '0') + '-' + String(startOfWeek.getDate()).padStart(2, '0');
     const startOfMonthStr = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-01';
 
+    const q = deferredSearchTerm.trim().toLowerCase();
+    const stationLower = stationFilter.toLowerCase();
+
     return enrichedVisitData.filter(item => {
-      const matchSearch = String(item.namaPelanggan || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-        String(item.idPelanggan || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-        String(item.keluhan || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-        String(item.petugas || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-        String(item.odpAktual || '').toLowerCase().includes(searchTerm.toLowerCase());
+      if (q && !item._searchStr.includes(q)) return false;
 
-      const itemStatus = String(item.status || '').toUpperCase();
-      const matchStatus = statusFilter === '' ? true : (statusFilter === 'DONE' ? (['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(itemStatus)) : (!['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(itemStatus)));
-      const matchStation = stationFilter === '' ? true : String(item.stasiun || '').toLowerCase() === stationFilter.toLowerCase();
+      if (statusFilter !== '') {
+        if (statusFilter === 'DONE') {
+          if (!item._isDone) return false;
+        } else {
+          if (item._isDone) return false;
+        }
+      }
 
-      let matchTime = true;
-      const itemDateStr = item.timestamp ? standardizeDate(item.timestamp) : '';
+      if (stationFilter !== '') {
+        if (String(item.stasiun || '').toLowerCase() !== stationLower) return false;
+      }
 
-      if (timeFilter === 'hari_ini') matchTime = itemDateStr === todayStr;
-      else if (timeFilter === 'minggu_ini') matchTime = itemDateStr >= startOfWeekStr && itemDateStr <= todayStr;
-      else if (timeFilter === 'bulan_ini') matchTime = itemDateStr >= startOfMonthStr && itemDateStr <= todayStr;
+      if (timeFilter !== '') {
+        const itemDateStr = item._stdDate;
+        if (timeFilter === 'hari_ini' && itemDateStr !== todayStr) return false;
+        if (timeFilter === 'minggu_ini' && (itemDateStr < startOfWeekStr || itemDateStr > todayStr)) return false;
+        if (timeFilter === 'bulan_ini' && (itemDateStr < startOfMonthStr || itemDateStr > todayStr)) return false;
+      }
 
-      return matchSearch && matchStatus && matchStation && matchTime;
+      return true;
     });
-  }, [enrichedVisitData, searchTerm, statusFilter, stationFilter, timeFilter]);
+  }, [enrichedVisitData, deferredSearchTerm, statusFilter, stationFilter, timeFilter]);
 
   const { totalWoPartnerCount, totalProaktifCount } = useMemo(() => {
     let wo = 0;
     let proaktif = 0;
-    (baseFilteredData || []).forEach(item => {
-      const isWo = Boolean(item.noWo || item.no_wo) || String(item.tipeVisit || item.tipe_visit || '').toUpperCase().includes('WO');
-      if (isWo) wo++;
+    for (let i = 0; i < baseFilteredData.length; i++) {
+      if (baseFilteredData[i]._isWo) wo++;
       else proaktif++;
-    });
+    }
     return { totalWoPartnerCount: wo, totalProaktifCount: proaktif };
   }, [baseFilteredData]);
 
   const filteredData = useMemo(() => {
     const result = baseFilteredData.filter(item => {
-      const isWoPartner = Boolean(item.noWo || item.no_wo) || String(item.tipeVisit || item.tipe_visit || '').toUpperCase().includes('WO');
-      return tipeVisitFilter === '' ? true : (tipeVisitFilter === 'PARTNER' ? isWoPartner : !isWoPartner);
+      return tipeVisitFilter === '' ? true : (tipeVisitFilter === 'PARTNER' ? item._isWo : !item._isWo);
     });
 
-    // Urutkan dari yang paling baru (Newest timestamp first)
-    return result.sort((a, b) => {
-      const tB = parseTimestampMs(b.timestamp);
-      const tA = parseTimestampMs(a.timestamp);
-      return tB - tA;
-    });
+    // Urutkan dari yang paling baru (Newest timestamp first) via _timeMs (O(1) subtraction)
+    return result.sort((a, b) => b._timeMs - a._timeMs);
   }, [baseFilteredData, tipeVisitFilter]);
 
   // Reset pagination when filters change
@@ -801,38 +855,43 @@ export default function DataGangguanView({
     if (el) el.scrollIntoView({ behavior: 'smooth' });
   };
 
-  // KPI METRICS PERHITUNGAN
+  // KPI METRICS PERHITUNGAN (Single-pass O(N) loop menggunakan pre-computed properties)
   const kpiStats = useMemo(() => {
     const list = enrichedVisitData || [];
     const total = list.length;
-    const done = list.filter(v => ['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(String(v.status || '').toUpperCase())).length;
-    const open = list.filter(v => !['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(String(v.status || '').toUpperCase())).length;
-    const pct = total > 0 ? ((done / total) * 100).toFixed(1) : '0';
+    let done = 0;
+    let open = 0;
+    let thisMonth = 0;
+    let totalMin = 0;
+    let countMin = 0;
 
     const now = new Date();
     const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const thisMonth = list.filter(v => {
-      const d = standardizeDate(v.timestamp);
-      return d && d.startsWith(ym);
-    }).length;
 
-    // Hitung rata-rata durasi TTR
-    let totalMin = 0;
-    let countMin = 0;
-    list.forEach(v => {
-      const isDone = ['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(String(v.status || '').toUpperCase());
-      if (isDone && v.timestamp && v.waktuClose) {
-        const tOpen = parseTimestampMs(v.timestamp);
-        const tClose = parseTimestampMs(v.waktuClose);
-        if (tOpen && tClose && tClose >= tOpen) {
-          const diff = Math.floor((tClose - tOpen) / 60000);
-          if (diff >= 0 && diff < 10080) {
-            totalMin += diff;
-            countMin++;
+    for (let i = 0; i < total; i++) {
+      const v = list[i];
+      if (v._isDone) {
+        done++;
+        if (v._timeMs && v.waktuClose) {
+          const tClose = parseTimestampMs(v.waktuClose);
+          if (tClose && tClose >= v._timeMs) {
+            const diff = Math.floor((tClose - v._timeMs) / 60000);
+            if (diff >= 0 && diff < 10080) {
+              totalMin += diff;
+              countMin++;
+            }
           }
         }
+      } else {
+        open++;
       }
-    });
+
+      if (v._stdDate && v._stdDate.startsWith(ym)) {
+        thisMonth++;
+      }
+    }
+
+    const pct = total > 0 ? ((done / total) * 100).toFixed(1) : '0';
 
     let avgTTR = '-';
     if (countMin > 0) {

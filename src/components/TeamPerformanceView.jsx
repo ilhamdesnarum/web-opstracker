@@ -1,9 +1,9 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback, useDeferredValue } from 'react';
 import ReactDOM from 'react-dom';
 import XLSX from 'xlsx-js-style';
 import { toBlob } from 'html-to-image';
 import { supabase } from '../supabaseClient';
-import { toProperCase } from '../utils';
+import { toProperCase, standardizeDate } from '../utils';
 
 import Icon from './Icon';
 import PantauTimModal from './PantauTimModal';
@@ -44,47 +44,55 @@ const parseAnyDate = (dateStr) => {
   return isNaN(dt.getTime()) ? null : dt;
 };
 
-// Helper: Cek kecocokan hari persis
+// Helper: Cek kecocokan hari persis (dengan standardizeDate cache)
 const isSameDay = (itemDateStr, targetYMD) => {
   if (!itemDateStr) return false;
-  const d = parseAnyDate(itemDateStr);
-  if (!d) return false;
-  return formatDateToYMD(d) === targetYMD;
+  return standardizeDate(itemDateStr) === targetYMD;
 };
 
-// Helper: Cek kecocokan nama / username petugas
-const isMatchMember = (rawOfficer, member) => {
+// Cache pencocokan petugas untuk mengeliminasi alokasi string dan regex berulang
+const memberMatchCache = new Map();
+
+// Helper: Cek kecocokan nama / username petugas (Fast path + Cache)
+const isMatchMemberFast = (rawOfficer, member) => {
   if (!rawOfficer || !member) return false;
   const raw = String(rawOfficer).trim().toLowerCase().replace(/^@/, '');
   if (!raw || raw === '-' || raw === 'unknown') return false;
 
-  const uName = String(member.username || '').trim().toLowerCase().replace(/^@/, '');
-  const mName = String(member.nama || '').trim().toLowerCase();
+  const mKey = member.id || member._uName || member._mName || member.nama;
+  const cacheKey = raw + '||' + mKey;
+  const cached = memberMatchCache.get(cacheKey);
+  if (cached !== undefined) return cached;
 
-  // 1. Cocok persis username (contoh: tyyexo === tyyexo)
-  if (uName && raw === uName) return true;
-  // 2. Cocok persis nama lengkap
-  if (mName && raw === mName) return true;
+  const uName = member._uName !== undefined ? member._uName : String(member.username || '').trim().toLowerCase().replace(/^@/, '');
+  const mName = member._mName !== undefined ? member._mName : String(member.nama || '').trim().toLowerCase();
 
-  // 3. Username diawali / berawalan sama
-  if (uName && (raw.startsWith(uName) || uName.startsWith(raw))) return true;
+  let res = false;
+  if (uName && raw === uName) {
+    res = true;
+  } else if (mName && raw === mName) {
+    res = true;
+  } else if (uName && (raw.startsWith(uName) || uName.startsWith(raw))) {
+    res = true;
+  } else {
+    const rawTokens = raw.split(/[._\s-]+/).filter(t => t.length >= 3);
+    const primaryMemberName = member._primaryName !== undefined 
+      ? member._primaryName 
+      : (mName.split(/[._\s-]+/).filter(t => t.length >= 3)[0] || '');
 
-  // 4. Token match: Ekstrak kata-kata (dipisah spasi, underscore, titik, minus)
-  const rawTokens = raw.split(/[._\s-]+/).filter(t => t.length >= 3);
-  const memberTokens = mName.split(/[._\s-]+/).filter(t => t.length >= 3);
-
-  // Kata pertama / nama panggilan utama teknisi (contoh: 'tyo', 'baskoro', 'adji', 'yogi')
-  const primaryMemberName = memberTokens[0];
-  if (primaryMemberName && primaryMemberName.length >= 3) {
-    if (rawTokens.includes(primaryMemberName)) return true;
-    if (raw.startsWith(primaryMemberName)) return true;
+    if (primaryMemberName && primaryMemberName.length >= 3 && (rawTokens.includes(primaryMemberName) || raw.startsWith(primaryMemberName))) {
+      res = true;
+    } else if (uName && rawTokens.includes(uName)) {
+      res = true;
+    }
   }
 
-  // Jika username teknisi persis ada di salah satu token raw
-  if (uName && rawTokens.includes(uName)) return true;
-
-  return false;
+  if (memberMatchCache.size > 10000) memberMatchCache.clear();
+  memberMatchCache.set(cacheKey, res);
+  return res;
 };
+
+const isMatchMember = isMatchMemberFast;
 
 export default function TeamPerformanceView({
   teknisiList = [],
@@ -121,6 +129,7 @@ export default function TeamPerformanceView({
   // Filter Stasiun & Pencarian
   const [stationFilter, setStationFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
 
   // Modals & Snapshot State
   const snapshotRef = useRef(null);
@@ -148,7 +157,16 @@ export default function TeamPerformanceView({
   const [stationTagInput, setStationTagInput] = useState('');
 
   const [isSavingClusters, setIsSavingClusters] = useState(false);
-  const [isClustersLoading, setIsClustersLoading] = useState(true);
+  const [isClustersLoading, setIsClustersLoading] = useState(() => {
+    try {
+      const saved = localStorage.getItem('starlite_station_clusters_v3');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return false;
+      }
+    } catch (e) {}
+    return true;
+  });
 
   // Plotting Tim per Stasiun (Disimpan di Supabase Cloud dengan fallback localStorage)
   const [stationClusters, setStationClusters] = useState(() => {
@@ -255,9 +273,16 @@ export default function TeamPerformanceView({
     return map;
   }, [teknisiList]);
 
-  // Helper: Dapatkan username teknisi untuk ditampilkan di bawah nama tim
-  const getMemberUsername = (a) => {
+  // Cache resolusi username teknisi per instance
+  const memberUsernameCache = useRef(new Map());
+
+  // Helper: Dapatkan username teknisi untuk ditampilkan di bawah nama tim (dengan Cache)
+  const getMemberUsername = useCallback((a) => {
     if (!a) return '';
+    const key = (a.nama || '') + '||' + (a.username || '');
+    const cached = memberUsernameCache.current.get(key);
+    if (cached !== undefined) return cached;
+
     // 1. Cek langsung username di anggota tim
     let u = (a.username || '').trim();
 
@@ -278,16 +303,16 @@ export default function TeamPerformanceView({
       }
     }
 
+    let res = '';
     if (u && u !== '-') {
-      return u.startsWith('@') ? u : `@${u}`;
+      res = u.startsWith('@') ? u : `@${u}`;
+    } else if (a.nama) {
+      // 3. Fallback jika teknisi belum memiliki username: tampilkan nama panggilan (kata pertama)
+      res = a.nama.trim().split(/\s+/)[0];
     }
-
-    // 3. Fallback jika teknisi belum memiliki username: tampilkan nama panggilan (kata pertama)
-    if (a.nama) {
-      return a.nama.trim().split(/\s+/)[0];
-    }
-    return '';
-  };
+    memberUsernameCache.current.set(key, res);
+    return res;
+  }, [teknisiLookupMap]);
 
   const uniqueTeknisiList = useMemo(() => {
     return Array.from(teknisiLookupMap.values());
@@ -799,17 +824,41 @@ export default function TeamPerformanceView({
     }
   }, [selectedDateYMD]);
 
-  // Flatten all teams untuk kalkulasi metrik
+  // Flatten all teams untuk kalkulasi metrik & pre-indexing member/search
   const allTeamsFlat = useMemo(() => {
     const list = [];
     stationClusters.forEach(sc => {
       const sCodes = getStationList(sc);
       (sc.teams || []).forEach(tm => {
+        const normalizedMembers = (tm.anggota || []).map(m => {
+          const uName = String(m.username || '').trim().toLowerCase().replace(/^@/, '');
+          const mName = String(m.nama || '').trim().toLowerCase();
+          const tokens = mName.split(/[._\s-]+/).filter(t => t.length >= 3);
+          const primaryName = tokens[0] && tokens[0].length >= 3 ? tokens[0] : '';
+          return {
+            ...m,
+            _uName: uName,
+            _mName: mName,
+            _tokens: tokens,
+            _primaryName: primaryName
+          };
+        });
+
+        const searchParts = [
+          tm.nama || '',
+          sc.stasiun || '',
+          sc.teamLeader || '',
+          ...normalizedMembers.map(m => (m.nama || '') + ' ' + (m.username || '')),
+          ...sCodes
+        ];
+
         list.push({
           ...tm,
+          anggota: normalizedMembers,
           stasiun: sc.stasiun,
           teamLeader: sc.teamLeader,
-          stasiunList: sCodes
+          stasiunList: sCodes,
+          _searchStr: searchParts.join(' ').toLowerCase()
         });
       });
     });
@@ -849,15 +898,144 @@ export default function TeamPerformanceView({
 
     // Lookup pelanggan by ID untuk memperkaya data jika field tiket visit tidak lengkap
     const custMap = new Map();
-    (pelangganData || []).forEach(p => {
+    const pLen = (pelangganData || []).length;
+    for (let i = 0; i < pLen; i++) {
+      const p = pelangganData[i];
       const id = String(p.idPelanggan || p.id_pelanggan || '').trim().toUpperCase();
       if (id) {
         custMap.set(id, p);
       }
-    });
+    }
 
+    // ─────────────────────────────────────────────────────────────────────────
+    // PRE-FILTER TAHAP 1: Kumpulkan HANYA pelanggan yang aktif pada selectedDateYMD
+    // Mengurangi 12.670 pelanggan -> ~20-60 pelanggan (99.5% penghematan CPU)
+    // ─────────────────────────────────────────────────────────────────────────
+    const dayCustomers = [];
+    for (let i = 0; i < pLen; i++) {
+      const p = pelangganData[i];
+      const tglDis = p.tanggalDismantle || p.tanggal_dismantle || '';
+      const tglAkt = p.tglAktivasi || p.tgl_aktivasi || p.timestampAktivasi || '';
+      const tglKen = p.tanggalKendala || p.tanggal_kendala || '';
+      const tglReg = p.tanggalRegistrasi || p.tanggal_registrasi || p.createdAt || '';
+
+      const stdDis = tglDis ? standardizeDate(tglDis) : '';
+      const stdAkt = tglAkt ? standardizeDate(tglAkt) : '';
+      const stdKen = tglKen ? standardizeDate(tglKen) : '';
+      const stdReg = tglReg ? standardizeDate(tglReg) : '';
+
+      const matchDis = stdDis === selectedDateYMD;
+      const matchAkt = stdAkt === selectedDateYMD;
+      const matchKenOrReg = (stdKen === selectedDateYMD) || (!stdKen && stdReg === selectedDateYMD);
+      const matchReg = stdReg === selectedDateYMD;
+
+      if (matchDis || matchAkt || matchKenOrReg || matchReg) {
+        const sAkt = String(p.statusAktivasi || p.status_aktivasi || p.aktivasi || '').trim().toUpperCase();
+        const sIkr = String(p.statusIkr || p.status_ikr || p.ikr || '').trim().toUpperCase();
+        const issue = p.issueKendala || p.catatan || '';
+        const pAkt = p.petugasAktivasi || p.petugas_aktivasi || '';
+        const pIkr = p.petugasIkr || p.petugas_ikr || '';
+        const pRep = p.reporterKendala || p.reporter_kendala || '';
+
+        dayCustomers.push({
+          raw: p,
+          stationCode: resolveItemStationCode(p),
+          officers: [pAkt, pIkr, pRep].filter(Boolean),
+          matchDis,
+          matchAkt,
+          matchKenOrReg,
+          matchReg,
+          sAkt,
+          sIkr,
+          issue,
+          stasiunVal: cleanVal(p.stasiun),
+          odpVal: cleanVal(p.odpAktual || p.odp || p.kodeOdp || p.odpRencana || p.odp_aktual),
+          portVal: cleanVal(p.portOdp || p.port_odp || p.port),
+          snVal: cleanVal(p.snOnt || p.sn_ont || p.sn || p.serialNumber || p.noSn),
+          idVal: cleanVal(p.idPelanggan || p.id_pelanggan),
+          namaVal: cleanVal(p.namaPelanggan || p.nama_pelanggan),
+          reasonDismantle: p.reasonDismantle,
+          catatan: p.catatan
+        });
+      }
+    }
+
+    // Pre-filter log_visit untuk selectedDateYMD
+    const dayVisits = [];
+    const vLen = (visitData || []).length;
+    for (let i = 0; i < vLen; i++) {
+      const v = visitData[i];
+      const vDate = v.timestamp || v.waktu || v.createdAt || '';
+      if (vDate && standardizeDate(vDate) === selectedDateYMD) {
+        const vIdCust = String(v.idPelanggan || v.id_pelanggan || '').trim().toUpperCase();
+        const linkedCust = vIdCust ? custMap.get(vIdCust) : null;
+        const stationCode = resolveItemStationCode(v) || (linkedCust ? resolveItemStationCode(linkedCust) : '');
+        const stat = String(v.status_visit || v.status || '').trim().toUpperCase();
+        const kendalaText = v.kendala || v.keterangan || v.issue || '';
+        const vPet = v.petugas || '';
+
+        dayVisits.push({
+          raw: v,
+          stationCode,
+          petugas: vPet,
+          stat,
+          kendalaText,
+          stasiunVal: cleanVal(v.stasiun || (linkedCust && linkedCust.stasiun)),
+          odpVal: cleanVal(v.odpAktual || v.odp || v.kodeOdp || v.odp_aktual || (linkedCust && (linkedCust.odpAktual || linkedCust.odp || linkedCust.kodeOdp))),
+          portVal: cleanVal(v.portOdp || v.port || v.port_odp || (linkedCust && (linkedCust.portOdp || linkedCust.port || linkedCust.port_odp))),
+          snVal: cleanVal(v.snOnt || v.sn_ont || v.sn || (linkedCust && (linkedCust.snOnt || linkedCust.sn_ont || linkedCust.sn))),
+          idVal: cleanVal(v.idPelanggan || v.id_pelanggan || v.id_visit || v.id || v.no_tiket),
+          namaVal: cleanVal(v.namaPelanggan || v.nama_pelanggan || v.pelanggan || (linkedCust && linkedCust.namaPelanggan) || 'Pelanggan Visit')
+        });
+      }
+    }
+
+    // Pre-filter log_wo_dispatch untuk selectedDateYMD
+    const dayWos = [];
+    const woLen = (woDispatchData || []).length;
+    for (let i = 0; i < woLen; i++) {
+      const wo = woDispatchData[i];
+      const woDate = wo.tanggal_wo || wo.tanggalWo || wo.created_at || '';
+      if (woDate && standardizeDate(woDate) === selectedDateYMD) {
+        const stationCode = resolveItemStationCode(wo);
+        const woOfficer = wo.petugas || wo.petugas_username || '';
+        const statusWo = String(wo.status_wo || wo.statusWo || 'DISPATCHED').toUpperCase();
+        const tipeWo = String(wo.tipe_wo || wo.tipeWo || 'AKTIVASI').toUpperCase();
+
+        dayWos.push({
+          raw: wo,
+          stationCode,
+          officer: woOfficer,
+          statusWo,
+          tipeWo,
+          idVal: cleanVal(wo.id_pelanggan || wo.idPelanggan),
+          namaVal: cleanVal(wo.nama_pelanggan || wo.namaPelanggan),
+          stasiunVal: cleanVal(wo.stasiun),
+          odpVal: cleanVal(wo.odp),
+          portVal: cleanVal(wo.port),
+          snVal: cleanVal(wo.sn_ont || wo.snOnt),
+          tindakan: wo.tindakan,
+          catatan: wo.catatan,
+          alasan_dismantle: wo.alasan_dismantle,
+          catatan_kendala: wo.catatan_kendala
+        });
+      }
+    }
+
+    // Evaluasi metrik tim terhadap subset data harian yang sudah ter-filter
     allTeamsFlat.forEach(team => {
       const members = team.anggota || [];
+      const hasStations = team.stasiunList && team.stasiunList.length > 0;
+
+      const isTeamAssigned = (officers) => {
+        for (let i = 0; i < officers.length; i++) {
+          const off = officers[i];
+          for (let j = 0; j < members.length; j++) {
+            if (isMatchMemberFast(off, members[j])) return true;
+          }
+        }
+        return false;
+      };
 
       // 1. Aktivasi Selesai pada hari ini
       const aktivasiList = [];
@@ -872,307 +1050,284 @@ export default function TeamPerformanceView({
       // 6. Visit Gangguan Selesai pada hari ini
       const visitList = [];
 
-      // Evaluasi data_pelanggan
-      pelangganData.forEach(p => {
-        // VALIDASI LINGKUP WILAYAH: Customer harus berada di wilayah / stasiun cluster tim ini
-        const custStationCode = resolveItemStationCode(p);
-        if (custStationCode && team.stasiunList && team.stasiunList.length > 0) {
-          if (!team.stasiunList.includes(custStationCode)) {
-            return; // Misal: Data SMT (Semarang Tawang) tidak boleh masuk ke tim WDU - RBG
-          }
+      // Evaluasi dayCustomers
+      for (let i = 0; i < dayCustomers.length; i++) {
+        const item = dayCustomers[i];
+        if (item.stationCode && hasStations && !team.stasiunList.includes(item.stationCode)) {
+          continue;
         }
+        if (!isTeamAssigned(item.officers)) continue;
 
-        const pAkt = p.petugasAktivasi || p.petugas_aktivasi || '';
-        const pIkr = p.petugasIkr || p.petugas_ikr || '';
-        const pRep = p.reporterKendala || p.reporter_kendala || '';
-        const isAssigned = members.some(m => isMatchMember(pAkt, m) || isMatchMember(pIkr, m) || isMatchMember(pRep, m));
-        if (!isAssigned) return;
-
-        const sAkt = String(p.statusAktivasi || p.status_aktivasi || p.aktivasi || '').trim().toUpperCase();
-        const sIkr = String(p.statusIkr || p.status_ikr || p.ikr || '').trim().toUpperCase();
-        const tglAkt = p.tglAktivasi || p.tgl_aktivasi || p.timestampAktivasi || '';
-        const tglDis = p.tanggalDismantle || p.tanggal_dismantle || '';
-        const tglKen = p.tanggalKendala || p.tanggal_kendala || '';
-        const tglReg = p.tanggalRegistrasi || p.tanggal_registrasi || p.createdAt || '';
-        const issue = p.issueKendala || p.catatan || '';
-
-        const stasiunVal = cleanVal(p.stasiun || team.stasiun);
-        const odpVal = cleanVal(p.odpAktual || p.odp || p.kodeOdp || p.odpRencana || p.odp_aktual);
-        const portVal = cleanVal(p.portOdp || p.port_odp || p.port);
-        const snVal = cleanVal(p.snOnt || p.sn_ont || p.sn || p.serialNumber || p.noSn);
-        const idVal = cleanVal(p.idPelanggan || p.id_pelanggan);
-        const namaVal = cleanVal(p.namaPelanggan || p.nama_pelanggan);
+        const stasiunVal = item.stasiunVal !== '-' ? item.stasiunVal : cleanVal(team.stasiun);
 
         // Dismantle hari ini
-        if ((sAkt.includes('DISMANTLE') || sIkr.includes('DISMANTLE') || tglDis) && isSameDay(tglDis, selectedDateYMD)) {
+        if ((item.sAkt.includes('DISMANTLE') || item.sIkr.includes('DISMANTLE') || item.raw.tanggalDismantle || item.raw.tanggal_dismantle) && item.matchDis) {
           dismantleList.push({
-            id: idVal,
+            id: item.idVal,
             tipe: 'Dismantle',
-            nama: namaVal,
+            nama: item.namaVal,
             stasiun: stasiunVal,
-            odp: odpVal,
-            portOdp: portVal,
-            snOnt: snVal,
-            keterangan: cleanVal(p.reasonDismantle, 'Dismantle selesai')
+            odp: item.odpVal,
+            portOdp: item.portVal,
+            snOnt: item.snVal,
+            keterangan: cleanVal(item.reasonDismantle, 'Dismantle selesai')
           });
         }
         // Aktivasi Baru Selesai hari ini
-        else if ((sAkt === 'SUDAH' || sAkt === 'AKTIF' || sIkr === 'SUDAH') && isSameDay(tglAkt, selectedDateYMD)) {
+        else if ((item.sAkt === 'SUDAH' || item.sAkt === 'AKTIF' || item.sIkr === 'SUDAH') && item.matchAkt) {
           aktivasiList.push({
-            id: idVal,
+            id: item.idVal,
             tipe: 'Aktivasi',
-            nama: namaVal,
+            nama: item.namaVal,
             stasiun: stasiunVal,
-            odp: odpVal,
-            portOdp: portVal,
-            snOnt: snVal,
+            odp: item.odpVal,
+            portOdp: item.portVal,
+            snOnt: item.snVal,
             keterangan: 'Aktivasi berhasil'
           });
         }
         // Pending / Kendala hari ini
-        else if ((sAkt === 'PENDING' || sIkr === 'PENDING' || sAkt === 'KENDALA' || sIkr === 'KENDALA') && isSameDay(tglKen || tglReg, selectedDateYMD)) {
-          const isPendingText = /minta\s*(di)?pasang|reschedule|pending|tunda|bulan depan|awal bulan|tgl \d|tanggal \d|nunggu/i.test(issue);
-          const isPending = (sAkt === 'PENDING' || sIkr === 'PENDING') || isPendingText;
+        else if ((item.sAkt === 'PENDING' || item.sIkr === 'PENDING' || item.sAkt === 'KENDALA' || item.sIkr === 'KENDALA') && item.matchKenOrReg) {
+          const isPendingText = /minta\s*(di)?pasang|reschedule|pending|tunda|bulan depan|awal bulan|tgl \d|tanggal \d|nunggu/i.test(item.issue);
+          const isPending = (item.sAkt === 'PENDING' || item.sIkr === 'PENDING') || isPendingText;
 
           if (isPending) {
             pendingList.push({
-              id: idVal,
+              id: item.idVal,
               tipe: 'Pending Pasang',
-              nama: namaVal,
+              nama: item.namaVal,
               stasiun: stasiunVal,
-              odp: odpVal,
-              portOdp: portVal,
-              snOnt: snVal,
-              keterangan: issue || cleanVal(p.catatan, 'Pending reschedule')
+              odp: item.odpVal,
+              portOdp: item.portVal,
+              snOnt: item.snVal,
+              keterangan: item.issue || cleanVal(item.catatan, 'Pending reschedule')
             });
           } else {
             kendalaList.push({
-              id: idVal,
+              id: item.idVal,
               tipe: 'Kendala Aktivasi',
-              nama: namaVal,
+              nama: item.namaVal,
               stasiun: stasiunVal,
-              odp: odpVal,
-              portOdp: portVal,
-              snOnt: snVal,
-              keterangan: issue || 'Kendala lapangan'
+              odp: item.odpVal,
+              portOdp: item.portVal,
+              snOnt: item.snVal,
+              keterangan: item.issue || 'Kendala lapangan'
             });
           }
         }
         // Outstanding (Terjadwal / Registrasi hari ini yang masih proses)
-        else if ((sAkt === 'WAITING' || sAkt === 'IN PROGRESS' || sAkt === 'OPEN' || sIkr === 'WAITING') && isSameDay(tglReg, selectedDateYMD)) {
+        else if ((item.sAkt === 'WAITING' || item.sAkt === 'IN PROGRESS' || item.sAkt === 'OPEN' || item.sIkr === 'WAITING') && item.matchReg) {
           outstandingList.push({
-            id: idVal,
+            id: item.idVal,
             tipe: 'Aktivasi Baru (Proses)',
-            nama: namaVal,
+            nama: item.namaVal,
             stasiun: stasiunVal,
-            odp: odpVal,
-            portOdp: portVal,
-            snOnt: snVal,
+            odp: item.odpVal,
+            portOdp: item.portVal,
+            snOnt: item.snVal,
             keterangan: 'Belum aktivasi'
           });
         }
-      });
+      }
 
-      // Evaluasi log_visit
-      visitData.forEach(v => {
-        const vIdCust = String(v.idPelanggan || v.id_pelanggan || '').trim().toUpperCase();
-        const linkedCust = vIdCust ? custMap.get(vIdCust) : null;
-
-        // VALIDASI LINGKUP WILAYAH: Tiket visit harus berada di wilayah / stasiun cluster tim ini
-        const visitStationCode = resolveItemStationCode(v) || (linkedCust ? resolveItemStationCode(linkedCust) : '');
-        if (visitStationCode && team.stasiunList && team.stasiunList.length > 0) {
-          if (!team.stasiunList.includes(visitStationCode)) {
-            return; // Lewati jika tiket visit bukan milik cluster tim ini
+      // Evaluasi dayVisits
+      for (let i = 0; i < dayVisits.length; i++) {
+        const item = dayVisits[i];
+        if (item.stationCode && hasStations && !team.stasiunList.includes(item.stationCode)) {
+          continue;
+        }
+        let assigned = false;
+        for (let j = 0; j < members.length; j++) {
+          if (isMatchMemberFast(item.petugas, members[j])) {
+            assigned = true;
+            break;
           }
         }
+        if (!assigned) continue;
 
-        const vPet = v.petugas || '';
-        const isAssigned = members.some(m => isMatchMember(vPet, m));
-        if (!isAssigned) return;
+        const stasiunVal = item.stasiunVal !== '-' ? item.stasiunVal : cleanVal(team.stasiun);
 
-        const vDate = v.timestamp || v.waktu || v.createdAt || '';
-        if (!isSameDay(vDate, selectedDateYMD)) return;
-
-        const stat = String(v.status_visit || v.status || '').trim().toUpperCase();
-        const kendalaText = v.kendala || v.keterangan || v.issue || '';
-
-        const stasiunVal = cleanVal(v.stasiun || (linkedCust && linkedCust.stasiun) || team.stasiun);
-        const odpVal = cleanVal(v.odpAktual || v.odp || v.kodeOdp || v.odp_aktual || (linkedCust && (linkedCust.odpAktual || linkedCust.odp || linkedCust.kodeOdp)));
-        const portVal = cleanVal(v.portOdp || v.port || v.port_odp || (linkedCust && (linkedCust.portOdp || linkedCust.port || linkedCust.port_odp)));
-        const snVal = cleanVal(v.snOnt || v.sn_ont || v.sn || (linkedCust && (linkedCust.snOnt || linkedCust.sn_ont || linkedCust.sn)));
-        const idVal = cleanVal(v.idPelanggan || v.id_pelanggan || v.id_visit || v.id || v.no_tiket);
-        const namaVal = cleanVal(v.namaPelanggan || v.nama_pelanggan || v.pelanggan || (linkedCust && linkedCust.namaPelanggan) || 'Pelanggan Visit');
-
-        if (stat === 'CLOSED' || stat === 'RESOLVED' || stat === 'SELESAI' || stat === 'DONE') {
+        if (item.stat === 'CLOSED' || item.stat === 'RESOLVED' || item.stat === 'SELESAI' || item.stat === 'DONE') {
           visitList.push({
-            id: idVal,
+            id: item.idVal,
             tipe: 'Visit Gangguan',
-            nama: namaVal,
+            nama: item.namaVal,
             stasiun: stasiunVal,
-            odp: odpVal,
-            portOdp: portVal,
-            snOnt: snVal,
-            keterangan: kendalaText || 'Visit selesai'
+            odp: item.odpVal,
+            portOdp: item.portVal,
+            snOnt: item.snVal,
+            keterangan: item.kendalaText || 'Visit selesai'
           });
-        } else if (stat === 'PENDING') {
+        } else if (item.stat === 'PENDING') {
           pendingList.push({
-            id: idVal,
+            id: item.idVal,
             tipe: 'Visit Pending',
-            nama: namaVal,
+            nama: item.namaVal,
             stasiun: stasiunVal,
-            odp: odpVal,
-            portOdp: portVal,
-            snOnt: snVal,
-            keterangan: kendalaText || 'Visit tertunda'
+            odp: item.odpVal,
+            portOdp: item.portVal,
+            snOnt: item.snVal,
+            keterangan: item.kendalaText || 'Visit tertunda'
           });
-        } else if (stat === 'KENDALA') {
+        } else if (item.stat === 'KENDALA') {
           kendalaList.push({
-            id: idVal,
+            id: item.idVal,
             tipe: 'Visit Kendala',
-            nama: namaVal,
+            nama: item.namaVal,
             stasiun: stasiunVal,
-            odp: odpVal,
-            portOdp: portVal,
-            snOnt: snVal,
-            keterangan: kendalaText || 'Kendala visit'
+            odp: item.odpVal,
+            portOdp: item.portVal,
+            snOnt: item.snVal,
+            keterangan: item.kendalaText || 'Kendala visit'
           });
         } else {
           // OPEN / IN PROGRESS
           outstandingList.push({
-            id: idVal,
+            id: item.idVal,
             tipe: 'Visit Gangguan (Proses)',
-            nama: namaVal,
+            nama: item.namaVal,
             stasiun: stasiunVal,
-            odp: odpVal,
-            portOdp: portVal,
-            snOnt: snVal,
-            keterangan: kendalaText || 'Dalam pengerjaan'
+            odp: item.odpVal,
+            portOdp: item.portVal,
+            snOnt: item.snVal,
+            keterangan: item.kendalaText || 'Dalam pengerjaan'
           });
         }
-      });
+      }
 
-      // 6. Evaluasi log_wo_dispatch (Penugasan Harian Khusus WO Teknisi)
-      (woDispatchData || []).forEach(wo => {
-        const woDate = wo.tanggal_wo || wo.tanggalWo || wo.created_at || '';
-        if (!isSameDay(woDate, selectedDateYMD)) return;
+      // Evaluasi dayWos (dengan set ID untuk O(1) deduplication)
+      const aktivasiIdSet = new Set(aktivasiList.map(a => a.id));
+      const dismantleIdSet = new Set(dismantleList.map(d => d.id));
+      const visitIdSet = new Set(visitList.map(v => v.id));
+      const pendingIdSet = new Set(pendingList.map(p => p.id));
+      const kendalaIdSet = new Set(kendalaList.map(k => k.id));
+      const outstandingIdSet = new Set(outstandingList.map(o => o.id));
 
-        const woOfficer = wo.petugas || wo.petugas_username || '';
-        const isAssigned = members.some(m => isMatchMember(woOfficer, m));
-        if (!isAssigned) return;
-
-        const custCode = resolveItemStationCode(wo);
-        if (custCode && team.stasiunList && team.stasiunList.length > 0) {
-          if (!team.stasiunList.includes(custCode)) return;
+      for (let i = 0; i < dayWos.length; i++) {
+        const item = dayWos[i];
+        if (item.stationCode && hasStations && !team.stasiunList.includes(item.stationCode)) {
+          continue;
         }
+        let assigned = false;
+        for (let j = 0; j < members.length; j++) {
+          if (isMatchMemberFast(item.officer, members[j])) {
+            assigned = true;
+            break;
+          }
+        }
+        if (!assigned) continue;
 
-        const idVal = cleanVal(wo.id_pelanggan || wo.idPelanggan);
-        const namaVal = cleanVal(wo.nama_pelanggan || wo.namaPelanggan);
-        const stasiunVal = cleanVal(wo.stasiun || team.stasiun);
-        const odpVal = cleanVal(wo.odp);
-        const portVal = cleanVal(wo.port);
-        const snVal = cleanVal(wo.sn_ont || wo.snOnt);
-        const statusWo = String(wo.status_wo || wo.statusWo || 'DISPATCHED').toUpperCase();
-        const tipeWo = String(wo.tipe_wo || wo.tipeWo || 'AKTIVASI').toUpperCase();
+        const stasiunVal = item.stasiunVal !== '-' ? item.stasiunVal : cleanVal(team.stasiun);
+        const idVal = item.idVal;
+        const statusWo = item.statusWo;
+        const tipeWo = item.tipeWo;
 
         if (statusWo === 'DONE' || statusWo === 'SELESAI') {
           if (tipeWo === 'AKTIVASI') {
-            if (!aktivasiList.some(a => a.id === idVal)) {
+            if (!aktivasiIdSet.has(idVal)) {
+              aktivasiIdSet.add(idVal);
               aktivasiList.push({
                 id: idVal,
                 tipe: 'Aktivasi (WO)',
-                nama: namaVal,
+                nama: item.namaVal,
                 stasiun: stasiunVal,
-                odp: odpVal,
-                portOdp: portVal,
-                snOnt: snVal,
-                keterangan: cleanVal(wo.tindakan, 'Aktivasi berhasil')
+                odp: item.odpVal,
+                portOdp: item.portVal,
+                snOnt: item.snVal,
+                keterangan: cleanVal(item.tindakan, 'Aktivasi berhasil')
               });
             }
           } else if (tipeWo === 'DISMANTLE') {
-            if (!dismantleList.some(d => d.id === idVal)) {
+            if (!dismantleIdSet.has(idVal)) {
+              dismantleIdSet.add(idVal);
               dismantleList.push({
                 id: idVal,
                 tipe: 'Dismantle (WO)',
-                nama: namaVal,
+                nama: item.namaVal,
                 stasiun: stasiunVal,
-                odp: odpVal,
-                portOdp: portVal,
-                snOnt: snVal,
-                keterangan: cleanVal(wo.catatan || wo.alasan_dismantle, 'Dismantle selesai')
+                odp: item.odpVal,
+                portOdp: item.portVal,
+                snOnt: item.snVal,
+                keterangan: cleanVal(item.catatan || item.alasan_dismantle, 'Dismantle selesai')
               });
             }
           } else if (tipeWo === 'VISIT') {
-            if (!visitList.some(v => v.id === idVal)) {
+            if (!visitIdSet.has(idVal)) {
+              visitIdSet.add(idVal);
               visitList.push({
                 id: idVal,
                 tipe: 'Visit Gangguan (WO)',
-                nama: namaVal,
+                nama: item.namaVal,
                 stasiun: stasiunVal,
-                odp: odpVal,
-                portOdp: portVal,
-                snOnt: snVal,
-                keterangan: cleanVal(wo.tindakan || wo.catatan, 'Visit selesai')
+                odp: item.odpVal,
+                portOdp: item.portVal,
+                snOnt: item.snVal,
+                keterangan: cleanVal(item.tindakan || item.catatan, 'Visit selesai')
               });
             }
           }
         } else if (statusWo === 'PENDING') {
-          if (!pendingList.some(p => p.id === idVal)) {
+          if (!pendingIdSet.has(idVal)) {
+            pendingIdSet.add(idVal);
             pendingList.push({
               id: idVal,
               tipe: `Pending ${toProperCase(tipeWo)}`,
-              nama: namaVal,
+              nama: item.namaVal,
               stasiun: stasiunVal,
-              odp: odpVal,
-              portOdp: portVal,
-              snOnt: snVal,
-              keterangan: cleanVal(wo.catatan_kendala || wo.catatan, 'Pending reschedule')
+              odp: item.odpVal,
+              portOdp: item.portVal,
+              snOnt: item.snVal,
+              keterangan: cleanVal(item.catatan_kendala || item.catatan, 'Pending reschedule')
             });
           }
         } else if (statusWo === 'KENDALA') {
-          const isPendingWo = /minta\s*(di)?pasang|reschedule|pending|tunda|bulan depan|awal bulan|tgl \d|tanggal \d|nunggu/i.test(wo.catatan_kendala || wo.catatan || '');
+          const isPendingWo = /minta\s*(di)?pasang|reschedule|pending|tunda|bulan depan|awal bulan|tgl \d|tanggal \d|nunggu/i.test(item.catatan_kendala || item.catatan || '');
           if (isPendingWo) {
-            if (!pendingList.some(p => p.id === idVal)) {
+            if (!pendingIdSet.has(idVal)) {
+              pendingIdSet.add(idVal);
               pendingList.push({
                 id: idVal,
                 tipe: `Pending ${toProperCase(tipeWo)}`,
-                nama: namaVal,
+                nama: item.namaVal,
                 stasiun: stasiunVal,
-                odp: odpVal,
-                portOdp: portVal,
-                snOnt: snVal,
-                keterangan: cleanVal(wo.catatan_kendala || wo.catatan, 'Pending reschedule')
+                odp: item.odpVal,
+                portOdp: item.portVal,
+                snOnt: item.snVal,
+                keterangan: cleanVal(item.catatan_kendala || item.catatan, 'Pending reschedule')
               });
             }
           } else {
-            if (!kendalaList.some(k => k.id === idVal)) {
+            if (!kendalaIdSet.has(idVal)) {
+              kendalaIdSet.add(idVal);
               kendalaList.push({
                 id: idVal,
                 tipe: `Kendala ${toProperCase(tipeWo)}`,
-                nama: namaVal,
+                nama: item.namaVal,
                 stasiun: stasiunVal,
-                odp: odpVal,
-                portOdp: portVal,
-                snOnt: snVal,
-                keterangan: cleanVal(wo.catatan_kendala || wo.catatan, 'Kendala lapangan')
+                odp: item.odpVal,
+                portOdp: item.portVal,
+                snOnt: item.snVal,
+                keterangan: cleanVal(item.catatan_kendala || item.catatan, 'Kendala lapangan')
               });
             }
           }
         } else {
           // Status: DISPATCHED / ON PROGRESS
-          if (!outstandingList.some(o => o.id === idVal)) {
+          if (!outstandingIdSet.has(idVal)) {
+            outstandingIdSet.add(idVal);
             outstandingList.push({
               id: idVal,
               tipe: `WO ${toProperCase(tipeWo)} (Proses)`,
-              nama: namaVal,
+              nama: item.namaVal,
               stasiun: stasiunVal,
-              odp: odpVal,
-              portOdp: portVal,
-              snOnt: snVal,
-              keterangan: cleanVal(wo.catatan, 'Dalam proses pengerjaan')
+              odp: item.odpVal,
+              portOdp: item.portVal,
+              snOnt: item.snVal,
+              keterangan: cleanVal(item.catatan, 'Dalam proses pengerjaan')
             });
           }
         }
-      });
+      }
 
       const nAktivasi = aktivasiList.length;
       const nVisit = visitList.length;
@@ -1483,8 +1638,9 @@ export default function TeamPerformanceView({
         }
       }
       const filteredTeams = (sc.teams || []).filter(tm => {
-        if (searchQuery.trim()) {
-          const q = searchQuery.toLowerCase();
+        if (deferredSearchQuery.trim()) {
+          const q = deferredSearchQuery.toLowerCase();
+          if (tm._searchStr) return tm._searchStr.includes(q);
           const matchName = (tm.nama || '').toLowerCase().includes(q);
           const matchSt = (sc.stasiun || '').toLowerCase().includes(q);
           const matchTL = (sc.teamLeader || '').toLowerCase().includes(q);

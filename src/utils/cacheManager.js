@@ -1,5 +1,3 @@
-import * as fflate from 'fflate';
-
 // Helper untuk membaca cache persistent (localStorage / sessionStorage fallback)
 const getCachedData = (key, maxAgeMs = 24 * 60 * 60 * 1000) => {
   try {
@@ -61,9 +59,6 @@ const setCachedData = (key, data) => {
     // Cache hanya sebagai fallback
   }
 };
-
-const TELEGRAM_BOT_TOKEN = "8789065775:AAEsOr7g1myDHyHPPuhuujNR07euM3tNmEs";
-
 
 export {
   getCachedData,

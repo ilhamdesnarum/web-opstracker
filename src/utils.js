@@ -298,18 +298,30 @@ export const getCustomerDismantleDate = (item) => {
   return '';
 };
 
-// --- Helper Function: Standardize date to YYYY-MM-DD ---
+// --- Helper Function: Standardize date to YYYY-MM-DD (with cache) ---
+const standardizeDateCache = new Map();
+
 export const standardizeDate = (dateStr) => {
   if (!dateStr) return '';
+  const cached = standardizeDateCache.get(dateStr);
+  if (cached !== undefined) return cached;
+
   let str = String(dateStr).trim();
-  if (!str || str === '-' || str.toLowerCase() === 'null' || str.toLowerCase() === 'undefined') return '';
+  if (!str || str === '-' || str.toLowerCase() === 'null' || str.toLowerCase() === 'undefined') {
+    if (standardizeDateCache.size > 10000) standardizeDateCache.clear();
+    standardizeDateCache.set(dateStr, '');
+    return '';
+  }
 
   // 1. Check ISO timestamp with timezone (T and Z or + offset)
   if (str.includes('T') && (str.endsWith('Z') || str.includes('+') || str.includes('-0') || str.includes('+0'))) {
     const d = new Date(str);
     if (!isNaN(d.getTime())) {
       try {
-        return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(d);
+        const res = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(d);
+        if (standardizeDateCache.size > 10000) standardizeDateCache.clear();
+        standardizeDateCache.set(dateStr, res);
+        return res;
       } catch (_e) {}
     }
   }
@@ -319,6 +331,8 @@ export const standardizeDate = (dateStr) => {
 
   // Check YYYY-MM-DD
   if (/^\d{4}-\d{2}-\d{2}$/.test(datePart)) {
+    if (standardizeDateCache.size > 10000) standardizeDateCache.clear();
+    standardizeDateCache.set(dateStr, datePart);
     return datePart;
   }
 
@@ -328,7 +342,10 @@ export const standardizeDate = (dateStr) => {
     const day = dmy4[1].padStart(2, '0');
     const month = dmy4[2].padStart(2, '0');
     const year = dmy4[3];
-    return `${year}-${month}-${day}`;
+    const res = `${year}-${month}-${day}`;
+    if (standardizeDateCache.size > 10000) standardizeDateCache.clear();
+    standardizeDateCache.set(dateStr, res);
+    return res;
   }
 
   // DD/MM/YY or DD-MM-YY or DD.MM.YY (2-digit year, e.g. 13-10-26 -> 2026-10-13)
@@ -337,7 +354,10 @@ export const standardizeDate = (dateStr) => {
     const day = dmy2[1].padStart(2, '0');
     const month = dmy2[2].padStart(2, '0');
     const year = `20${dmy2[3]}`;
-    return `${year}-${month}-${day}`;
+    const res = `${year}-${month}-${day}`;
+    if (standardizeDateCache.size > 10000) standardizeDateCache.clear();
+    standardizeDateCache.set(dateStr, res);
+    return res;
   }
 
   // YYYY/MM/DD or YYYY.MM.DD
@@ -346,17 +366,25 @@ export const standardizeDate = (dateStr) => {
     const year = ymd4[1];
     const month = ymd4[2].padStart(2, '0');
     const day = ymd4[3].padStart(2, '0');
-    return `${year}-${month}-${day}`;
+    const res = `${year}-${month}-${day}`;
+    if (standardizeDateCache.size > 10000) standardizeDateCache.clear();
+    standardizeDateCache.set(dateStr, res);
+    return res;
   }
 
   // Fallback: try Date parsing
   try {
     const d = new Date(datePart);
     if (!isNaN(d.getTime()) && d.getFullYear() > 2000) {
-      return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(d);
+      const res = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(d);
+      if (standardizeDateCache.size > 10000) standardizeDateCache.clear();
+      standardizeDateCache.set(dateStr, res);
+      return res;
     }
   } catch (_e) {}
 
+  if (standardizeDateCache.size > 10000) standardizeDateCache.clear();
+  standardizeDateCache.set(dateStr, datePart);
   return datePart;
 };
 
@@ -515,8 +543,12 @@ export const formatHumanErrorMessage = (err, defaultMsg = 'Terjadi kesalahan pad
 };
 
 // Helper pembersih karakter tersembunyi / unicode dan penyeragaman format 3-digit pada kode ODP/ODC
+const cleanOdpCache = new Map();
 export const cleanOdpStr = (str) => {
   if (!str) return '';
+  const cached = cleanOdpCache.get(str);
+  if (cached !== undefined) return cached;
+
   let clean = String(str)
     .replace(/[\u200B-\u200D\uFEFF\u200E\u200F]/g, '')
     .trim()
@@ -526,6 +558,10 @@ export const cleanOdpStr = (str) => {
   clean = clean.replace(/_\s*(\d{1,2})\s*(_L\d+|_P\d+|_|$)/gi, (match, num, suffix) => {
     return '_' + num.padStart(3, '0') + suffix;
   });
+
+  if (cleanOdpCache.size < 5000) {
+    cleanOdpCache.set(str, clean);
+  }
 
   return clean;
 };

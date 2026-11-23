@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useDeferredValue } from 'react';
 import { toProperCase, getGlobalStatusStr } from '../utils';
 import MasterKmlModal from './MasterKmlModal';
 
@@ -121,6 +121,166 @@ const cleanOdpStr = (str) => {
   return clean;
 };
 
+// Helper pembuatan template HTML popup Pelanggan (Lazy Evaluation saat marker diklik)
+const getCustomerPopupHtml = (p, lat, lng, conf, odpLookupMap) => {
+  const idPel = p.idPelanggan || p.id_pelanggan || '-';
+  const nama = p.namaPelanggan || p.nama_pelanggan || 'Tanpa Nama';
+  const stasiun = toProperCase(p.stasiun || '-');
+  let sales = (p.namaSales || p.nama_sales || p.sales || '').trim();
+  if (sales === '-' || sales === 'Daftar Mandiri') sales = 'Daftar Mandiri';
+  else if (!sales) sales = '-';
+  const alamat = p.alamat || '-';
+  const waLink = p.nomorHp ? `https://wa.me/62${String(p.nomorHp).replace(/^0+|^62/, '')}` : null;
+  const gmapsLink = `https://maps.google.com/?q=${lat},${lng}`;
+
+  // Ambil data ODP pelanggan
+  const rawOdp = String(p.odpAktual || p.odp || p.kodeOdp || p.kode_odp || '').trim();
+  const portOdp = String(p.portOdp || p.port_odp || '').trim();
+  const precon = String(p.kabelPrecon || p.kabel_precon || '').trim();
+
+  // Cari ODP induk di master odpData
+  let matchedOdp = null;
+  let distMeters = null;
+  let oLat = null;
+  let oLng = null;
+
+  if (rawOdp) {
+    matchedOdp = odpLookupMap.get(cleanOdpStr(rawOdp)) || 
+                 odpLookupMap.get(rawOdp.toUpperCase()) ||
+                 odpLookupMap.get(rawOdp.replace(/[_\.\-\s]/g, '').toUpperCase()) ||
+                 null;
+
+    if (matchedOdp) {
+      if (matchedOdp._lat !== null && matchedOdp._lat !== undefined && matchedOdp._lng !== null && matchedOdp._lng !== undefined) {
+        oLat = matchedOdp._lat;
+        oLng = matchedOdp._lng;
+      } else {
+        const latParsed = parseFloat(String(matchedOdp.latitude || '').trim().replace(',', '.'));
+        const lngParsed = parseFloat(String(matchedOdp.longitude || '').trim().replace(',', '.'));
+        if (!isNaN(latParsed) && !isNaN(lngParsed) && latParsed !== 0 && lngParsed !== 0) {
+          oLat = latParsed;
+          oLng = lngParsed;
+        }
+      }
+      if (oLat !== null && oLng !== null) {
+        distMeters = calculateDistanceMeters(lat, lng, oLat, oLng);
+      }
+    }
+  }
+
+  const odcKode = matchedOdp?.kodeOdc || matchedOdp?.kode_odc || p.odc || '';
+
+  return `
+    <div style="font-family: inherit; min-width: 240px; max-width: 300px; padding: 2px;">
+      <!-- Header Status & Pelanggan -->
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <img src="${conf.iconUrl}" style="width: 24px; height: 24px; object-fit: contain;" alt="${conf.label}" />
+          <div>
+            <div style="font-weight: 700; font-size: 13px; color: #1e293b; line-height: 1.2;">${nama}</div>
+            <div style="font-family: monospace; font-size: 11px; font-weight: 600; color: #64748b;">${idPel}</div>
+          </div>
+        </div>
+        <span style="font-size: 9px; font-weight: 700; text-transform: uppercase; padding: 2.5px 7px; border-radius: 6px; background: ${conf.color}18; color: ${conf.color}; border: 1px solid ${conf.color}40; white-space: nowrap;">
+          ${conf.label}
+        </span>
+      </div>
+
+      <!-- Alamat -->
+      <div style="font-size: 11px; color: #475569; margin-bottom: 6px; line-height: 1.35; background: #f8fafc; padding: 6px 8px; border-radius: 6px; border: 1px solid #f1f5f9;">
+        <div style="color: #64748b; font-size: 9px; text-transform: uppercase; font-weight: 600; margin-bottom: 1px;">Alamat</div>
+        <div>${alamat}</div>
+      </div>
+
+      <!-- Detail ODP -->
+      ${rawOdp ? `
+        <div style="font-size: 11px; margin-bottom: 6px; line-height: 1.35; background: #f0fdf4; padding: 6px 8px; border-radius: 6px; border: 1px solid #bbf7d0;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;">
+            <div style="display: flex; align-items: center; gap: 4px; color: #166534; font-weight: 700; font-size: 9.5px; text-transform: uppercase;">
+              <svg style="width: 12px; height: 12px; color: #16a34a; flex-shrink: 0;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="20" height="8" x="2" y="2" rx="2" ry="2"/>
+                <rect width="20" height="8" x="2" y="14" rx="2" ry="2"/>
+                <line x1="6" x2="6.01" y1="6" y2="6"/>
+                <line x1="6" x2="6.01" y1="18" y2="18"/>
+              </svg>
+              <span>ODP</span>
+            </div>
+            ${portOdp ? `
+              <span style="background: #16a34a; color: #ffffff; font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 4px;">
+                PORT ${portOdp}
+              </span>
+            ` : `
+              <span style="background: #dcfce7; color: #15803d; font-size: 8.5px; font-weight: 600; padding: 1px 4px; border-radius: 4px; border: 1px solid #86efac;">
+                Port -
+              </span>
+            `}
+          </div>
+
+          <div style="font-weight: 700; font-size: 11px; color: #15803d; font-family: monospace; word-break: break-all;">
+            ${rawOdp}
+          </div>
+
+          ${(odcKode || precon || distMeters !== null) ? `
+            <div style="display: flex; flex-wrap: wrap; gap: 3px 8px; font-size: 9.5px; color: #166534; margin-top: 3px; border-top: 1px dashed #bbf7d0; padding-top: 3px;">
+              ${odcKode ? `<span>ODC: <strong>${odcKode}</strong></span>` : ''}
+              ${precon ? `<span>Precon: <strong>${precon}</strong></span>` : ''}
+              ${distMeters !== null ? `<span>Jarak: <strong>~${distMeters} m</strong></span>` : ''}
+            </div>
+          ` : ''}
+
+          ${(oLat && oLng) ? `
+            <button onclick="window.focusOdpFromCustomerMap(${lat}, ${lng}, ${oLat}, ${oLng}, '${rawOdp}')" style="margin-top: 5px; width: 100%; border: 1px solid #86efac; background: #ffffff; color: #15803d; border-radius: 4px; padding: 3px 6px; font-size: 9.5px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 4px;" title="Tampilkan ODP dan garis tarikan ke ODP">
+              <span>📍 Sorot ODP di Peta</span>
+            </button>
+          ` : ''}
+        </div>
+      ` : `
+        <div style="font-size: 10px; color: #64748b; margin-bottom: 6px; background: #f8fafc; padding: 5px 8px; border-radius: 6px; border: 1px dashed #cbd5e1; display: flex; justify-content: space-between; align-items: center;">
+          <span style="font-weight: 600; color: #64748b;">ODP:</span>
+          <span style="color: #94a3b8; font-style: italic;">Belum Terpasang / Belum Ada Data</span>
+        </div>
+      `}
+
+      <!-- Stasiun & Sales -->
+      <div style="display: flex; justify-content: space-between; font-size: 10px; color: #64748b; margin-bottom: 8px;">
+        <div>Stasiun: <strong style="color: #334155;">${stasiun}</strong></div>
+        <div>Sales: <strong style="color: #334155;">${sales}</strong></div>
+      </div>
+
+      <!-- Tombol Aksi -->
+      <div style="display: flex; gap: 6px; border-top: 1px solid #e2e8f0; padding-top: 8px;">
+        ${waLink ? `
+          <a href="${waLink}" target="_blank" rel="noreferrer" style="flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 5px 8px; background: #10b981; color: white; border-radius: 6px; text-decoration: none; font-size: 10.5px; font-weight: 600;">
+            WhatsApp
+          </a>
+        ` : ''}
+        <a href="${gmapsLink}" target="_blank" rel="noreferrer" style="flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 5px 8px; background: #2563eb; color: white; border-radius: 6px; text-decoration: none; font-size: 10.5px; font-weight: 600;">
+          Google Maps
+        </a>
+      </div>
+    </div>
+  `;
+};
+
+// Helper pembuatan template HTML popup ODP (Lazy Evaluation saat marker diklik)
+const getOdpPopupHtml = (odp, isFull, used, cap, statusText, statusBg, statusColor, statusBorder, iconUrl) => {
+  return `
+    <div style="font-size: 11px; padding: 4px; min-width: 175px;">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px;">
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <img src="${iconUrl}" style="width: 20px; height: 20px; object-fit: contain;" alt="ODP" />
+          <strong style="color: #0f172a; font-size: 12px;">${odp.namaOdp || odp.idOdp || odp.label || '-'}</strong>
+        </div>
+        <span style="font-size: 9px; font-weight: 700; padding: 2px 6px; border-radius: 4px; background: ${statusBg}; color: ${statusColor}; border: 1px solid ${statusBorder}; white-space: nowrap;">
+          ${statusText}
+        </span>
+      </div>
+      <div style="color: #475569; margin-bottom: 2px;">Stasiun: <strong>${toProperCase(odp.stasiun || '-')}</strong></div>
+      <div style="color: #475569;">Port Terpakai: <strong style="color: ${isFull ? '#ea580c' : '#0000ff'};">${used} / ${cap} Port</strong></div>
+    </div>
+  `;
+};
+
 // Komponen Checkbox Khusus Hierarki Folder (Mendukung state Indeterminate seperti Google Earth)
 function FolderCheckbox({ state, onChange }) {
   const checkboxRef = useRef(null);
@@ -166,7 +326,7 @@ const getFolderIconInfo = (folder) => {
   return { icon: folder.childIds?.length > 0 ? 'folder' : 'layers', color: 'text-blue-500', bg: 'bg-blue-50', label: 'Folder' };
 };
 
-export default function CustomerMapView({ data }) {
+export default function CustomerMapView({ data, currentUser }) {
   const mapRef = useRef(null);
   const mapInstance = useRef(null);
   const clusterGroupRef = useRef(null);
@@ -191,24 +351,93 @@ export default function CustomerMapView({ data }) {
   const [filterStatus, setFilterStatus] = useState('');
   const [filterSales, setFilterSales] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const deferredFolderSearchQuery = useDeferredValue(folderSearchQuery);
   const [showOdpLayer, setShowOdpLayer] = useState(false);
   const [showMasterKmlModal, setShowMasterKmlModal] = useState(false);
+
+  // Pre-indexing pelanggan dengan koordinat valid sekali saja
+  const indexedCustomersWithCoords = useMemo(() => {
+    const rawList = data?.pelangganData || [];
+    const len = rawList.length;
+    const result = [];
+
+    for (let i = 0; i < len; i++) {
+      const p = rawList[i];
+      const latStr = String(p.latitude || '').trim().replace(',', '.');
+      const lngStr = String(p.longitude || '').trim().replace(',', '.');
+      if (!latStr || !lngStr) continue;
+      const lat = parseFloat(latStr);
+      const lng = parseFloat(lngStr);
+      if (isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) continue;
+
+      const _st = (p.stasiun || '').toLowerCase().trim();
+      const _stProper = toProperCase(p.stasiun || 'Tanpa Stasiun');
+      const _status = getGlobalStatusStr(p);
+      let sales = (p.namaSales || p.nama_sales || p.sales || '').trim();
+      if (sales === '-' || sales === 'Daftar Mandiri') sales = 'Daftar Mandiri';
+      else if (!sales) sales = '-';
+      const _sales = sales;
+      const _salesLower = sales.toLowerCase();
+
+      const idPel = String(p.idPelanggan || p.id_pelanggan || '').toLowerCase();
+      const nama = String(p.namaPelanggan || p.nama_pelanggan || '').toLowerCase();
+      const alamat = String(p.alamat || '').toLowerCase();
+      const _searchStr = `${idPel} ${nama} ${alamat}`;
+
+      result.push({
+        raw: p,
+        lat,
+        lng,
+        _st,
+        _stProper,
+        _status,
+        _sales,
+        _salesLower,
+        _searchStr
+      });
+    }
+
+    return result;
+  }, [data?.pelangganData]);
+
+  // Pre-indexing ODP dengan koordinat valid sekali saja
+  const indexedOdpWithCoords = useMemo(() => {
+    const list = data?.odpData || [];
+    const len = list.length;
+    const result = [];
+
+    for (let i = 0; i < len; i++) {
+      const odp = list[i];
+      const latStr = String(odp.latitude || '').trim().replace(',', '.');
+      const lngStr = String(odp.longitude || '').trim().replace(',', '.');
+      if (!latStr || !lngStr) continue;
+      const lat = parseFloat(latStr);
+      const lng = parseFloat(lngStr);
+      if (isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) continue;
+
+      const _st = (odp.stasiun || '').toLowerCase().trim();
+      result.push({
+        raw: odp,
+        lat,
+        lng,
+        _st
+      });
+    }
+
+    return result;
+  }, [data?.odpData]);
 
   // Ambil daftar stasiun yang ada beserta hitungan pelanggan berkoordinat
   const { stationOptions, totalWithCoords } = useMemo(() => {
     const stCount = new Map();
-    let withCoords = 0;
+    const len = indexedCustomersWithCoords.length;
 
-    (data?.pelangganData || []).forEach(p => {
-      const lat = parseFloat(String(p.latitude || '').trim().replace(',', '.'));
-      const lng = parseFloat(String(p.longitude || '').trim().replace(',', '.'));
-      if (isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) return;
-
-      withCoords++;
-
-      const st = toProperCase(p.stasiun || 'Tanpa Stasiun');
+    for (let i = 0; i < len; i++) {
+      const p = indexedCustomersWithCoords[i];
+      const st = p._stProper;
       stCount.set(st, (stCount.get(st) || 0) + 1);
-    });
+    }
 
     const stations = Array.from(stCount.entries())
       .map(([name, count]) => ({ name, count }))
@@ -216,32 +445,24 @@ export default function CustomerMapView({ data }) {
 
     return {
       stationOptions: stations,
-      totalWithCoords: withCoords
+      totalWithCoords: len
     };
-  }, [data?.pelangganData]);
+  }, [indexedCustomersWithCoords]);
 
   // Filter Sales Mengerucut: Hanya menampilkan sales yang memiliki pelanggan di stasiun terpilih
   const salesOptions = useMemo(() => {
     const slCount = new Map();
     const stFilter = filterStation.toLowerCase().trim();
+    const len = indexedCustomersWithCoords.length;
 
-    (data?.pelangganData || []).forEach(p => {
-      const lat = parseFloat(String(p.latitude || '').trim().replace(',', '.'));
-      const lng = parseFloat(String(p.longitude || '').trim().replace(',', '.'));
-      if (isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) return;
-
-      // Saring berdasarkan stasiun yang sedang dipilih
+    for (let i = 0; i < len; i++) {
+      const p = indexedCustomersWithCoords[i];
       if (stFilter) {
-        const pSt = (p.stasiun || '').toLowerCase().trim();
-        if (pSt !== stFilter && !pSt.includes(stFilter)) return;
+        if (p._st !== stFilter && !p._st.includes(stFilter)) continue;
       }
-
-      let sales = (p.namaSales || p.nama_sales || p.sales || '').trim();
-      if (sales === '-' || sales === 'Daftar Mandiri') sales = 'Daftar Mandiri';
-      else if (!sales) sales = '-';
-      const salesLabel = sales;
+      const salesLabel = p._sales;
       slCount.set(salesLabel, (slCount.get(salesLabel) || 0) + 1);
-    });
+    }
 
     return Array.from(slCount.entries())
       .map(([name, count]) => ({ name, count }))
@@ -250,27 +471,32 @@ export default function CustomerMapView({ data }) {
         if (b.name === 'Daftar Mandiri') return -1;
         return a.name.localeCompare(b.name);
       });
-  }, [data?.pelangganData, filterStation]);
+  }, [indexedCustomersWithCoords, filterStation]);
 
   // Saring ODP agar hanya mengikuti Stasiun yang dipilih (mencegah lag / beban memori)
   const filteredOdpList = useMemo(() => {
     if (!filterStation) return [];
     const stFilter = filterStation.toLowerCase().trim();
 
-    return (data?.odpData || []).filter(odp => {
-      const lat = parseFloat(String(odp.latitude || '').trim().replace(',', '.'));
-      const lng = parseFloat(String(odp.longitude || '').trim().replace(',', '.'));
-      if (isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) return false;
-
-      const odpSt = (odp.stasiun || '').toLowerCase().trim();
-      return odpSt === stFilter || odpSt.includes(stFilter) || stFilter.includes(odpSt);
+    return indexedOdpWithCoords.filter(odp => {
+      return odp._st === stFilter || odp._st.includes(stFilter) || stFilter.includes(odp._st);
     });
-  }, [data?.odpData, filterStation]);
+  }, [indexedOdpWithCoords, filterStation]);
 
   // Map lookup data ODP untuk pencarian cepat (O(1)) saat render titik pelanggan
   const odpLookupMap = useMemo(() => {
     const map = new Map();
     (data?.odpData || []).forEach(o => {
+      const latParsed = parseFloat(String(o.latitude || '').trim().replace(',', '.'));
+      const lngParsed = parseFloat(String(o.longitude || '').trim().replace(',', '.'));
+      const hasCoords = !isNaN(latParsed) && !isNaN(lngParsed) && latParsed !== 0 && lngParsed !== 0;
+
+      const enrichedOdp = {
+        ...o,
+        _lat: hasCoords ? latParsed : null,
+        _lng: hasCoords ? lngParsed : null
+      };
+
       const keys = [
         o.kodeOdp,
         o.kode_odp,
@@ -281,11 +507,11 @@ export default function CustomerMapView({ data }) {
       keys.forEach(k => {
         const clean = cleanOdpStr(k);
         if (clean && !map.has(clean)) {
-          map.set(clean, o);
+          map.set(clean, enrichedOdp);
         }
         const superClean = String(k).replace(/[_\.\-\s]/g, '').toUpperCase();
         if (superClean && !map.has(superClean)) {
-          map.set(superClean, o);
+          map.set(superClean, enrichedOdp);
         }
       });
     });
@@ -327,53 +553,43 @@ export default function CustomerMapView({ data }) {
 
   // Hitung jumlah data yang cocok secara realtime sebelum tombol "Tampilkan di Peta" ditekan
   const matchingData = useMemo(() => {
-    const q = searchQuery.toLowerCase().trim();
+    const q = deferredSearchQuery.toLowerCase().trim();
     const stFilter = filterStation.toLowerCase().trim();
     const stusFilter = filterStatus.toUpperCase().trim();
     const slFilter = filterSales.toLowerCase().trim();
 
-    return (data?.pelangganData || []).filter(p => {
-      const lat = parseFloat(String(p.latitude || '').trim().replace(',', '.'));
-      const lng = parseFloat(String(p.longitude || '').trim().replace(',', '.'));
-      if (isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) return false;
-
+    return indexedCustomersWithCoords.filter(p => {
       // Filter Stasiun
       if (stFilter) {
-        const pSt = (p.stasiun || '').toLowerCase().trim();
-        if (pSt !== stFilter && !pSt.includes(stFilter)) return false;
+        if (p._st !== stFilter && !p._st.includes(stFilter)) return false;
       }
 
       // Filter Status
       if (stusFilter) {
-        const pStatus = getGlobalStatusStr(p);
         if (stusFilter === 'DISMANTLE') {
-          if (!pStatus.includes('DISMANTLE')) return false;
-        } else if (pStatus !== stusFilter) {
+          if (!p._status.includes('DISMANTLE')) return false;
+        } else if (p._status !== stusFilter) {
           return false;
         }
       }
 
       // Filter Sales
       if (slFilter) {
-        const pSales = (p.namaSales || p.nama_sales || p.sales || '').toLowerCase().trim();
         if (slFilter === 'daftar mandiri') {
-          if (pSales && pSales !== '-' && pSales !== 'daftar mandiri') return false;
+          if (p._salesLower && p._salesLower !== '-' && p._salesLower !== 'daftar mandiri') return false;
         } else {
-          if (pSales !== slFilter) return false;
+          if (p._salesLower !== slFilter) return false;
         }
       }
 
       // Filter Pencarian (ID Pelanggan, Nama, Alamat)
       if (q) {
-        const idPel = String(p.idPelanggan || p.id_pelanggan || '').toLowerCase();
-        const nama = String(p.namaPelanggan || p.nama_pelanggan || '').toLowerCase();
-        const alamat = String(p.alamat || '').toLowerCase();
-        if (!idPel.includes(q) && !nama.includes(q) && !alamat.includes(q)) return false;
+        if (!p._searchStr.includes(q)) return false;
       }
 
       return true;
     });
-  }, [data?.pelangganData, filterStation, filterStatus, filterSales, searchQuery]);
+  }, [indexedCustomersWithCoords, filterStation, filterStatus, filterSales, deferredSearchQuery]);
 
   // Inisialisasi Peta Leaflet (Bulletproof dengan ResizeObserver & InvalidateSize ganda)
   useEffect(() => {
@@ -479,14 +695,15 @@ export default function CustomerMapView({ data }) {
     const stats = { aktif: 0, kendala: 0, waiting: 0, suspend: 0, dismantle: 0 };
     const bounds = [];
 
-    items.forEach(p => {
-      const lat = parseFloat(String(p.latitude || '').trim().replace(',', '.'));
-      const lng = parseFloat(String(p.longitude || '').trim().replace(',', '.'));
+    items.forEach(item => {
+      const p = item.raw || item;
+      const lat = item.lat || parseFloat(String(p.latitude || '').trim().replace(',', '.'));
+      const lng = item.lng || parseFloat(String(p.longitude || '').trim().replace(',', '.'));
       if (isNaN(lat) || isNaN(lng)) return;
 
       bounds.push([lat, lng]);
 
-      const statusKey = getGlobalStatusStr(p);
+      const statusKey = item._status || getGlobalStatusStr(p);
       const conf = STATUS_ICONS[statusKey] || (statusKey.includes('DISMANTLE') ? STATUS_ICONS.DISMANTLED : STATUS_ICONS.WAITING);
 
       if (statusKey === 'AKTIF') stats.aktif++;
@@ -501,139 +718,8 @@ export default function CustomerMapView({ data }) {
         title: `${p.namaPelanggan || p.nama_pelanggan || ''} (${conf.label})`
       });
 
-      // Konten Popup Bersih & Rapi dengan Icon Supabase Storage & Detail ODP
-      const idPel = p.idPelanggan || p.id_pelanggan || '-';
-      const nama = p.namaPelanggan || p.nama_pelanggan || 'Tanpa Nama';
-      const stasiun = toProperCase(p.stasiun || '-');
-      let sales = (p.namaSales || p.nama_sales || p.sales || '').trim();
-      if (sales === '-' || sales === 'Daftar Mandiri') sales = 'Daftar Mandiri';
-      else if (!sales) sales = '-';
-      const alamat = p.alamat || '-';
-      const waLink = p.nomorHp ? `https://wa.me/62${String(p.nomorHp).replace(/^0+|^62/, '')}` : null;
-      const gmapsLink = `https://maps.google.com/?q=${lat},${lng}`;
-
-      // Ambil data ODP pelanggan
-      const rawOdp = String(p.odpAktual || p.odp || p.kodeOdp || p.kode_odp || '').trim();
-      const portOdp = String(p.portOdp || p.port_odp || '').trim();
-      const precon = String(p.kabelPrecon || p.kabel_precon || '').trim();
-
-      // Cari ODP induk di master odpData
-      let matchedOdp = null;
-      let distMeters = null;
-      let oLat = null;
-      let oLng = null;
-
-      if (rawOdp) {
-        matchedOdp = odpLookupMap.get(cleanOdpStr(rawOdp)) || 
-                     odpLookupMap.get(rawOdp.toUpperCase()) ||
-                     odpLookupMap.get(rawOdp.replace(/[_\.\-\s]/g, '').toUpperCase()) ||
-                     null;
-
-        if (matchedOdp) {
-          const latParsed = parseFloat(String(matchedOdp.latitude || '').trim().replace(',', '.'));
-          const lngParsed = parseFloat(String(matchedOdp.longitude || '').trim().replace(',', '.'));
-          if (!isNaN(latParsed) && !isNaN(lngParsed) && latParsed !== 0 && lngParsed !== 0) {
-            oLat = latParsed;
-            oLng = lngParsed;
-            distMeters = calculateDistanceMeters(lat, lng, oLat, oLng);
-          }
-        }
-      }
-
-      const odcKode = matchedOdp?.kodeOdc || matchedOdp?.kode_odc || p.odc || '';
-
-      const popupHtml = `
-        <div style="font-family: inherit; min-width: 240px; max-width: 300px; padding: 2px;">
-          <!-- Header Status & Pelanggan -->
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;">
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <img src="${conf.iconUrl}" style="width: 24px; height: 24px; object-fit: contain;" alt="${conf.label}" />
-              <div>
-                <div style="font-weight: 700; font-size: 13px; color: #1e293b; line-height: 1.2;">${nama}</div>
-                <div style="font-family: monospace; font-size: 11px; font-weight: 600; color: #64748b;">${idPel}</div>
-              </div>
-            </div>
-            <span style="font-size: 9px; font-weight: 700; text-transform: uppercase; padding: 2.5px 7px; border-radius: 6px; background: ${conf.color}18; color: ${conf.color}; border: 1px solid ${conf.color}40; white-space: nowrap;">
-              ${conf.label}
-            </span>
-          </div>
-
-          <!-- Alamat -->
-          <div style="font-size: 11px; color: #475569; margin-bottom: 6px; line-height: 1.35; background: #f8fafc; padding: 6px 8px; border-radius: 6px; border: 1px solid #f1f5f9;">
-            <div style="color: #64748b; font-size: 9px; text-transform: uppercase; font-weight: 600; margin-bottom: 1px;">Alamat</div>
-            <div>${alamat}</div>
-          </div>
-
-          <!-- Detail ODP -->
-          ${rawOdp ? `
-            <div style="font-size: 11px; margin-bottom: 6px; line-height: 1.35; background: #f0fdf4; padding: 6px 8px; border-radius: 6px; border: 1px solid #bbf7d0;">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;">
-                <div style="display: flex; align-items: center; gap: 4px; color: #166534; font-weight: 700; font-size: 9.5px; text-transform: uppercase;">
-                  <svg style="width: 12px; height: 12px; color: #16a34a; flex-shrink: 0;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <rect width="20" height="8" x="2" y="2" rx="2" ry="2"/>
-                    <rect width="20" height="8" x="2" y="14" rx="2" ry="2"/>
-                    <line x1="6" x2="6.01" y1="6" y2="6"/>
-                    <line x1="6" x2="6.01" y1="18" y2="18"/>
-                  </svg>
-                  <span>ODP</span>
-                </div>
-                ${portOdp ? `
-                  <span style="background: #16a34a; color: #ffffff; font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 4px;">
-                    PORT ${portOdp}
-                  </span>
-                ` : `
-                  <span style="background: #dcfce7; color: #15803d; font-size: 8.5px; font-weight: 600; padding: 1px 4px; border-radius: 4px; border: 1px solid #86efac;">
-                    Port -
-                  </span>
-                `}
-              </div>
-
-              <div style="font-weight: 700; font-size: 11px; color: #15803d; font-family: monospace; word-break: break-all;">
-                ${rawOdp}
-              </div>
-
-              ${(odcKode || precon || distMeters !== null) ? `
-                <div style="display: flex; flex-wrap: wrap; gap: 3px 8px; font-size: 9.5px; color: #166534; margin-top: 3px; border-top: 1px dashed #bbf7d0; padding-top: 3px;">
-                  ${odcKode ? `<span>ODC: <strong>${odcKode}</strong></span>` : ''}
-                  ${precon ? `<span>Precon: <strong>${precon}</strong></span>` : ''}
-                  ${distMeters !== null ? `<span>Jarak: <strong>~${distMeters} m</strong></span>` : ''}
-                </div>
-              ` : ''}
-
-              ${(oLat && oLng) ? `
-                <button onclick="window.focusOdpFromCustomerMap(${lat}, ${lng}, ${oLat}, ${oLng}, '${rawOdp}')" style="margin-top: 5px; width: 100%; border: 1px solid #86efac; background: #ffffff; color: #15803d; border-radius: 4px; padding: 3px 6px; font-size: 9.5px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 4px;" title="Tampilkan ODP dan garis tarikan ke ODP">
-                  <span>📍 Sorot ODP di Peta</span>
-                </button>
-              ` : ''}
-            </div>
-          ` : `
-            <div style="font-size: 10px; color: #64748b; margin-bottom: 6px; background: #f8fafc; padding: 5px 8px; border-radius: 6px; border: 1px dashed #cbd5e1; display: flex; justify-content: space-between; align-items: center;">
-              <span style="font-weight: 600; color: #64748b;">ODP:</span>
-              <span style="color: #94a3b8; font-style: italic;">Belum Terpasang / Belum Ada Data</span>
-            </div>
-          `}
-
-          <!-- Stasiun & Sales -->
-          <div style="display: flex; justify-content: space-between; font-size: 10px; color: #64748b; margin-bottom: 8px;">
-            <div>Stasiun: <strong style="color: #334155;">${stasiun}</strong></div>
-            <div>Sales: <strong style="color: #334155;">${sales}</strong></div>
-          </div>
-
-          <!-- Tombol Aksi -->
-          <div style="display: flex; gap: 6px; border-top: 1px solid #e2e8f0; padding-top: 8px;">
-            ${waLink ? `
-              <a href="${waLink}" target="_blank" rel="noreferrer" style="flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 5px 8px; background: #10b981; color: white; border-radius: 6px; text-decoration: none; font-size: 10.5px; font-weight: 600;">
-                WhatsApp
-              </a>
-            ` : ''}
-            <a href="${gmapsLink}" target="_blank" rel="noreferrer" style="flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 5px 8px; background: #2563eb; color: white; border-radius: 6px; text-decoration: none; font-size: 10.5px; font-weight: 600;">
-              Google Maps
-            </a>
-          </div>
-        </div>
-      `;
-
-      marker.bindPopup(popupHtml, { maxWidth: 310 });
+      // Lazy popup evaluation: kalkulasi jarak & HTML string hanya dieksekusi saat marker diklik!
+      marker.bindPopup(() => getCustomerPopupHtml(p, lat, lng, conf, odpLookupMap), { maxWidth: 310 });
       groupLayer.addLayer(marker);
     });
 
@@ -996,8 +1082,8 @@ export default function CustomerMapView({ data }) {
 
   // Daftar folder yang ditampilkan pada Tree (mendukung collapse & search)
   const visibleFolderTree = useMemo(() => {
-    if (folderSearchQuery.trim()) {
-      const q = folderSearchQuery.toLowerCase().trim();
+    if (deferredFolderSearchQuery.trim()) {
+      const q = deferredFolderSearchQuery.toLowerCase().trim();
       return kmlFolders.filter(f => f.totalCount > 0 && (f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q)));
     }
 
@@ -1019,7 +1105,7 @@ export default function CustomerMapView({ data }) {
     });
 
     return result;
-  }, [kmlFolders, folderSearchQuery, collapsedFolderIds]);
+  }, [kmlFolders, deferredFolderSearchQuery, collapsedFolderIds]);
 
   // Hitung jumlah fitur KML yang saat ini sedang aktif / tampil
   const activeKmlFeatureCount = useMemo(() => {
@@ -1046,9 +1132,10 @@ export default function CustomerMapView({ data }) {
     if (showOdpLayer && filterStation && filteredOdpList.length > 0) {
       const odpGroup = window.L.featureGroup();
 
-      filteredOdpList.forEach(odp => {
-        const lat = parseFloat(String(odp.latitude || '').trim().replace(',', '.'));
-        const lng = parseFloat(String(odp.longitude || '').trim().replace(',', '.'));
+      filteredOdpList.forEach(item => {
+        const odp = item.raw || item;
+        const lat = item.lat;
+        const lng = item.lng;
         if (isNaN(lat) || isNaN(lng)) return;
 
         const cap = Number(odp.kapasitas || odp.totalPort || 8) || 8;
@@ -1066,21 +1153,8 @@ export default function CustomerMapView({ data }) {
           icon: getOdpLeafletIcon(isFull)
         });
 
-        odpMarker.bindPopup(`
-          <div style="font-size: 11px; padding: 4px; min-width: 175px;">
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px;">
-              <div style="display: flex; align-items: center; gap: 6px;">
-                <img src="${iconUrl}" style="width: 20px; height: 20px; object-fit: contain;" alt="ODP" />
-                <strong style="color: #0f172a; font-size: 12px;">${odp.namaOdp || odp.idOdp || odp.label || '-'}</strong>
-              </div>
-              <span style="font-size: 9px; font-weight: 700; padding: 2px 6px; border-radius: 4px; background: ${statusBg}; color: ${statusColor}; border: 1px solid ${statusBorder}; white-space: nowrap;">
-                ${statusText}
-              </span>
-            </div>
-            <div style="color: #475569; margin-bottom: 2px;">Stasiun: <strong>${toProperCase(odp.stasiun || '-')}</strong></div>
-            <div style="color: #475569;">Port Terpakai: <strong style="color: ${isFull ? '#ea580c' : '#0000ff'};">${used} / ${cap} Port</strong></div>
-          </div>
-        `);
+        // Lazy popup evaluation: Popup HTML hanya dibentuk saat marker ODP diklik
+        odpMarker.bindPopup(() => getOdpPopupHtml(odp, isFull, used, cap, statusText, statusBg, statusColor, statusBorder, iconUrl), { maxWidth: 220 });
 
         odpGroup.addLayer(odpMarker);
       });
@@ -1665,6 +1739,7 @@ export default function CustomerMapView({ data }) {
         isOpen={showMasterKmlModal} 
         onClose={() => setShowMasterKmlModal(false)} 
         onPlotToMap={handlePlotKmlToMap}
+        currentUser={currentUser}
       />
 
     </div>

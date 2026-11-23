@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from '../supabaseClient';
 import { parseKmlOrKmz } from '../utils/kmlHelper';
+import { logActivity, getCurrentAuthUser } from '../services/activityLogService';
+import Icon from './Icon';
 
 const BUCKET_NAME = "kmz-master";
-
-import Icon from './Icon';
+const META_FILE_NAME = "_master_kml_metadata.json";
 
 // Helper: Format ukuran file dalam KB/MB
 function formatFileSize(bytes) {
@@ -55,8 +56,37 @@ function getRelativeTime(isoStr) {
   }
 }
 
-export default function MasterKmlModal({ isOpen, onClose, onPlotToMap }) {
+// Helper: Membaca metadata updater file KML dari storage bucket kmz-master
+async function fetchKmlMetadata() {
+  try {
+    const { data, error } = await supabase.storage
+      .from(BUCKET_NAME)
+      .download(META_FILE_NAME);
+    if (!error && data) {
+      const text = await data.text();
+      return JSON.parse(text) || {};
+    }
+  } catch (e) {
+    console.warn("Gagal membaca metadata master KML:", e);
+  }
+  return {};
+}
+
+// Helper: Menyimpan metadata updater file KML ke storage bucket kmz-master
+async function saveKmlMetadata(metaMap) {
+  try {
+    const blob = new Blob([JSON.stringify(metaMap, null, 2)], { type: 'application/json' });
+    await supabase.storage
+      .from(BUCKET_NAME)
+      .upload(META_FILE_NAME, blob, { upsert: true, cacheControl: '60' });
+  } catch (e) {
+    console.warn("Gagal menyimpan metadata master KML:", e);
+  }
+}
+
+export default function MasterKmlModal({ isOpen, onClose, onPlotToMap, currentUser }) {
   const [files, setFiles] = useState([]);
+  const [fileMetadata, setFileMetadata] = useState({});
   const [isLoading, setIsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [uploadProgress, setUploadProgress] = useState(null); // { fileName, isUploading: bool }
@@ -68,23 +98,54 @@ export default function MasterKmlModal({ isOpen, onClose, onPlotToMap }) {
   const fileInputRef = useRef(null);
   const replaceFileInputRef = useRef(null);
 
-  // Ambil daftar file dari bucket kmz-master
+  // Helper mendapatkan user aktif saat ini
+  const getActiveUser = () => {
+    return currentUser || getCurrentAuthUser() || null;
+  };
+
+  // Ambil daftar file dari bucket kmz-master & gabungkan dengan data metadata updater
   const fetchFiles = async () => {
     setIsLoading(true);
     try {
-      const { data, error } = await supabase.storage
-        .from(BUCKET_NAME)
-        .list('', {
+      const [storageRes, metaRes, logsRes] = await Promise.all([
+        supabase.storage.from(BUCKET_NAME).list('', {
           limit: 200,
           sortBy: { column: 'updated_at', order: 'desc' }
-        });
+        }),
+        fetchKmlMetadata(),
+        supabase.from('activity_logs')
+          .select('created_at, user_name, username, action, metadata')
+          .eq('module', 'Master KML')
+          .in('action', ['UPLOAD_MASTER_KML', 'UPDATE_MASTER_KML'])
+          .order('created_at', { ascending: false })
+          .limit(100)
+      ]);
 
-      if (error) {
-        throw error;
+      if (storageRes.error) {
+        throw storageRes.error;
       }
 
-      // Filter agar folder atau file tersembunyi tidak masuk
-      const fileList = (data || []).filter(item => item.name && !item.name.startsWith('.'));
+      // Filter agar folder atau file tersembunyi / metadata internal tidak masuk
+      const fileList = (storageRes.data || []).filter(
+        item => item.name && !item.name.startsWith('.') && !item.name.startsWith('_')
+      );
+
+      // Gabungkan metadata dari file meta dan activity_logs
+      const combinedMeta = { ...metaRes };
+      if (logsRes.data && Array.isArray(logsRes.data)) {
+        logsRes.data.forEach(log => {
+          const fn = log.metadata?.fileName;
+          if (fn && !combinedMeta[fn]) {
+            combinedMeta[fn] = {
+              updatedBy: log.user_name || log.username,
+              username: log.username,
+              updatedAt: log.created_at
+            };
+          }
+        });
+      }
+
+      setFileMetadata(combinedMeta);
       setFiles(fileList);
     } catch (err) {
       console.error("Gagal memuat file master:", err);
@@ -115,6 +176,8 @@ export default function MasterKmlModal({ isOpen, onClose, onPlotToMap }) {
 
     const fileName = customName || file.name;
     const isUpdate = !!customName;
+    const user = getActiveUser();
+    const actorName = user?.name || user?.nama_lengkap || user?.username || 'Denizar';
 
     setUploadProgress({ fileName, isUploading: true });
     try {
@@ -133,9 +196,37 @@ export default function MasterKmlModal({ isOpen, onClose, onPlotToMap }) {
         throw error;
       }
 
+      // Update metadata updater & simpan ke storage
+      const newMeta = {
+        ...fileMetadata,
+        [fileName]: {
+          updatedBy: actorName,
+          username: user?.username || 'user',
+          updatedAt: new Date().toISOString()
+        }
+      };
+      setFileMetadata(newMeta);
+      await saveKmlMetadata(newMeta);
+
+      // Catat ke Log Activity Supabase
+      await logActivity({
+        module: 'Master KML',
+        action: isUpdate ? 'UPDATE_MASTER_KML' : 'UPLOAD_MASTER_KML',
+        description: isUpdate 
+          ? `Pengguna ${actorName} memperbarui file master KML/KMZ: "${fileName}" (${formatFileSize(file.size)})`
+          : `Pengguna ${actorName} mengunggah file master KML/KMZ baru: "${fileName}" (${formatFileSize(file.size)})`,
+        metadata: {
+          fileName,
+          fileSize: formatFileSize(file.size),
+          fileBytes: file.size,
+          isUpdate
+        },
+        actor: user
+      });
+
       showToast('success', isUpdate 
-        ? `File "${fileName}" berhasil diperbarui!` 
-        : `File "${fileName}" berhasil diupload ke Master KML!`
+        ? `File "${fileName}" berhasil diperbarui oleh ${actorName}!` 
+        : `File "${fileName}" berhasil diupload oleh ${actorName} ke Master KML!`
       );
 
       // Refresh daftar file
@@ -176,6 +267,9 @@ export default function MasterKmlModal({ isOpen, onClose, onPlotToMap }) {
 
   // Download file
   const handleDownload = async (item) => {
+    const user = getActiveUser();
+    const actorName = user?.name || user?.nama_lengkap || user?.username || 'User';
+
     try {
       const { data, error } = await supabase.storage
         .from(BUCKET_NAME)
@@ -194,11 +288,31 @@ export default function MasterKmlModal({ isOpen, onClose, onPlotToMap }) {
       URL.revokeObjectURL(url);
 
       showToast('info', `Mendownload ${item.name}...`);
+
+      // Catat ke Log Activity Supabase
+      logActivity({
+        module: 'Master KML',
+        action: 'DOWNLOAD_MASTER_KML',
+        description: `Pengguna ${actorName} mengunduh file master KML/KMZ: "${item.name}"`,
+        metadata: {
+          fileName: item.name
+        },
+        actor: user
+      });
     } catch (err) {
       // Fallback ke Public URL
       const { data: pubData } = supabase.storage.from(BUCKET_NAME).getPublicUrl(item.name);
       if (pubData?.publicUrl) {
         window.open(pubData.publicUrl, '_blank');
+        logActivity({
+          module: 'Master KML',
+          action: 'DOWNLOAD_MASTER_KML',
+          description: `Pengguna ${actorName} mengunduh via link publik file master KML/KMZ: "${item.name}"`,
+          metadata: {
+            fileName: item.name
+          },
+          actor: user
+        });
       } else {
         showToast('error', 'Gagal mengunduh file: ' + err.message);
       }
@@ -208,6 +322,9 @@ export default function MasterKmlModal({ isOpen, onClose, onPlotToMap }) {
   // Tampilkan file KML/KMZ ke peta
   const handleShowOnMap = async (item) => {
     setLoadingMapFile(item.name);
+    const user = getActiveUser();
+    const actorName = user?.name || user?.nama_lengkap || user?.username || 'User';
+
     try {
       const { data, error } = await supabase.storage
         .from(BUCKET_NAME)
@@ -225,6 +342,17 @@ export default function MasterKmlModal({ isOpen, onClose, onPlotToMap }) {
         });
       }
 
+      // Catat ke Log Activity Supabase
+      logActivity({
+        module: 'Master KML',
+        action: 'VIEW_MASTER_KML',
+        description: `Pengguna ${actorName} menampilkan layer file master "${item.name}" ke Peta Sebaran Pelanggan`,
+        metadata: {
+          fileName: item.name
+        },
+        actor: user
+      });
+
       onClose();
     } catch (err) {
       console.error("Gagal menampilkan KML ke peta:", err);
@@ -236,10 +364,24 @@ export default function MasterKmlModal({ isOpen, onClose, onPlotToMap }) {
 
   // Salin Link Publik
   const handleCopyLink = (item) => {
+    const user = getActiveUser();
+    const actorName = user?.name || user?.nama_lengkap || user?.username || 'User';
+
     const { data: pubData } = supabase.storage.from(BUCKET_NAME).getPublicUrl(item.name);
     if (pubData?.publicUrl) {
       navigator.clipboard.writeText(pubData.publicUrl);
       showToast('success', 'Link download publik disalin ke clipboard!');
+
+      // Catat ke Log Activity Supabase
+      logActivity({
+        module: 'Master KML',
+        action: 'SHARE_MASTER_KML',
+        description: `Pengguna ${actorName} menyalin link download publik file master "${item.name}"`,
+        metadata: {
+          fileName: item.name
+        },
+        actor: user
+      });
     }
   };
 
@@ -248,12 +390,32 @@ export default function MasterKmlModal({ isOpen, onClose, onPlotToMap }) {
     const confirmDelete = window.confirm(`Apakah Anda yakin ingin menghapus file "${item.name}" dari data master?`);
     if (!confirmDelete) return;
 
+    const user = getActiveUser();
+    const actorName = user?.name || user?.nama_lengkap || user?.username || 'User';
+
     try {
       const { error } = await supabase.storage
         .from(BUCKET_NAME)
         .remove([item.name]);
 
       if (error) throw error;
+
+      // Hapus dari metadata lokal & simpan
+      const newMeta = { ...fileMetadata };
+      delete newMeta[item.name];
+      setFileMetadata(newMeta);
+      await saveKmlMetadata(newMeta);
+
+      // Catat ke Log Activity Supabase
+      await logActivity({
+        module: 'Master KML',
+        action: 'DELETE_MASTER_KML',
+        description: `Pengguna ${actorName} menghapus file master KML/KMZ: "${item.name}"`,
+        metadata: {
+          fileName: item.name
+        },
+        actor: user
+      });
 
       showToast('success', `File "${item.name}" berhasil dihapus.`);
       setFiles(prev => prev.filter(f => f.name !== item.name));
@@ -449,6 +611,10 @@ export default function MasterKmlModal({ isOpen, onClose, onPlotToMap }) {
                 const relTime = getRelativeTime(updatedIso);
                 const isUpdatingThis = uploadProgress?.fileName === item.name;
 
+                // Nama user yang terakhir update (hanya jika ada riwayat update nyata)
+                const metaInfo = fileMetadata[item.name];
+                const updaterName = metaInfo?.updatedBy || null;
+
                 return (
                   <div
                     key={item.id || item.name}
@@ -476,14 +642,28 @@ export default function MasterKmlModal({ isOpen, onClose, onPlotToMap }) {
                           </span>
                         </div>
 
-                        {/* WAKTU TERAKHIR UPDATE */}
-                        <div className="flex items-center gap-2 mt-1 flex-wrap text-[11px] text-slate-500">
+                        {/* WAKTU TERAKHIR UPDATE (BARIS 1) */}
+                        <div className="flex items-center gap-1.5 mt-1 text-[11px] text-slate-500">
                           <span className="inline-flex items-center gap-1 font-medium text-slate-600">
-                            <Icon name="clock" size={12} className="text-blue-500" />
+                            <Icon name="clock" size={12} className="text-blue-500 shrink-0" />
                             Terakhir di-update: <strong className="text-slate-800">{formattedDate}</strong>
                           </span>
+                        </div>
+
+                        {/* USER PENGUPDATE & RELATIF WAKTU (BARIS 2 DI BAWAHNYA) */}
+                        <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-slate-500">
+                          <span>oleh</span>
+                          {updaterName ? (
+                            <strong className="text-slate-700 bg-slate-100 hover:bg-slate-200/80 px-2 py-0.5 rounded-md text-[10.5px] font-bold border border-slate-200/80 inline-flex items-center gap-1 shadow-2xs transition-colors">
+                              <Icon name="user" size={10} className="text-blue-600 shrink-0" />
+                              {updaterName}
+                            </strong>
+                          ) : (
+                            <span className="text-slate-400 font-semibold italic text-[11px]">-</span>
+                          )}
+
                           {relTime && (
-                            <span className="text-[10px] font-semibold text-blue-600 bg-blue-50 border border-blue-100 px-1.5 py-0.2 rounded">
+                            <span className="text-[10px] font-semibold text-blue-600 bg-blue-50 border border-blue-100 px-1.5 py-0.2 rounded ml-0.5">
                               ({relTime})
                             </span>
                           )}
@@ -532,6 +712,15 @@ export default function MasterKmlModal({ isOpen, onClose, onPlotToMap }) {
                       >
                         <Icon name="download" size={14} className="text-slate-500" />
                         <span className="hidden sm:inline">Download</span>
+                      </button>
+
+                      {/* Tombol Salin Link Publik */}
+                      <button
+                        onClick={() => handleCopyLink(item)}
+                        className="p-1.5 rounded-xl text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-all"
+                        title="Salin tautan download publik"
+                      >
+                        <Icon name="link" size={15} />
                       </button>
 
                       {/* Tombol Hapus */}

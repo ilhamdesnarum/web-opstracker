@@ -130,6 +130,11 @@ export const PoReleaseModal = ({
   const [isManageModalOpen, setIsManageModalOpen] = useState(false);
   const [poToEdit, setPoToEdit] = useState(null);
 
+  // ODP Lookup Map ter-memoize untuk O(1) matching cepat
+  const odpLookupMap = useMemo(() => {
+    return odpData instanceof Map ? odpData : buildOdpLookupMap(odpData);
+  }, [odpData]);
+
   // Pelanggan yang stasiunnya cocok dengan modal ini
   const matchedStationCusts = useMemo(() => {
     if (!stasiun) return [];
@@ -172,7 +177,7 @@ export const PoReleaseModal = ({
       const totHp = hpReg + hpPerc;
 
       // 1. Cari pelanggan aktual yang match dengan PO ini
-      const poCustomers = matchedStationCusts.filter(c => matchCustomerToPo(po, c, odpData));
+      const poCustomers = matchedStationCusts.filter(c => matchCustomerToPo(po, c, odpLookupMap));
 
       let totAkt = 0;
       let hcAkt = 0;
@@ -298,7 +303,7 @@ export const PoReleaseModal = ({
     // Jika drilldown dari baris PO tertentu, filter pelanggan milik PO tersebut
     let baseList = matchedStationCusts;
     if (drilldownPo) {
-      const poMatched = matchedStationCusts.filter(c => matchCustomerToPo(drilldownPo, c, odpData));
+      const poMatched = matchedStationCusts.filter(c => matchCustomerToPo(drilldownPo, c, odpLookupMap));
       if (poMatched.length > 0) {
         baseList = poMatched;
       }

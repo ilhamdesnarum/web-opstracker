@@ -2007,7 +2007,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
             )}
             {visitedTabs.has('peta-pelanggan') && (
               <div className={activeTab === 'peta-pelanggan' ? 'w-full flex-1 flex flex-col h-full min-h-0' : 'hidden'}>
-                <CustomerMapView data={data} />
+                <CustomerMapView data={data} currentUser={currentUser} />
               </div>
             )}
             {visitedTabs.has('okupansi') && (
@@ -2065,7 +2065,11 @@ function App({ currentUser: propCurrentUser, onLogout }) {
             )}
             {visitedTabs.has('pre-register') && (
               <div className={activeTab === 'pre-register' ? 'w-full' : 'hidden'}>
-                <PreRegisterPortalView />
+                <PreRegisterPortalView
+                  pelangganData={data.pelangganData}
+                  odpData={data.odpData}
+                  onGoToCoverage={handleGoToCoverage}
+                />
               </div>
             )}
             {visitedTabs.has('user-management') && userRole === 'admin' && (

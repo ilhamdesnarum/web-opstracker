@@ -116,9 +116,8 @@ const MONTH_NAMES = [
 const DAY_NAMES = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 
 export default function ActivationCalendarTable({ pelangganData = [], onGoToDatabase }) {
-  const now = new Date();
-  const [currentYear, setCurrentYear] = useState(() => now.getFullYear());
-  const [currentMonth, setCurrentMonth] = useState(() => now.getMonth()); // 0-11
+  const [currentYear, setCurrentYear] = useState(() => new Date().getFullYear());
+  const [currentMonth, setCurrentMonth] = useState(() => new Date().getMonth()); // 0-11
   const [selectedCell, setSelectedCell] = useState(null); // Modal detail sel
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -154,8 +153,9 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
 
   // String tanggal hari ini (YYYY-MM-DD)
   const todayStr = useMemo(() => {
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  }, [now]);
+    const t = new Date();
+    return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+  }, []);
 
 
   // Daftar hari dalam bulan terpilih
@@ -179,7 +179,30 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
     return days;
   }, [currentYear, currentMonth, daysInMonth, todayStr]);
 
-  // Kalkulasi matriks aktivasi per stasiun per tanggal
+  // Pre-index pelanggan aktif sekali saja (hindari looping 12.670 data & date parsing saat ganti bulan kalender)
+  const stationsSet = useMemo(() => new Set(STATIONS_ORDER), []);
+
+  const preIndexedActiveCustomers = useMemo(() => {
+    const result = [];
+    (pelangganData || []).forEach(item => {
+      if (!isCustomerActive(item)) return;
+      const tAkt = standardizeDate(item.tglAktivasi);
+      if (!tAkt) return;
+
+      const st = normalizeStation(item.stasiun);
+      if (!stationsSet.has(st)) return;
+
+      result.push({
+        raw: item,
+        tAkt,
+        monthPrefix: tAkt.slice(0, 7),
+        st
+      });
+    });
+    return result;
+  }, [pelangganData, stationsSet]);
+
+  // Kalkulasi matriks aktivasi per stasiun per tanggal (O(M) di mana M hanya data aktif pada bulan berjalan)
   const { matrixData, stationTotals, dailyTotals, grandTotal, maxCellCount } = useMemo(() => {
     const matrix = {};
     const stTotals = {};
@@ -199,16 +222,17 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
     let totalAll = 0;
     let maxCell = 0;
 
-    (pelangganData || []).forEach(item => {
-      if (!isCustomerActive(item)) return;
-      const tAkt = standardizeDate(item.tglAktivasi);
-      if (!tAkt) return;
+    const targetMonthPrefix = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}`;
 
-      const st = normalizeStation(item.stasiun);
-      if (!STATIONS_ORDER.includes(st)) return;
+    for (let i = 0; i < preIndexedActiveCustomers.length; i++) {
+      const item = preIndexedActiveCustomers[i];
+      if (item.monthPrefix !== targetMonthPrefix) continue;
+
+      const st = item.st;
+      const tAkt = item.tAkt;
 
       if (matrix[st] && matrix[st][tAkt]) {
-        matrix[st][tAkt].push(item);
+        matrix[st][tAkt].push(item.raw);
         stTotals[st] = (stTotals[st] || 0) + 1;
         dayTotals[tAkt] = (dayTotals[tAkt] || 0) + 1;
         totalAll++;
@@ -217,7 +241,7 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
           maxCell = matrix[st][tAkt].length;
         }
       }
-    });
+    }
 
     return {
       matrixData: matrix,
@@ -226,7 +250,7 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
       grandTotal: totalAll,
       maxCellCount: maxCell
     };
-  }, [pelangganData, daysList]);
+  }, [preIndexedActiveCustomers, daysList, currentYear, currentMonth]);
 
   // Kalkulasi data visualisasi grafik batang samar pada background tabel
   const bgChartData = useMemo(() => {

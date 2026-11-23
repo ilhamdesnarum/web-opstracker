@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useDeferredValue, useCallback } from 'react';
 import ReactDOM from 'react-dom';
 import Icon from './Icon';
 import { supabase } from '../supabaseClient';
@@ -34,6 +34,206 @@ const STASIUN_LIST = [
   'Weleri'
 ];
 
+// Cache singleton format waktu audit log agar rendering ribuan baris super cepat
+const INDO_MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+const logTimeCache = new Map();
+
+function formatLogTime(dateStr) {
+  if (!dateStr) return { formatted: '-', relative: '' };
+
+  let entry = logTimeCache.get(dateStr);
+  if (!entry) {
+    const d = new Date(dateStr);
+    if (isNaN(d.getTime())) {
+      entry = { timestamp: 0, formatted: String(dateStr) };
+    } else {
+      const day = d.getDate();
+      const month = INDO_MONTHS_SHORT[d.getMonth()] || '';
+      const year = d.getFullYear();
+      const hours = String(d.getHours()).padStart(2, '0');
+      const minutes = String(d.getMinutes()).padStart(2, '0');
+      entry = {
+        timestamp: d.getTime(),
+        formatted: `${day} ${month} ${year}, ${hours}:${minutes} WIB`
+      };
+    }
+    if (logTimeCache.size > 3000) logTimeCache.clear();
+    logTimeCache.set(dateStr, entry);
+  }
+
+  if (!entry.timestamp) return { formatted: entry.formatted, relative: '' };
+
+  const diffMs = Date.now() - entry.timestamp;
+  const diffMins = Math.floor(diffMs / 60000);
+  const diffHours = Math.floor(diffMins / 60);
+  const diffDays = Math.floor(diffHours / 24);
+
+  let relative = '';
+  if (diffMins < 1) relative = 'Baru saja';
+  else if (diffMins < 60) relative = `${diffMins} mnt lalu`;
+  else if (diffHours < 24) relative = `${diffHours} jam lalu`;
+  else if (diffDays === 1) relative = 'Kemarin';
+  else if (diffDays < 7) relative = `${diffDays} hari lalu`;
+  else relative = `${Math.floor(diffDays / 7)} mgg lalu`;
+
+  return { formatted: entry.formatted, relative };
+}
+
+function colorizeJsonValue(val) {
+  const trimmed = (val || '').trim();
+  if (trimmed.startsWith('"')) {
+    return <span className="text-emerald-300">{val}</span>;
+  }
+  if (trimmed.startsWith('true') || trimmed.startsWith('false')) {
+    return <span className="text-purple-400 font-bold">{val}</span>;
+  }
+  if (trimmed.startsWith('null')) {
+    return <span className="text-rose-400 font-bold">{val}</span>;
+  }
+  if (trimmed !== '' && !isNaN(Number(trimmed.replace(',', '')))) {
+    return <span className="text-amber-300 font-semibold">{val}</span>;
+  }
+  return <span className="text-slate-300">{val}</span>;
+}
+
+function renderJsonCodeView(obj) {
+  let safeObj = obj;
+  if (typeof obj === 'string') {
+    try {
+      safeObj = JSON.parse(obj);
+    } catch {
+      safeObj = { raw: obj };
+    }
+  } else if (!obj || typeof obj !== 'object') {
+    safeObj = { value: obj };
+  }
+
+  const jsonStr = JSON.stringify(safeObj, null, 2) || '{}';
+  const lines = jsonStr.split('\n');
+
+  return (
+    <div className="flex font-mono text-xs">
+      {/* Line numbers */}
+      <div className="select-none text-slate-500 pr-3.5 text-right border-r border-slate-700/80 shrink-0 font-mono">
+        {lines.map((_, i) => (
+          <div key={i}>{i + 1}</div>
+        ))}
+      </div>
+      {/* Code content */}
+      <div className="pl-3.5 overflow-x-auto flex-1 font-mono">
+        {lines.map((line, i) => {
+          const keyMatch = line.match(/^(\s*)(".*?")(\s*:\s*)(.*)$/);
+          if (keyMatch) {
+            const [, indent, key, colon, val] = keyMatch;
+            return (
+              <div key={i} className="whitespace-pre">
+                {indent}
+                <span className="text-sky-300 font-semibold">{key}</span>
+                <span className="text-slate-400">{colon}</span>
+                {colorizeJsonValue(val)}
+              </div>
+            );
+          }
+          return (
+            <div key={i} className="whitespace-pre text-slate-300">
+              {line}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function getRoleBadge(role) {
+  switch (role) {
+    case 'admin':
+      return { label: 'Admin', className: 'bg-purple-50 text-purple-700 border-purple-200' };
+    case 'supervisor':
+      return { label: 'Supervisor', className: 'bg-indigo-50 text-indigo-700 border-indigo-200' };
+    case 'team_leader':
+      return { label: 'Team Leader', className: 'bg-blue-50 text-blue-700 border-blue-200' };
+    case 'helpdesk':
+      return { label: 'Helpdesk', className: 'bg-amber-50 text-amber-700 border-amber-200' };
+    default:
+      return { label: role || '-', className: 'bg-slate-50 text-slate-700 border-slate-200' };
+  }
+}
+
+function getSektorBadge(sektor) {
+  switch (sektor) {
+    case 'Barat':
+      return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+    case 'Tengah':
+      return 'bg-blue-50 text-blue-700 border-blue-200';
+    case 'Timur':
+      return 'bg-orange-50 text-orange-700 border-orange-200';
+    default:
+      return 'bg-slate-100 text-slate-700 border-slate-200';
+  }
+}
+
+function getLogActionBadge(action) {
+  const actionStr = typeof action === 'string' ? action : String(action || '-');
+  const safeLabel = actionStr.replace(/_/g, ' ');
+
+  switch (actionStr) {
+    case 'LOGIN':
+      return { label: 'Login', icon: 'log-in', className: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+    case 'LOGOUT':
+      return { label: 'Logout', icon: 'log-out', className: 'bg-slate-100 text-slate-600 border-slate-200' };
+    case 'SYSTEM_SETUP':
+      return { label: 'System Setup', icon: 'settings', className: 'bg-purple-50 text-purple-700 border-purple-200' };
+    case 'USER_MANAGEMENT':
+      return { label: 'User Management', icon: 'user-check', className: 'bg-blue-50 text-blue-700 border-blue-200' };
+    case 'UPDATE_STATUS':
+      return { label: 'Update Status', icon: 'toggle-left', className: 'bg-amber-50 text-amber-700 border-amber-200' };
+    case 'DELETE_USER':
+    case 'DELETE_PETUGAS':
+    case 'HAPUS_PELANGGAN':
+      return { label: safeLabel, icon: 'trash-2', className: 'bg-rose-50 text-rose-700 border-rose-200' };
+    case 'UPDATE_PELANGGAN':
+    case 'UPDATE_PETUGAS':
+      return { label: safeLabel, icon: 'edit', className: 'bg-cyan-50 text-cyan-700 border-cyan-200' };
+    case 'MASS_UPDATE_PELANGGAN':
+      return { label: 'Mass Update Pelanggan', icon: 'layers', className: 'bg-indigo-50 text-indigo-700 border-indigo-200' };
+    case 'TAMBAH_PELANGGAN':
+      return { label: 'Tambah Pelanggan', icon: 'user-plus', className: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+    case 'SYNC_PARTNER_CANCEL':
+      return { label: 'Sync Partner Batal', icon: 'refresh-cw', className: 'bg-rose-50 text-rose-700 border-rose-200' };
+    case 'SYNC_PARTNER_AKTIF':
+      return { label: 'Sync Partner Aktif', icon: 'check-circle-2', className: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+    case 'SYNC_PARTNER_NEW':
+      return { label: 'Sync Partner Baru', icon: 'user-plus', className: 'bg-blue-50 text-blue-700 border-blue-200' };
+    case 'SYNC_PARTNER_DISMANTLE':
+      return { label: 'Sync Partner Dismantle', icon: 'wrench', className: 'bg-orange-50 text-orange-700 border-orange-200' };
+    case 'SYNC_PARTNER_SALES':
+      return { label: 'Sync Partner Sales', icon: 'users', className: 'bg-cyan-50 text-cyan-700 border-cyan-200' };
+    case 'SYNC_PARTNER_DATA':
+      return { label: 'Sync Partner Data', icon: 'refresh-cw', className: 'bg-purple-50 text-purple-700 border-purple-200' };
+    default:
+      return { label: safeLabel, icon: 'activity', className: 'bg-slate-100 text-slate-700 border-slate-200' };
+  }
+}
+
+function getLogModuleBadge(module) {
+  const modStr = typeof module === 'string' ? module : String(module || 'Umum');
+  switch (modStr) {
+    case 'Kelola Pengguna':
+    case 'Management User':
+      return 'bg-blue-50 text-blue-700 border-blue-200';
+    case 'Autentikasi':
+    case 'Auth':
+      return 'bg-indigo-50 text-indigo-700 border-indigo-200';
+    case 'Data Pelanggan':
+      return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+    case 'Monitoring Tim':
+      return 'bg-cyan-50 text-cyan-700 border-cyan-200';
+    default:
+      return 'bg-slate-100 text-slate-700 border-slate-200';
+  }
+}
+
 export default function UserManagementView({ currentUser }) {
   // Guard proteksi hak akses: Hanya Administrator yang berhak mengakses
   const isSuperAdmin = currentUser?.role === 'admin';
@@ -48,6 +248,7 @@ export default function UserManagementView({ currentUser }) {
 
   // Activity Logs State
   const [activityLogs, setActivityLogs] = useState([]);
+  const [totalLogsCount, setTotalLogsCount] = useState(0);
   const [isLogsLoading, setIsLogsLoading] = useState(false);
   const [logPage, setLogPage] = useState(1);
   const logItemsPerPage = 15;
@@ -93,7 +294,7 @@ export default function UserManagementView({ currentUser }) {
   };
 
   // 1. Fetch Users dari Supabase
-  const fetchUsers = async () => {
+  const fetchUsers = useCallback(async () => {
     setIsLoading(true);
     try {
       const { data, error } = await supabase
@@ -113,51 +314,79 @@ export default function UserManagementView({ currentUser }) {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
-  // 2. Fetch Activity Logs dari Supabase (Tanpa Batas)
-  const fetchActivityLogs = async () => {
+  // 2. Fetch Activity Logs dari Supabase (Capped to 300 recent logs on-demand)
+  const fetchActivityLogs = useCallback(async (forceRefresh = false) => {
     setIsLogsLoading(true);
     try {
-      let allLogs = [];
-      let start = 0;
-      const limit = 1000;
-      let hasMore = true;
+      const { data, count, error } = await supabase
+        .from('activity_logs')
+        .select('*', { count: 'exact' })
+        .order('created_at', { ascending: false })
+        .limit(300);
 
-      while (hasMore) {
-        const { data, error } = await supabase
-          .from('activity_logs')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .range(start, start + limit - 1);
+      if (error) throw error;
 
-        if (error) throw error;
-
-        if (data && data.length > 0) {
-          allLogs = allLogs.concat(data);
-        }
-
-        if (!data || data.length < limit) {
-          hasMore = false;
-        } else {
-          start += limit;
-        }
+      setActivityLogs(data || []);
+      if (typeof count === 'number') {
+        setTotalLogsCount(count);
+      } else if (data) {
+        setTotalLogsCount(data.length);
       }
-
-      setActivityLogs(allLogs);
     } catch (err) {
       console.error('Fetch activity logs error:', err);
       showToast('Terjadi kesalahan memuat log: ' + err.message, 'error');
     } finally {
       setIsLogsLoading(false);
     }
+  }, []);
+
+  // Handler muat lebih banyak log secara bertahap (paging chunk 200)
+  const handleLoadMoreLogs = async () => {
+    if (isLogsLoading) return;
+    setIsLogsLoading(true);
+    try {
+      const start = activityLogs.length;
+      const limit = 200;
+      const { data, error } = await supabase
+        .from('activity_logs')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .range(start, start + limit - 1);
+
+      if (error) throw error;
+      if (data && data.length > 0) {
+        setActivityLogs(prev => [...prev, ...data]);
+      }
+    } catch (err) {
+      console.error('Load more logs error:', err);
+      showToast('Gagal memuat log tambahan: ' + err.message, 'error');
+    } finally {
+      setIsLogsLoading(false);
+    }
   };
 
+  // Muat data users saat pertama kali masuk + count exact hemat bandwidth
   useEffect(() => {
     if (!isSuperAdmin) return;
     fetchUsers();
-    fetchActivityLogs();
-  }, [isSuperAdmin]);
+    supabase
+      .from('activity_logs')
+      .select('*', { count: 'exact', head: true })
+      .then(({ count }) => {
+        if (typeof count === 'number') setTotalLogsCount(count);
+      })
+      .catch(() => {});
+  }, [isSuperAdmin, fetchUsers]);
+
+  // Muat data activity logs secara lazy HANYA saat tab 'logs' dibuka pertama kali
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    if (activeMainTab === 'logs' && activityLogs.length === 0 && !isLogsLoading) {
+      fetchActivityLogs();
+    }
+  }, [isSuperAdmin, activeMainTab, activityLogs.length, isLogsLoading, fetchActivityLogs]);
 
   // Helper Mencatat Log Aktivitas ke Supabase
   const logActivity = async (action, description, metadata = null) => {
@@ -391,233 +620,78 @@ export default function UserManagementView({ currentUser }) {
     userStatusFilter !== 'all'
   );
 
-  // Filter Data
-  const filteredUsers = useMemo(() => {
-    return usersData.filter(u => {
-      const q = userSearch.toLowerCase().trim();
-      const matchSearch = !q ||
-        (u.username && u.username.toLowerCase().includes(q)) ||
-        (u.name && u.name.toLowerCase().includes(q)) ||
-        (u.role && u.role.toLowerCase().includes(q)) ||
-        (u.sektor && u.sektor.toLowerCase().includes(q)) ||
-        (u.stasiun && u.stasiun.toLowerCase().includes(q));
+  const deferredUserSearch = useDeferredValue(userSearch);
 
-      const matchRole = userRoleFilter === 'all' ||
-        (userRoleFilter === 'leader' ? (u.role === 'team_leader' || u.role === 'supervisor') : u.role === userRoleFilter);
-      const matchSektor = userSektorFilter === 'all' || (u.sektor || 'Semua') === userSektorFilter;
-      const matchStasiun = userStasiunFilter === 'all' || (u.stasiun || 'Semua') === userStasiunFilter;
-      const matchStatus = userStatusFilter === 'all' || (u.status || 'active') === userStatusFilter;
-
-      return matchSearch && matchRole && matchSektor && matchStasiun && matchStatus;
+  // Pre-index lowercase search string untuk setiap user agar filter instan
+  const userSearchMap = useMemo(() => {
+    const map = new Map();
+    usersData.forEach(u => {
+      const str = [u.username, u.name, u.role, u.sektor, u.stasiun].filter(Boolean).join(' ').toLowerCase();
+      map.set(u.id, str);
     });
-  }, [usersData, userSearch, userRoleFilter, userSektorFilter, userStasiunFilter, userStatusFilter]);
+    return map;
+  }, [usersData]);
 
-  // KPIs
-  const totalUsersCount = usersData.length;
-  const activeUsersCount = usersData.filter(u => (u.status || 'active') === 'active').length;
-  const inactiveUsersCount = usersData.filter(u => u.status === 'inactive').length;
-  const tlUsersCount = usersData.filter(u => u.role === 'team_leader').length;
-  const spvUsersCount = usersData.filter(u => u.role === 'supervisor').length;
-  const leaderUsersCount = tlUsersCount + spvUsersCount;
-  const helpdeskUsersCount = usersData.filter(u => u.role === 'helpdesk').length;
-  const adminUsersCount = usersData.filter(u => u.role === 'admin').length;
+  // Filter Data Pengguna (60 FPS non-blocking)
+  const filteredUsers = useMemo(() => {
+    const q = deferredUserSearch.toLowerCase().trim();
+    return usersData.filter(u => {
+      if (q) {
+        const searchStr = userSearchMap.get(u.id) || '';
+        if (!searchStr.includes(q)) return false;
+      }
 
-  // Pagination
+      if (userRoleFilter !== 'all') {
+        const matchRole = userRoleFilter === 'leader'
+          ? (u.role === 'team_leader' || u.role === 'supervisor')
+          : u.role === userRoleFilter;
+        if (!matchRole) return false;
+      }
+
+      if (userSektorFilter !== 'all' && (u.sektor || 'Semua') !== userSektorFilter) return false;
+      if (userStasiunFilter !== 'all' && (u.stasiun || 'Semua') !== userStasiunFilter) return false;
+      if (userStatusFilter !== 'all' && (u.status || 'active') !== userStatusFilter) return false;
+
+      return true;
+    });
+  }, [usersData, deferredUserSearch, userSearchMap, userRoleFilter, userSektorFilter, userStasiunFilter, userStatusFilter]);
+
+  // Single-pass memoized KPIs
+  const kpiStats = useMemo(() => {
+    let active = 0;
+    let inactive = 0;
+    let tl = 0;
+    let spv = 0;
+    let helpdesk = 0;
+    let admin = 0;
+    const len = usersData.length;
+    for (let i = 0; i < len; i++) {
+      const u = usersData[i];
+      if ((u.status || 'active') === 'active') active++;
+      else inactive++;
+
+      if (u.role === 'team_leader') tl++;
+      else if (u.role === 'supervisor') spv++;
+      else if (u.role === 'helpdesk') helpdesk++;
+      else if (u.role === 'admin') admin++;
+    }
+    return {
+      total: len,
+      active,
+      inactive,
+      tl,
+      spv,
+      leader: tl + spv,
+      helpdesk,
+      admin
+    };
+  }, [usersData]);
+
+  // Pagination Users
   const totalPages = Math.ceil(filteredUsers.length / userItemsPerPage) || 1;
   const safePage = Math.min(Math.max(1, userPage), totalPages);
   const startIndex = (safePage - 1) * userItemsPerPage;
   const paginatedUsers = filteredUsers.slice(startIndex, startIndex + userItemsPerPage);
-
-  const getRoleBadge = (role) => {
-    switch (role) {
-      case 'admin':
-        return { label: 'Admin', className: 'bg-purple-50 text-purple-700 border-purple-200' };
-      case 'supervisor':
-        return { label: 'Supervisor', className: 'bg-indigo-50 text-indigo-700 border-indigo-200' };
-      case 'team_leader':
-        return { label: 'Team Leader', className: 'bg-blue-50 text-blue-700 border-blue-200' };
-      case 'helpdesk':
-        return { label: 'Helpdesk', className: 'bg-amber-50 text-amber-700 border-amber-200' };
-      default:
-        return { label: role || '-', className: 'bg-slate-50 text-slate-700 border-slate-200' };
-    }
-  };
-
-  const getSektorBadge = (sektor) => {
-    switch (sektor) {
-      case 'Barat':
-        return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-      case 'Tengah':
-        return 'bg-blue-50 text-blue-700 border-blue-200';
-      case 'Timur':
-        return 'bg-orange-50 text-orange-700 border-orange-200';
-      default:
-        return 'bg-slate-100 text-slate-700 border-slate-200';
-    }
-  };
-
-  // Helpers Log Aktivitas
-  const formatLogTime = (dateStr) => {
-    if (!dateStr) return { formatted: '-', relative: '' };
-    try {
-      const d = new Date(dateStr);
-      if (isNaN(d.getTime())) return { formatted: String(dateStr), relative: '' };
-      const now = new Date();
-      const diffMs = now - d;
-      const diffMins = Math.floor(diffMs / 60000);
-      const diffHours = Math.floor(diffMins / 60);
-      const diffDays = Math.floor(diffHours / 24);
-
-      let relative = '';
-      if (diffMins < 1) relative = 'Baru saja';
-      else if (diffMins < 60) relative = `${diffMins} mnt lalu`;
-      else if (diffHours < 24) relative = `${diffHours} jam lalu`;
-      else if (diffDays === 1) relative = 'Kemarin';
-      else if (diffDays < 7) relative = `${diffDays} hari lalu`;
-      else relative = `${Math.floor(diffDays / 7)} mgg lalu`;
-
-      const datePart = d.toLocaleDateString('id-ID', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-        timeZone: 'Asia/Jakarta'
-      });
-      const hours = String(d.getHours()).padStart(2, '0');
-      const minutes = String(d.getMinutes()).padStart(2, '0');
-      const formatted = `${datePart}, ${hours}:${minutes} WIB`;
-
-      return { formatted, relative };
-    } catch {
-      return { formatted: String(dateStr || '-'), relative: '' };
-    }
-  };
-
-  const colorizeJsonValue = (val) => {
-    const trimmed = (val || '').trim();
-    if (trimmed.startsWith('"')) {
-      return <span className="text-emerald-300">{val}</span>;
-    }
-    if (trimmed.startsWith('true') || trimmed.startsWith('false')) {
-      return <span className="text-purple-400 font-bold">{val}</span>;
-    }
-    if (trimmed.startsWith('null')) {
-      return <span className="text-rose-400 font-bold">{val}</span>;
-    }
-    if (trimmed !== '' && !isNaN(Number(trimmed.replace(',', '')))) {
-      return <span className="text-amber-300 font-semibold">{val}</span>;
-    }
-    return <span className="text-slate-300">{val}</span>;
-  };
-
-  const renderJsonCodeView = (obj) => {
-    let safeObj = obj;
-    if (typeof obj === 'string') {
-      try {
-        safeObj = JSON.parse(obj);
-      } catch {
-        safeObj = { raw: obj };
-      }
-    } else if (!obj || typeof obj !== 'object') {
-      safeObj = { value: obj };
-    }
-
-    const jsonStr = JSON.stringify(safeObj, null, 2) || '{}';
-    const lines = jsonStr.split('\n');
-
-    return (
-      <div className="flex font-mono text-xs">
-        {/* Line numbers */}
-        <div className="select-none text-slate-500 pr-3.5 text-right border-r border-slate-700/80 shrink-0 font-mono">
-          {lines.map((_, i) => (
-            <div key={i}>{i + 1}</div>
-          ))}
-        </div>
-        {/* Code content */}
-        <div className="pl-3.5 overflow-x-auto flex-1 font-mono">
-          {lines.map((line, i) => {
-            const keyMatch = line.match(/^(\s*)(".*?")(\s*:\s*)(.*)$/);
-            if (keyMatch) {
-              const [, indent, key, colon, val] = keyMatch;
-              return (
-                <div key={i} className="whitespace-pre">
-                  {indent}
-                  <span className="text-sky-300 font-semibold">{key}</span>
-                  <span className="text-slate-400">{colon}</span>
-                  {colorizeJsonValue(val)}
-                </div>
-              );
-            }
-            return (
-              <div key={i} className="whitespace-pre text-slate-300">
-                {line}
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    );
-  };
-
-  const getLogActionBadge = (action) => {
-    const actionStr = typeof action === 'string' ? action : String(action || '-');
-    const safeLabel = actionStr.replace(/_/g, ' ');
-
-    switch (actionStr) {
-      case 'LOGIN':
-        return { label: 'Login', icon: 'log-in', className: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
-      case 'LOGOUT':
-        return { label: 'Logout', icon: 'log-out', className: 'bg-slate-100 text-slate-600 border-slate-200' };
-      case 'SYSTEM_SETUP':
-        return { label: 'System Setup', icon: 'settings', className: 'bg-purple-50 text-purple-700 border-purple-200' };
-      case 'USER_MANAGEMENT':
-        return { label: 'User Management', icon: 'user-check', className: 'bg-blue-50 text-blue-700 border-blue-200' };
-      case 'UPDATE_STATUS':
-        return { label: 'Update Status', icon: 'toggle-left', className: 'bg-amber-50 text-amber-700 border-amber-200' };
-      case 'DELETE_USER':
-      case 'DELETE_PETUGAS':
-      case 'HAPUS_PELANGGAN':
-        return { label: safeLabel, icon: 'trash-2', className: 'bg-rose-50 text-rose-700 border-rose-200' };
-      case 'UPDATE_PELANGGAN':
-      case 'UPDATE_PETUGAS':
-        return { label: safeLabel, icon: 'edit', className: 'bg-cyan-50 text-cyan-700 border-cyan-200' };
-      case 'MASS_UPDATE_PELANGGAN':
-        return { label: 'Mass Update Pelanggan', icon: 'layers', className: 'bg-indigo-50 text-indigo-700 border-indigo-200' };
-      case 'TAMBAH_PELANGGAN':
-        return { label: 'Tambah Pelanggan', icon: 'user-plus', className: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
-      case 'SYNC_PARTNER_CANCEL':
-        return { label: 'Sync Partner Batal', icon: 'refresh-cw', className: 'bg-rose-50 text-rose-700 border-rose-200' };
-      case 'SYNC_PARTNER_AKTIF':
-        return { label: 'Sync Partner Aktif', icon: 'check-circle-2', className: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
-      case 'SYNC_PARTNER_NEW':
-        return { label: 'Sync Partner Baru', icon: 'user-plus', className: 'bg-blue-50 text-blue-700 border-blue-200' };
-      case 'SYNC_PARTNER_DISMANTLE':
-        return { label: 'Sync Partner Dismantle', icon: 'wrench', className: 'bg-orange-50 text-orange-700 border-orange-200' };
-      case 'SYNC_PARTNER_SALES':
-        return { label: 'Sync Partner Sales', icon: 'users', className: 'bg-cyan-50 text-cyan-700 border-cyan-200' };
-      case 'SYNC_PARTNER_DATA':
-        return { label: 'Sync Partner Data', icon: 'refresh-cw', className: 'bg-purple-50 text-purple-700 border-purple-200' };
-      default:
-        return { label: safeLabel, icon: 'activity', className: 'bg-slate-100 text-slate-700 border-slate-200' };
-    }
-  };
-
-  const getLogModuleBadge = (module) => {
-    const modStr = typeof module === 'string' ? module : String(module || 'Umum');
-    switch (modStr) {
-      case 'Kelola Pengguna':
-      case 'Management User':
-        return 'bg-blue-50 text-blue-700 border-blue-200';
-      case 'Autentikasi':
-      case 'Auth':
-        return 'bg-indigo-50 text-indigo-700 border-indigo-200';
-      case 'Data Pelanggan':
-        return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-      case 'Monitoring Tim':
-        return 'bg-cyan-50 text-cyan-700 border-cyan-200';
-      default:
-        return 'bg-slate-100 text-slate-700 border-slate-200';
-    }
-  };
 
   // Activity Log Pagination
   const totalLogPages = Math.ceil(activityLogs.length / logItemsPerPage) || 1;
@@ -727,7 +801,7 @@ export default function UserManagementView({ currentUser }) {
               <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
                 activeMainTab === 'logs' ? 'bg-blue-50 text-blue-600' : 'bg-slate-200/80 text-slate-600'
               }`}>
-                {activityLogs.length}
+                {totalLogsCount || activityLogs.length}
               </span>
             </button>
           </div>
@@ -759,7 +833,7 @@ export default function UserManagementView({ currentUser }) {
             ) : (
               <button
                 type="button"
-                onClick={fetchActivityLogs}
+                onClick={() => fetchActivityLogs(true)}
                 disabled={isLogsLoading}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200/80 transition-all cursor-pointer disabled:opacity-50 outline-none focus:outline-none focus:ring-0"
                 title="Perbarui log aktivitas terbaru"
@@ -789,7 +863,7 @@ export default function UserManagementView({ currentUser }) {
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Pengguna</p>
               <p className="text-2xl font-extrabold text-slate-800 mt-1">
-                {totalUsersCount}
+                {kpiStats.total}
               </p>
             </div>
             <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shrink-0">
@@ -817,7 +891,7 @@ export default function UserManagementView({ currentUser }) {
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Leader</p>
               <p className="text-2xl font-extrabold text-blue-600 mt-1">
-                {leaderUsersCount}
+                {kpiStats.leader}
               </p>
             </div>
             <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shrink-0">
@@ -825,7 +899,7 @@ export default function UserManagementView({ currentUser }) {
             </div>
           </div>
           <p className="text-[11px] text-slate-500 mt-2 font-medium">
-            {spvUsersCount} SPV • {tlUsersCount} TL Stasiun
+            {kpiStats.spv} SPV • {kpiStats.tl} TL Stasiun
           </p>
         </button>
 
@@ -845,7 +919,7 @@ export default function UserManagementView({ currentUser }) {
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Helpdesk</p>
               <p className="text-2xl font-extrabold text-amber-600 mt-1">
-                {helpdeskUsersCount}
+                {kpiStats.helpdesk}
               </p>
             </div>
             <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-600 shrink-0">
@@ -853,7 +927,7 @@ export default function UserManagementView({ currentUser }) {
             </div>
           </div>
           <p className="text-[11px] text-slate-500 mt-2 font-medium">
-            {helpdeskUsersCount} Helpdesk • {adminUsersCount} Super Admin
+            {kpiStats.helpdesk} Helpdesk • {kpiStats.admin} Super Admin
           </p>
         </button>
 
@@ -873,7 +947,7 @@ export default function UserManagementView({ currentUser }) {
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Pengguna Aktif</p>
               <p className="text-2xl font-extrabold text-emerald-600 mt-1">
-                {activeUsersCount}
+                {kpiStats.active}
               </p>
             </div>
             <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600 shrink-0">
@@ -881,7 +955,7 @@ export default function UserManagementView({ currentUser }) {
             </div>
           </div>
           <p className="text-[11px] text-emerald-700 mt-2 font-bold">
-            {inactiveUsersCount > 0 ? `${inactiveUsersCount} user non-aktif` : '100% akun aktif dapat login'}
+            {kpiStats.inactive > 0 ? `${kpiStats.inactive} user non-aktif` : '100% akun aktif dapat login'}
           </p>
         </button>
       </div>
@@ -1344,33 +1418,52 @@ export default function UserManagementView({ currentUser }) {
         </div>
 
         {/* PAGINATION FOOTER LOGS */}
-        {totalLogPages > 1 && (
-          <div className="p-3.5 bg-slate-50/80 border-t border-slate-200/80 flex items-center justify-between text-xs text-slate-500">
-            <span>
-              Menampilkan <strong className="text-slate-700">{paginatedLogs.length}</strong> dari{' '}
-              <strong className="text-slate-700">{activityLogs.length}</strong> catatan aktivitas
-            </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={safeLogPage <= 1}
-                onClick={() => setLogPage(p => Math.max(1, p - 1))}
-                className="p-1.5 rounded-lg border border-slate-200 hover:bg-white disabled:opacity-40 cursor-pointer"
-                aria-label="Halaman sebelumnya"
-              >
-                <Icon name="chevron-left" size={14} />
-              </button>
-              <span className="font-bold px-2 text-slate-700">Halaman {safeLogPage} dari {totalLogPages}</span>
-              <button
-                type="button"
-                disabled={safeLogPage >= totalLogPages}
-                onClick={() => setLogPage(p => Math.min(totalLogPages, p + 1))}
-                className="p-1.5 rounded-lg border border-slate-200 hover:bg-white disabled:opacity-40 cursor-pointer"
-                aria-label="Halaman berikutnya"
-              >
-                <Icon name="chevron-right" size={14} />
-              </button>
+        {(totalLogPages > 1 || (totalLogsCount > activityLogs.length)) && (
+          <div className="p-3.5 bg-slate-50/80 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
+            <div className="flex flex-wrap items-center gap-2">
+              <span>
+                Menampilkan <strong className="text-slate-700">{paginatedLogs.length}</strong> dari{' '}
+                <strong className="text-slate-700">{totalLogsCount || activityLogs.length}</strong> catatan aktivitas
+                {totalLogsCount > activityLogs.length && (
+                  <span className="text-slate-400"> (dimuat {activityLogs.length})</span>
+                )}
+              </span>
+              {totalLogsCount > activityLogs.length && (
+                <button
+                  type="button"
+                  onClick={handleLoadMoreLogs}
+                  disabled={isLogsLoading}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 cursor-pointer disabled:opacity-50"
+                  title="Muat 200 data log berikutnya dari server"
+                >
+                  <Icon name="download" size={12} className={isLogsLoading ? 'animate-spin' : ''} />
+                  <span>Muat Lebih Banyak ({totalLogsCount - activityLogs.length} tersisa)</span>
+                </button>
+              )}
             </div>
+            {totalLogPages > 1 && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={safeLogPage <= 1}
+                  onClick={() => setLogPage(p => Math.max(1, p - 1))}
+                  className="p-1.5 rounded-lg border border-slate-200 hover:bg-white disabled:opacity-40 cursor-pointer"
+                  aria-label="Halaman sebelumnya"
+                >
+                  <Icon name="chevron-left" size={14} />
+                </button>
+                <span className="font-bold px-2 text-slate-700">Halaman {safeLogPage} dari {totalLogPages}</span>
+                <button
+                  type="button"
+                  disabled={safeLogPage >= totalLogPages}
+                  onClick={() => setLogPage(p => Math.min(totalLogPages, p + 1))}
+                  className="p-1.5 rounded-lg border border-slate-200 hover:bg-white disabled:opacity-40 cursor-pointer"
+                  aria-label="Halaman berikutnya"
+                >
+                  <Icon name="chevron-right" size={14} />
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
