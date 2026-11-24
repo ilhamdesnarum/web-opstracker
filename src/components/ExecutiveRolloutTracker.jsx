@@ -6,6 +6,10 @@ import {
   Zap,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
+  ChevronsDown,
+  ChevronsUp,
+  MapPin,
   Plus,
   Search,
   ExternalLink,
@@ -25,6 +29,40 @@ import { ManagePoFormModal } from './ManagePoFormModal';
 import { HomepassDetailModal } from './HomepassDetailModal';
 import { TakeUpRateDetailModal } from './TakeUpRateDetailModal';
 
+// KONFIGURASI SEKTOR STASIUN
+const SECTOR_CONFIG = [
+  {
+    id: 'TIMUR',
+    name: 'Sektor Timur',
+    subtitle: 'Wadu, Randublatung, Sulur, Kradenan',
+    colorTheme: 'from-amber-500/10 to-orange-500/5 border-amber-200 text-amber-900',
+    badgeColor: 'bg-amber-100 text-amber-800 border-amber-300',
+    iconColor: 'text-amber-600',
+    dotColor: 'bg-amber-500',
+    stations: ['wadu', 'randublatung', 'sulur', 'kradenan']
+  },
+  {
+    id: 'TENGAH',
+    name: 'Sektor Tengah',
+    subtitle: 'Demak, Brumbung, Alastua, Semarang Tawang',
+    colorTheme: 'from-emerald-500/10 to-teal-500/5 border-emerald-200 text-emerald-900',
+    badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+    iconColor: 'text-emerald-600',
+    dotColor: 'bg-emerald-500',
+    stations: ['demak', 'brumbung', 'alastua', 'semarang tawang', 'tawang']
+  },
+  {
+    id: 'BARAT',
+    name: 'Sektor Barat',
+    subtitle: 'Kaliwungu, Kalibodri, Weleri, Krengseng',
+    colorTheme: 'from-blue-500/10 to-indigo-500/5 border-blue-200 text-blue-900',
+    badgeColor: 'bg-blue-100 text-blue-800 border-blue-300',
+    iconColor: 'text-blue-600',
+    dotColor: 'bg-blue-500',
+    stations: ['kaliwungu', 'kalibodri', 'weleri', 'krengseng']
+  }
+];
+
 export const ExecutiveRolloutTracker = ({
   dynamicStationData = [],
   totals = {},
@@ -39,6 +77,8 @@ export const ExecutiveRolloutTracker = ({
   const [expandedStations, setExpandedStations] = useState({});
   const [searchTerm, setSearchTerm] = useState('');
   const [healthFilter, setHealthFilter] = useState('ALL'); // 'ALL' | 'HIGH' | 'MODERATE' | 'LOW'
+  const [sectorViewMode, setSectorViewMode] = useState('OFF'); // 'OFF' | 'GROUPED'
+  const [selectedSectorFilter, setSelectedSectorFilter] = useState('ALL'); // 'ALL' | 'TIMUR' | 'TENGAH' | 'BARAT'
 
   // Drill-down Modal State
   const [drilldownStatus, setDrilldownStatus] = useState(null);
@@ -390,308 +430,20 @@ export const ExecutiveRolloutTracker = ({
     });
   }, [dynamicStationData, searchTerm, healthFilter]);
 
-  return (
-    <div className="w-full flex flex-col gap-4 sm:gap-6">
-      {/* ========================================================= */}
-      {/* 1. EXECUTIVE KPI STRIP (STANDALONE CARDS OUTSIDE CONTAINER) */}
-      {/* ========================================================= */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+  const isAllExpanded = useMemo(() => {
+    if (filteredStations.length === 0) return false;
+    return filteredStations.every(st => Boolean(expandedStations[st.stasiun]));
+  }, [filteredStations, expandedStations]);
 
-        {/* Card 1: Total Homepass (Clickable Drilldown) */}
-        <div
-          onClick={() => setIsHomepassModalOpen(true)}
-          className="bg-white rounded-xl p-4 border border-slate-200/70 shadow-sm hover:shadow-md hover:border-blue-300 transition-all relative overflow-hidden group cursor-pointer"
-          title="Klik untuk melihat rincian sumber Total HP dan Total RFS"
-        >
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5 group-hover:text-blue-700 transition-colors">
-              <Layers size={14} className="text-blue-600" />
-              Total Homepass
-            </span>
-            <span className="text-[9px] font-extrabold px-2 py-0.5 bg-blue-50 text-blue-700 group-hover:bg-blue-100 rounded-full border border-blue-100/60 flex items-center gap-1 transition-colors">
-              <span>Kapasitas Jaringan</span>
-              <ChevronRight size={10} className="group-hover:translate-x-0.5 transition-transform" />
-            </span>
-          </div>
+  const toggleExpandAll = () => {
+    if (isAllExpanded) {
+      collapseAll();
+    } else {
+      expandAll();
+    }
+  };
 
-          <div className="flex items-baseline gap-1.5 mb-2">
-            <span className="text-2xl font-black text-slate-800 tracking-tight">
-              {(totals.hpTerbangun || 0).toLocaleString('id-ID')}
-            </span>
-            <span className="text-xs font-bold text-slate-400">HP</span>
-            {totalRfs > 0 && (
-              <>
-                <span className="text-slate-300 font-light mx-1">/</span>
-                <span className="text-xl font-black text-emerald-600 tracking-tight">
-                  {totalRfs.toLocaleString('id-ID')}
-                </span>
-                <span className="text-xs font-bold text-emerald-700/70">RFS</span>
-              </>
-            )}
-          </div>
-
-          {/* Dual-color Progress Bar (Reguler vs Percepatan) */}
-          <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden flex mb-2">
-            {totals.hpTerbangun > 0 && (
-              <>
-                <div
-                  className="h-full bg-blue-600"
-                  style={{ width: `${(totals.hpReguler / totals.hpTerbangun) * 100}%` }}
-                  title={`Reguler: ${(totals.hpReguler || 0).toLocaleString('id-ID')} HP`}
-                ></div>
-                <div
-                  className="h-full bg-purple-600"
-                  style={{ width: `${(totals.hpPercepatan / totals.hpTerbangun) * 100}%` }}
-                  title={`Percepatan: ${(totals.hpPercepatan || 0).toLocaleString('id-ID')} HP`}
-                ></div>
-                {(totals.hpInnercity || 0) > 0 && (
-                  <div
-                    className="h-full bg-amber-500"
-                    style={{ width: `${((totals.hpInnercity || 0) / totals.hpTerbangun) * 100}%` }}
-                    title={`Innercity: ${(totals.hpInnercity || 0).toLocaleString('id-ID')} HP`}
-                  ></div>
-                )}
-              </>
-            )}
-          </div>
-
-          <div className="flex items-center justify-between text-[10px] font-semibold text-slate-500 flex-wrap gap-1">
-            <span className="flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
-              Reg: <strong>{(totals.hpReguler || 0).toLocaleString('id-ID')}</strong>
-            </span>
-            <span className="flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-purple-600"></span>
-              Perc: <strong>{(totals.hpPercepatan || 0).toLocaleString('id-ID')}</strong>
-            </span>
-            {(totals.hpInnercity || 0) > 0 && (
-              <span className="flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-                Inner: <strong>{(totals.hpInnercity || 0).toLocaleString('id-ID')}</strong>
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Card 2: Take-Up Rate */}
-        <div
-          onClick={() => setIsTakeUpModalOpen(true)}
-          className="bg-white rounded-xl p-4 border border-slate-200/70 shadow-sm hover:shadow-md hover:border-emerald-300 transition-all relative overflow-hidden group cursor-pointer"
-          title="Klik untuk melihat rincian Take-Up Rate & Akumulasi Potensi HC per Stasiun"
-        >
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5 group-hover:text-emerald-700 transition-colors">
-              <TrendingUp size={14} className="text-emerald-600" />
-              Take-Up Rate
-            </span>
-            <span className="text-[9px] font-extrabold px-2 py-0.5 bg-emerald-50 text-emerald-700 group-hover:bg-emerald-100 rounded-full border border-emerald-100/60 flex items-center gap-1 transition-colors">
-              <span>Tingkat Penggunaan</span>
-              <ChevronRight size={10} className="group-hover:translate-x-0.5 transition-transform" />
-            </span>
-          </div>
-
-          <div className="flex items-baseline gap-1.5 mb-2">
-            <span className="text-2xl font-black text-slate-800 tracking-tight">
-              {totalRfs > 0 ? ((Number(totals.totalAktivasiHc || 0) / totalRfs) * 100).toFixed(2) : Number(totals.performaHc || 0).toFixed(2)}%
-            </span>
-            <span className="text-[10px] font-bold text-slate-400">dari target 40%</span>
-          </div>
-
-          {/* Target Progress Bar */}
-          <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mb-2">
-            <div
-              className="h-full bg-gradient-to-r from-emerald-500 to-teal-500 rounded-full transition-all duration-700"
-              style={{ width: `${Math.min(totalRfs > 0 ? (Number(totals.totalAktivasiHc || 0) / totalRfs) * 100 : Number(totals.performaHc || 0), 100)}%` }}
-            ></div>
-          </div>
-
-          <div className="flex items-center justify-between text-[10px] font-semibold text-slate-500 flex-wrap gap-1">
-            <span>Reg: <strong className="text-slate-700">{totals.performaReguler || 0}%</strong></span>
-            <span>Perc: <strong className="text-slate-700">{totals.performaPercepatan || 0}%</strong></span>
-            {(totals.hpInnercity || 0) > 0 && (
-              <span>Inner: <strong className="text-slate-700">{totals.performaInnercity || 0}%</strong></span>
-            )}
-          </div>
-        </div>
-
-        {/* Card 3: Status Kesehatan Pelanggan */}
-        <div className="bg-white rounded-xl p-4 border border-slate-200/70 shadow-sm hover:shadow transition-all relative overflow-hidden group">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-              <Users size={14} className="text-indigo-600" />
-              Pelanggan Aktif
-            </span>
-            <span className="text-[9px] font-extrabold px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded-full border border-indigo-100/60">
-              Database
-            </span>
-          </div>
-
-          <div className="flex items-baseline gap-2 mb-2">
-            <span className="text-2xl font-black text-slate-800 tracking-tight">
-              {(totals.hcAktif || customerHealthTotals.aktif || 0).toLocaleString('id-ID')}
-            </span>
-            <span className="text-[10px] font-extrabold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/60">
-              HC Aktif
-            </span>
-          </div>
-
-          {/* Interactive Status Chips */}
-          <div className="flex items-center justify-between gap-1 pt-0.5 w-full">
-            <button
-              onClick={() => handleOpenDrilldown('SUSPEND', 'Semua Stasiun', customerHealthLists.suspendList)}
-              className="flex-1 text-[9px] font-extrabold px-1 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded border border-amber-200/70 transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1 whitespace-nowrap"
-              title="Lihat pelanggan Suspend"
-            >
-              <AlertCircle size={9} className="text-amber-500" /> {customerHealthTotals.suspend} Suspend
-            </button>
-            <button
-              onClick={() => handleOpenDrilldown('READY TO DISMANTLE', 'Semua Stasiun', customerHealthLists.readyList)}
-              className="flex-1 text-[9px] font-extrabold px-1 py-1 bg-orange-50 hover:bg-orange-100 text-orange-800 rounded border border-orange-200/70 transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1 whitespace-nowrap"
-              title="Lihat pelanggan Ready Dismantle"
-            >
-              <Clock size={9} className="text-orange-500" /> {customerHealthTotals.ready} Dismantle
-            </button>
-            <button
-              onClick={() => handleOpenDrilldown('DISMANTLED', 'Semua Stasiun', customerHealthLists.dismantledList)}
-              className="flex-1 text-[9px] font-extrabold px-1 py-1 bg-rose-50 hover:bg-rose-100 text-rose-800 rounded border border-rose-200/70 transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1 whitespace-nowrap"
-              title="Lihat pelanggan Dismantled"
-            >
-              <XCircle size={9} className="text-rose-500" /> {customerHealthTotals.dismantled} Dismantled
-            </button>
-          </div>
-        </div>
-
-        {/* Card 4: Aktivasi Hari Ini */}
-        <div className="bg-white rounded-xl p-4 border border-slate-200/70 shadow-sm hover:shadow transition-all relative overflow-hidden group">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-              <Zap size={14} className="text-emerald-500" />
-              Aktivasi Hari Ini
-            </span>
-            <span className="text-[9px] font-extrabold px-2 py-0.5 bg-emerald-100/70 text-emerald-800 rounded-full">
-              {formattedDate || 'Hari Ini'}
-            </span>
-          </div>
-
-          <div className="flex items-baseline gap-2 mb-2">
-            <span className="text-2xl font-black text-emerald-600 tracking-tight">
-              +{totals.aktifHariIni || 0}
-            </span>
-            <span className="text-[11px] font-bold text-slate-400">Pelanggan Baru</span>
-          </div>
-
-          <div className="text-[10px] font-medium text-slate-500 truncate pt-0.5">
-            {topStationsToday.length > 0 ? (
-              <div className="flex items-center gap-1 flex-wrap">
-                <span className="text-slate-400">Top:</span>
-                {topStationsToday.map((st, i) => (
-                  <span key={i} className="font-bold text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded text-[9px]">
-                    {toProperCase(st.stasiun)} (+{st.aktifHariIniVal})
-                  </span>
-                ))}
-              </div>
-            ) : (
-              <span className="text-slate-400 italic">Belum ada aktivasi baru hari ini</span>
-            )}
-          </div>
-        </div>
-
-      </div>
-
-      {/* ========================================================= */}
-      {/* 2. STATION LIST CONTAINER (TOOLBAR & STATIONS LIST)       */}
-      {/* ========================================================= */}
-      <div className="bg-white rounded-xl sm:rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden flex flex-col">
-        {/* SUB-TOOLBAR (SEARCH, HEALTH FILTERS, ACCORDION CONTROLS) */}
-        <div className="px-5 py-3.5 bg-slate-50/60 border-b border-slate-200/60 flex items-center justify-between gap-3 flex-wrap">
-
-          {/* Left: Search Box & Health Filter Chips */}
-          <div className="flex items-center gap-2 flex-wrap flex-1">
-            <div className="relative min-w-[200px] flex-1 sm:flex-none">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Cari stasiun atau No PO..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-8 pr-3 py-1.5 text-xs font-medium bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all placeholder:text-slate-400"
-              />
-            </div>
-
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <button
-                onClick={() => setHealthFilter('ALL')}
-                className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition-all cursor-pointer ${healthFilter === 'ALL'
-                  ? 'bg-slate-800 text-white shadow-sm'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-              >
-                Semua ({dynamicStationData.length})
-              </button>
-              <button
-                onClick={() => setHealthFilter('HIGH')}
-                className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1 ${healthFilter === 'HIGH'
-                  ? 'bg-emerald-600 text-white shadow-sm'
-                  : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/60'
-                  }`}
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                High Demand (≥35%)
-              </button>
-              <button
-                onClick={() => setHealthFilter('MODERATE')}
-                className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1 ${healthFilter === 'MODERATE'
-                  ? 'bg-amber-500 text-white shadow-sm'
-                  : 'bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200/60'
-                  }`}
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
-                Moderate (20-35%)
-              </button>
-              <button
-                onClick={() => setHealthFilter('LOW')}
-                className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1 ${healthFilter === 'LOW'
-                  ? 'bg-rose-600 text-white shadow-sm'
-                  : 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200/60'
-                  }`}
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-rose-400"></span>
-                Low Take-Up (&lt;20%)
-              </button>
-            </div>
-          </div>
-
-          {/* Right: Expand / Collapse All */}
-          <div className="flex items-center gap-1 bg-white border border-slate-200/80 p-0.5 rounded-lg shadow-sm">
-            <button
-              onClick={expandAll}
-              className="text-[10px] font-extrabold text-slate-600 hover:text-slate-900 hover:bg-slate-100 px-3 py-1.5 rounded-md transition-all cursor-pointer active:scale-95"
-            >
-              Buka Semua
-            </button>
-            <div className="w-px h-3 bg-slate-200"></div>
-            <button
-              onClick={collapseAll}
-              className="text-[10px] font-extrabold text-slate-600 hover:text-slate-900 hover:bg-slate-100 px-3 py-1.5 rounded-md transition-all cursor-pointer active:scale-95"
-            >
-              Tutup Semua
-            </button>
-          </div>
-
-        </div>
-
-        {/* ========================================================= */}
-        {/* 3. STATION ROWS (UNIFORM TABLE-LIKE ACCORDION LIST)       */}
-        {/* ========================================================= */}
-        <div className="divide-y divide-slate-100">
-          {filteredStations.length === 0 ? (
-            <div className="p-12 text-center">
-              <Radio size={32} className="mx-auto text-slate-300 mb-2 animate-pulse" />
-              <p className="text-xs font-bold text-slate-700">Tidak ada stasiun yang cocok dengan filter</p>
-              <p className="text-[11px] text-slate-400 mt-0.5">Coba ubah kata kunci pencarian atau filter status kesehatan.</p>
-            </div>
-          ) : (
-            filteredStations.map((row, idx) => {
+  const renderStationRow = (row, idx) => {
               const stName = row.stasiun;
               const isExpanded = Boolean(expandedStations[stName]);
 
@@ -1343,9 +1095,532 @@ export const ExecutiveRolloutTracker = ({
                   )}
                 </div>
               );
-            })
-          )}
+            };
+
+  return (
+    <div className="w-full flex flex-col gap-4 sm:gap-6">
+      {/* ========================================================= */}
+      {/* 1. EXECUTIVE KPI STRIP (STANDALONE CARDS OUTSIDE CONTAINER) */}
+      {/* ========================================================= */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+
+        {/* Card 1: Total Homepass (Clickable Drilldown) */}
+        <div
+          onClick={() => setIsHomepassModalOpen(true)}
+          className="bg-white rounded-xl p-4 border border-slate-200/70 shadow-sm hover:shadow-md hover:border-blue-300 transition-all relative overflow-hidden group cursor-pointer"
+          title="Klik untuk melihat rincian sumber Total HP dan Total RFS"
+        >
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5 group-hover:text-blue-700 transition-colors">
+              <Layers size={14} className="text-blue-600" />
+              Total Homepass
+            </span>
+            <span className="text-[9px] font-extrabold px-2 py-0.5 bg-blue-50 text-blue-700 group-hover:bg-blue-100 rounded-full border border-blue-100/60 flex items-center gap-1 transition-colors">
+              <span>Kapasitas Jaringan</span>
+              <ChevronRight size={10} className="group-hover:translate-x-0.5 transition-transform" />
+            </span>
+          </div>
+
+          <div className="flex items-baseline gap-1.5 mb-2">
+            <span className="text-2xl font-black text-slate-800 tracking-tight">
+              {(totals.hpTerbangun || 0).toLocaleString('id-ID')}
+            </span>
+            <span className="text-xs font-bold text-slate-400">HP</span>
+            {totalRfs > 0 && (
+              <>
+                <span className="text-slate-300 font-light mx-1">/</span>
+                <span className="text-xl font-black text-emerald-600 tracking-tight">
+                  {totalRfs.toLocaleString('id-ID')}
+                </span>
+                <span className="text-xs font-bold text-emerald-700/70">RFS</span>
+              </>
+            )}
+          </div>
+
+          {/* Dual-color Progress Bar (Reguler vs Percepatan) */}
+          <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden flex mb-2">
+            {totals.hpTerbangun > 0 && (
+              <>
+                <div
+                  className="h-full bg-blue-600"
+                  style={{ width: `${(totals.hpReguler / totals.hpTerbangun) * 100}%` }}
+                  title={`Reguler: ${(totals.hpReguler || 0).toLocaleString('id-ID')} HP`}
+                ></div>
+                <div
+                  className="h-full bg-purple-600"
+                  style={{ width: `${(totals.hpPercepatan / totals.hpTerbangun) * 100}%` }}
+                  title={`Percepatan: ${(totals.hpPercepatan || 0).toLocaleString('id-ID')} HP`}
+                ></div>
+                {(totals.hpInnercity || 0) > 0 && (
+                  <div
+                    className="h-full bg-amber-500"
+                    style={{ width: `${((totals.hpInnercity || 0) / totals.hpTerbangun) * 100}%` }}
+                    title={`Innercity: ${(totals.hpInnercity || 0).toLocaleString('id-ID')} HP`}
+                  ></div>
+                )}
+              </>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between text-[10px] font-semibold text-slate-500 flex-wrap gap-1">
+            <span className="flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
+              Reg: <strong>{(totals.hpReguler || 0).toLocaleString('id-ID')}</strong>
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-purple-600"></span>
+              Perc: <strong>{(totals.hpPercepatan || 0).toLocaleString('id-ID')}</strong>
+            </span>
+            {(totals.hpInnercity || 0) > 0 && (
+              <span className="flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                Inner: <strong>{(totals.hpInnercity || 0).toLocaleString('id-ID')}</strong>
+              </span>
+            )}
+          </div>
         </div>
+
+        {/* Card 2: Take-Up Rate */}
+        <div
+          onClick={() => setIsTakeUpModalOpen(true)}
+          className="bg-white rounded-xl p-4 border border-slate-200/70 shadow-sm hover:shadow-md hover:border-emerald-300 transition-all relative overflow-hidden group cursor-pointer"
+          title="Klik untuk melihat rincian Take-Up Rate & Akumulasi Potensi HC per Stasiun"
+        >
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5 group-hover:text-emerald-700 transition-colors">
+              <TrendingUp size={14} className="text-emerald-600" />
+              Take-Up Rate
+            </span>
+            <span className="text-[9px] font-extrabold px-2 py-0.5 bg-emerald-50 text-emerald-700 group-hover:bg-emerald-100 rounded-full border border-emerald-100/60 flex items-center gap-1 transition-colors">
+              <span>Tingkat Penggunaan</span>
+              <ChevronRight size={10} className="group-hover:translate-x-0.5 transition-transform" />
+            </span>
+          </div>
+
+          <div className="flex items-baseline gap-1.5 mb-2">
+            <span className="text-2xl font-black text-slate-800 tracking-tight">
+              {totalRfs > 0 ? ((Number(totals.totalAktivasiHc || 0) / totalRfs) * 100).toFixed(2) : Number(totals.performaHc || 0).toFixed(2)}%
+            </span>
+            <span className="text-[10px] font-bold text-slate-400">dari target 40%</span>
+          </div>
+
+          {/* Target Progress Bar */}
+          <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mb-2">
+            <div
+              className="h-full bg-gradient-to-r from-emerald-500 to-teal-500 rounded-full transition-all duration-700"
+              style={{ width: `${Math.min(totalRfs > 0 ? (Number(totals.totalAktivasiHc || 0) / totalRfs) * 100 : Number(totals.performaHc || 0), 100)}%` }}
+            ></div>
+          </div>
+
+          <div className="flex items-center justify-between text-[10px] font-semibold text-slate-500 flex-wrap gap-1">
+            <span>Reg: <strong className="text-slate-700">{totals.performaReguler || 0}%</strong></span>
+            <span>Perc: <strong className="text-slate-700">{totals.performaPercepatan || 0}%</strong></span>
+            {(totals.hpInnercity || 0) > 0 && (
+              <span>Inner: <strong className="text-slate-700">{totals.performaInnercity || 0}%</strong></span>
+            )}
+          </div>
+        </div>
+
+        {/* Card 3: Status Kesehatan Pelanggan */}
+        <div className="bg-white rounded-xl p-4 border border-slate-200/70 shadow-sm hover:shadow transition-all relative overflow-hidden group">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+              <Users size={14} className="text-indigo-600" />
+              Pelanggan Aktif
+            </span>
+            <span className="text-[9px] font-extrabold px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded-full border border-indigo-100/60">
+              Database
+            </span>
+          </div>
+
+          <div className="flex items-baseline gap-2 mb-2">
+            <span className="text-2xl font-black text-slate-800 tracking-tight">
+              {(totals.hcAktif || customerHealthTotals.aktif || 0).toLocaleString('id-ID')}
+            </span>
+            <span className="text-[10px] font-extrabold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/60">
+              HC Aktif
+            </span>
+          </div>
+
+          {/* Interactive Status Chips */}
+          <div className="flex items-center justify-between gap-1 pt-0.5 w-full">
+            <button
+              onClick={() => handleOpenDrilldown('SUSPEND', 'Semua Stasiun', customerHealthLists.suspendList)}
+              className="flex-1 text-[9px] font-extrabold px-1 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded border border-amber-200/70 transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1 whitespace-nowrap"
+              title="Lihat pelanggan Suspend"
+            >
+              <AlertCircle size={9} className="text-amber-500" /> {customerHealthTotals.suspend} Suspend
+            </button>
+            <button
+              onClick={() => handleOpenDrilldown('READY TO DISMANTLE', 'Semua Stasiun', customerHealthLists.readyList)}
+              className="flex-1 text-[9px] font-extrabold px-1 py-1 bg-orange-50 hover:bg-orange-100 text-orange-800 rounded border border-orange-200/70 transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1 whitespace-nowrap"
+              title="Lihat pelanggan Ready Dismantle"
+            >
+              <Clock size={9} className="text-orange-500" /> {customerHealthTotals.ready} Dismantle
+            </button>
+            <button
+              onClick={() => handleOpenDrilldown('DISMANTLED', 'Semua Stasiun', customerHealthLists.dismantledList)}
+              className="flex-1 text-[9px] font-extrabold px-1 py-1 bg-rose-50 hover:bg-rose-100 text-rose-800 rounded border border-rose-200/70 transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1 whitespace-nowrap"
+              title="Lihat pelanggan Dismantled"
+            >
+              <XCircle size={9} className="text-rose-500" /> {customerHealthTotals.dismantled} Dismantled
+            </button>
+          </div>
+        </div>
+
+        {/* Card 4: Aktivasi Hari Ini */}
+        <div className="bg-white rounded-xl p-4 border border-slate-200/70 shadow-sm hover:shadow transition-all relative overflow-hidden group">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+              <Zap size={14} className="text-emerald-500" />
+              Aktivasi Hari Ini
+            </span>
+            <span className="text-[9px] font-extrabold px-2 py-0.5 bg-emerald-100/70 text-emerald-800 rounded-full">
+              {formattedDate || 'Hari Ini'}
+            </span>
+          </div>
+
+          <div className="flex items-baseline gap-2 mb-2">
+            <span className="text-2xl font-black text-emerald-600 tracking-tight">
+              +{totals.aktifHariIni || 0}
+            </span>
+            <span className="text-[11px] font-bold text-slate-400">Pelanggan Baru</span>
+          </div>
+
+          <div className="text-[10px] font-medium text-slate-500 truncate pt-0.5">
+            {topStationsToday.length > 0 ? (
+              <div className="flex items-center gap-1 flex-wrap">
+                <span className="text-slate-400">Top:</span>
+                {topStationsToday.map((st, i) => (
+                  <span key={i} className="font-bold text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded text-[9px]">
+                    {toProperCase(st.stasiun)} (+{st.aktifHariIniVal})
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <span className="text-slate-400 italic">Belum ada aktivasi baru hari ini</span>
+            )}
+          </div>
+        </div>
+
+      </div>
+
+      {/* ========================================================= */}
+      {/* 2. STATION LIST CONTAINER (TOOLBAR & STATIONS LIST)       */}
+      {/* ========================================================= */}
+      <div className="bg-white rounded-xl sm:rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden flex flex-col">
+        {/* SUB-TOOLBAR (SEARCH, HEALTH FILTERS, ACCORDION CONTROLS) */}
+        <div className="px-5 py-3.5 bg-slate-50/60 border-b border-slate-200/60 flex items-center justify-between gap-3 flex-wrap">
+
+          {/* Left: Search Box & Health Filter Chips */}
+          <div className="flex items-center gap-2 flex-wrap flex-1">
+            <div className="relative min-w-[200px] flex-1 sm:flex-none">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Cari stasiun atau No PO..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full pl-8 pr-3 py-1.5 text-xs font-medium bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all placeholder:text-slate-400"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                onClick={() => setHealthFilter('ALL')}
+                className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition-all cursor-pointer ${healthFilter === 'ALL'
+                  ? 'bg-slate-800 text-white shadow-sm'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+              >
+                Semua ({dynamicStationData.length})
+              </button>
+              <button
+                onClick={() => setHealthFilter('HIGH')}
+                className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1 ${healthFilter === 'HIGH'
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/60'
+                  }`}
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                High Demand (≥35%)
+              </button>
+              <button
+                onClick={() => setHealthFilter('MODERATE')}
+                className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1 ${healthFilter === 'MODERATE'
+                  ? 'bg-amber-500 text-white shadow-sm'
+                  : 'bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200/60'
+                  }`}
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+                Moderate (20-35%)
+              </button>
+              <button
+                onClick={() => setHealthFilter('LOW')}
+                className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1 ${healthFilter === 'LOW'
+                  ? 'bg-rose-600 text-white shadow-sm'
+                  : 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200/60'
+                  }`}
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-rose-400"></span>
+                Low Take-Up (&lt;20%)
+              </button>
+            </div>
+          </div>
+
+          {/* Right: Sector View Button + Unified Expand/Collapse Button */}
+          <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+            {/* Tombol Sector View di sebelah kiri */}
+            <button
+              type="button"
+              onClick={() => setSectorViewMode(prev => prev === 'GROUPED' ? 'OFF' : 'GROUPED')}
+              className={`text-[10px] sm:text-[11px] font-extrabold px-3 py-1.5 rounded-lg transition-all cursor-pointer active:scale-95 flex items-center gap-1.5 border shadow-2xs whitespace-nowrap ${
+                sectorViewMode === 'GROUPED'
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                  : 'bg-white text-slate-700 hover:text-slate-900 hover:bg-slate-50 border-slate-200/80'
+              }`}
+              title={sectorViewMode === 'GROUPED' ? "Matikan pengelompokan sektor (tampilkan daftar biasa)" : "Kelompokkan stasiun menjadi Sektor Timur, Tengah, dan Barat"}
+            >
+              <Layers size={13} className={sectorViewMode === 'GROUPED' ? 'text-white' : 'text-blue-600'} />
+              <span>Sektor View</span>
+              {sectorViewMode === 'GROUPED' && (
+                <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
+              )}
+            </button>
+
+            {/* Tombol Buka/Tutup Semua (1 Tombol Tunggal) */}
+            <button
+              type="button"
+              onClick={toggleExpandAll}
+              className="text-[10px] sm:text-[11px] font-extrabold text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200/80 px-3 py-1.5 rounded-lg transition-all cursor-pointer active:scale-95 flex items-center gap-1.5 shadow-2xs whitespace-nowrap"
+              title={isAllExpanded ? "Tutup Semua Stasiun (Collapse All)" : "Buka Semua Stasiun (Expand All)"}
+            >
+              {isAllExpanded ? (
+                <>
+                  <ChevronsUp size={13} className="text-slate-500" />
+                  <span>Tutup Semua</span>
+                </>
+              ) : (
+                <>
+                  <ChevronsDown size={13} className="text-slate-500" />
+                  <span>Buka Semua</span>
+                </>
+              )}
+            </button>
+          </div>
+
+        </div>
+
+                {/* Sub-header Filter Sektor (Hanya muncul saat Sektor View aktif) */}
+        {sectorViewMode === 'GROUPED' && (
+          <div className="flex items-center gap-1.5 px-4 py-2.5 bg-slate-100/70 border-b border-slate-200/60 overflow-x-auto custom-scrollbar animate-fade">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mr-1 shrink-0 flex items-center gap-1">
+              <MapPin size={11} className="text-slate-400" />
+              Filter Sektor:
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedSectorFilter('ALL')}
+              className={`px-3 py-1 rounded-lg text-[10px] font-extrabold transition-all cursor-pointer whitespace-nowrap active:scale-95 ${
+                selectedSectorFilter === 'ALL'
+                  ? 'bg-slate-800 text-white shadow-xs'
+                  : 'bg-white text-slate-600 hover:bg-slate-200/80 border border-slate-200/60'
+              }`}
+            >
+              Semua Sektor (3)
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedSectorFilter('TIMUR')}
+              className={`px-3 py-1 rounded-lg text-[10px] font-extrabold transition-all cursor-pointer whitespace-nowrap active:scale-95 flex items-center gap-1.5 ${
+                selectedSectorFilter === 'TIMUR'
+                  ? 'bg-amber-500 text-white shadow-xs'
+                  : 'bg-amber-50 text-amber-800 border border-amber-200/70 hover:bg-amber-100'
+              }`}
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+              Sektor Timur (4)
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedSectorFilter('TENGAH')}
+              className={`px-3 py-1 rounded-lg text-[10px] font-extrabold transition-all cursor-pointer whitespace-nowrap active:scale-95 flex items-center gap-1.5 ${
+                selectedSectorFilter === 'TENGAH'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'bg-emerald-50 text-emerald-800 border border-emerald-200/70 hover:bg-emerald-100'
+              }`}
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+              Sektor Tengah (4)
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedSectorFilter('BARAT')}
+              className={`px-3 py-1 rounded-lg text-[10px] font-extrabold transition-all cursor-pointer whitespace-nowrap active:scale-95 flex items-center gap-1.5 ${
+                selectedSectorFilter === 'BARAT'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'bg-blue-50 text-blue-800 border border-blue-200/70 hover:bg-blue-100'
+              }`}
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-blue-400"></span>
+              Sektor Barat (4)
+            </button>
+          </div>
+        )}
+
+        {/* ========================================================= */}
+        {/* 3. STATION ROWS (UNIFORM TABLE-LIKE ACCORDION LIST)       */}
+        {/* ========================================================= */}
+        {filteredStations.length === 0 ? (
+          <div className="p-12 text-center">
+            <Radio size={32} className="mx-auto text-slate-300 mb-2 animate-pulse" />
+            <p className="text-xs font-bold text-slate-700">Tidak ada stasiun yang cocok dengan filter</p>
+            <p className="text-[11px] text-slate-400 mt-0.5">Coba ubah kata kunci pencarian atau filter status kesehatan.</p>
+          </div>
+        ) : sectorViewMode === 'OFF' ? (
+          <div className="divide-y divide-slate-100">
+            {filteredStations.map((row, idx) => renderStationRow(row, idx))}
+          </div>
+        ) : (
+          <div className="p-3 sm:p-4 space-y-4 bg-slate-50/50">
+            {SECTOR_CONFIG
+              .filter(sec => selectedSectorFilter === 'ALL' || selectedSectorFilter === sec.id)
+              .map(sector => {
+                const stationsInSector = filteredStations.filter(st => {
+                  const norm = String(st.stasiun || '').toLowerCase().trim();
+                  return sector.stations.some(s => norm === s || norm.includes(s) || s.includes(norm));
+                });
+
+                // Urutkan stasiun sesuai urutan yang didefinisikan dalam sektor
+                stationsInSector.sort((a, b) => {
+                  const normA = String(a.stasiun || '').toLowerCase().trim();
+                  const normB = String(b.stasiun || '').toLowerCase().trim();
+                  const idxA = sector.stations.findIndex(s => normA === s || normA.includes(s));
+                  const idxB = sector.stations.findIndex(s => normB === s || normB.includes(s));
+                  return (idxA !== -1 ? idxA : 99) - (idxB !== -1 ? idxB : 99);
+                });
+
+                if (stationsInSector.length === 0 && searchTerm) return null;
+
+                const sectorHp = stationsInSector.reduce((acc, st) => acc + (Number(st.hpTerbangun || 0) || (Number(st.hpReguler || 0) + Number(st.hpPercepatan || 0) + Number(st.hpInnercity || 0))), 0);
+                const sectorAkt = stationsInSector.reduce((acc, st) => acc + Number(st.totalAktivasiHc !== undefined ? st.totalAktivasiHc : (Number(st.aktivasiReguler || 0) + Number(st.aktivasiPercepatan || 0) + Number(st.aktivasiInnercity || 0))), 0);
+                const sectorHcAktif = stationsInSector.reduce((acc, st) => acc + (Number(st.hcAktifReguler || 0) + Number(st.hcAktifPercepatan || 0) + Number(st.hcAktifInnercity || 0)), 0);
+                const sectorRfs = stationsInSector.reduce((acc, st) => {
+                  const stPos = stationDataMaps.poMap[st.stasiun] || [];
+                  return acc + stPos.reduce((poAcc, p) => poAcc + Number(p.hp_rfs || p.hpRfs || 0), 0);
+                }, 0);
+                const baseSectorHp = sectorRfs > 0 ? sectorRfs : sectorHp;
+                const sectorTakeUp = baseSectorHp > 0 ? ((sectorAkt / baseSectorHp) * 100).toFixed(2) : "0.00";
+                const sectorPotensi = Math.max(0, baseSectorHp - sectorAkt);
+                const sectorPotensiPct = baseSectorHp > 0 ? ((sectorPotensi / baseSectorHp) * 100).toFixed(2) : "0.00";
+
+                const isSectorExpanded = stationsInSector.length > 0 && stationsInSector.every(st => Boolean(expandedStations[st.stasiun]));
+
+                const toggleSectorExpand = (e) => {
+                  e.stopPropagation();
+                  setExpandedStations(prev => {
+                    const next = { ...prev };
+                    stationsInSector.forEach(st => {
+                      next[st.stasiun] = !isSectorExpanded;
+                    });
+                    return next;
+                  });
+                };
+
+                return (
+                  <div key={sector.id} className="rounded-2xl border border-slate-200/80 overflow-hidden shadow-xs bg-white transition-all">
+                    {/* Header Sektor */}
+                    <div className={`p-3 sm:p-3.5 border-b flex flex-col md:flex-row items-start md:items-center justify-between gap-3 bg-gradient-to-r ${sector.colorTheme}`}>
+                      <div className="flex items-center gap-2.5">
+                        <div className={`w-8 h-8 rounded-xl bg-white shadow-2xs border border-slate-200/80 flex items-center justify-center shrink-0 ${sector.iconColor}`}>
+                          <MapPin size={16} />
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h3 className="text-sm sm:text-base font-black tracking-tight text-slate-800">
+                              {sector.name}
+                            </h3>
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${sector.badgeColor}`}>
+                              {stationsInSector.length} Stasiun
+                            </span>
+                            <span className="text-[11px] font-bold text-slate-600">
+                              Take-Up: <strong className="text-slate-900">{sectorTakeUp}%</strong>
+                            </span>
+                          </div>
+                          <p className="text-[10px] sm:text-[11px] text-slate-500 font-medium mt-0.5">
+                            {sector.subtitle}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 self-end md:self-auto flex-wrap">
+                        <div className="hidden sm:flex items-center gap-2 text-[10px] sm:text-[11px] bg-white/90 px-2.5 py-1 rounded-lg border border-slate-200 font-medium text-slate-600 shadow-2xs flex-wrap">
+                          <span>HP: <strong className="text-slate-800">{sectorHp.toLocaleString('id-ID')}</strong></span>
+                          <span className="text-slate-300">•</span>
+                          <span>Aktivasi: <strong className="text-blue-700">{sectorAkt.toLocaleString('id-ID')}</strong></span>
+                          <span className="text-slate-300">•</span>
+                          <span>Aktif: <strong className="text-emerald-700">{sectorHcAktif.toLocaleString('id-ID')}</strong></span>
+                          <span className="text-slate-300">•</span>
+                          <span title="Potensi Kapasitas Homepass Siap Jual yang belum teraktivasi">
+                            Potensi: <strong className="text-slate-800">{sectorPotensi.toLocaleString('id-ID')} HC</strong> <span className="text-slate-400 font-normal">({sectorPotensiPct}%)</span>
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={toggleSectorExpand}
+                          className="text-[10px] font-bold px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 transition-all cursor-pointer shadow-2xs active:scale-95 flex items-center gap-1"
+                          title={isSectorExpanded ? "Tutup semua stasiun di sektor ini" : "Buka semua stasiun di sektor ini"}
+                        >
+                          {isSectorExpanded ? (
+                            <>
+                              <ChevronsUp size={12} className="text-slate-400" />
+                              <span>Tutup Sektor</span>
+                            </>
+                          ) : (
+                            <>
+                              <ChevronsDown size={12} className="text-slate-400" />
+                              <span>Buka Sektor</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Daftar Stasiun dalam Sektor */}
+                    <div className="divide-y divide-slate-100">
+                      {stationsInSector.length === 0 ? (
+                        <div className="p-6 text-center text-xs text-slate-400 italic">
+                          Tidak ada stasiun yang cocok dengan filter di sektor ini.
+                        </div>
+                      ) : (
+                        stationsInSector.map((row, sIdx) => renderStationRow(row, sIdx))
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+
+            {/* Sektor Lainnya (jika ada stasiun di luar 3 sektor) */}
+            {(() => {
+              const leftoverStations = filteredStations.filter(st => {
+                const norm = String(st.stasiun || '').toLowerCase().trim();
+                return !SECTOR_CONFIG.some(sec => sec.stations.some(s => norm === s || norm.includes(s) || s.includes(norm)));
+              });
+              if (leftoverStations.length === 0) return null;
+              return (
+                <div className="rounded-2xl border border-slate-200/80 overflow-hidden shadow-xs bg-white">
+                  <div className="p-3 bg-slate-100 border-b border-slate-200 flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-700">Stasiun Lainnya ({leftoverStations.length})</span>
+                  </div>
+                  <div className="divide-y divide-slate-100">
+                    {leftoverStations.map((row, lIdx) => renderStationRow(row, lIdx))}
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        )}
 
         {/* ========================================================= */}
         {/* 4. FOOTER SUMMARY BAR                                     */}

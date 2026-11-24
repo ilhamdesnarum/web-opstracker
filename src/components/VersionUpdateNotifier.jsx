@@ -124,7 +124,7 @@ export function VersionUpdateNotifier({ isMobile = false }) {
   }
 
   return (
-    <aside aria-label="Notifikasi Pembaruan" className="fixed bottom-5 right-5 z-[9999] max-w-sm bg-slate-900/95 backdrop-blur-md text-white p-4 rounded-2xl shadow-2xl border border-slate-700/80 animate-in slide-in-from-bottom-5 duration-300">
+    <aside aria-label="Notifikasi Pembaruan" className="fixed bottom-5 right-5 z-[9999] max-w-sm bg-slate-900 text-white p-4 rounded-2xl shadow-2xl border border-slate-700/80 animate-in slide-in-from-bottom-5 duration-300">
       <div className="flex items-start gap-3">
         <div className="p-2.5 bg-blue-600/20 border border-blue-500/30 rounded-xl text-blue-400 shrink-0 mt-0.5">
           <svg className="w-5 h-5 animate-spin" style={{ animationDuration: '4s' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">

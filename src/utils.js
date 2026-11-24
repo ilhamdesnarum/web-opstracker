@@ -584,3 +584,68 @@ export const normalizeTahapStr = (str) => {
     .trim()
     .toLowerCase();
 };
+
+/**
+ * Kompresi gambar client-side sebelum upload ke Supabase Storage.
+ * Mengubah foto kamera berukuran besar (5MB-15MB) menjadi JPEG ringan (~150KB-350KB)
+ * dengan resolusi optimal (max 1600px) tanpa degradasi visual yang tampak.
+ *
+ * @param {File|Blob} file - File foto dari input file atau dropzone
+ * @param {Object} options - Opsi kompresi (maxWidth, maxHeight, quality)
+ * @returns {Promise<File|Blob>} File hasil kompresi
+ */
+export async function compressImage(file, options = {}) {
+  const { maxWidth = 1600, maxHeight = 1600, quality = 0.82 } = options;
+  if (!file || !file.type || !file.type.startsWith('image/')) return file;
+  // Jangan kompres SVG atau GIF animasi
+  if (file.type === 'image/svg+xml' || file.type === 'image/gif') return file;
+
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onerror = () => resolve(file);
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onerror = () => resolve(file);
+      img.onload = () => {
+        let width = img.width;
+        let height = img.height;
+
+        if (width > maxWidth || height > maxHeight) {
+          if (width > height) {
+            height = Math.round((height * maxWidth) / width);
+            width = maxWidth;
+          } else {
+            width = Math.round((width * maxHeight) / height);
+            height = maxHeight;
+          }
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return resolve(file);
+
+        ctx.drawImage(img, 0, 0, width, height);
+        canvas.toBlob(
+          (blob) => {
+            if (!blob || blob.size >= file.size) {
+              resolve(file);
+            } else {
+              const fileName = file.name ? file.name.replace(/\.[^.]+$/, '.jpg') : 'evidence.jpg';
+              const compressedFile = new File([blob], fileName, {
+                type: 'image/jpeg',
+                lastModified: Date.now()
+              });
+              resolve(compressedFile);
+            }
+          },
+          'image/jpeg',
+          quality
+        );
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}

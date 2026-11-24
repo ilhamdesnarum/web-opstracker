@@ -89,23 +89,54 @@ const sendTelegramVisitDM = async (payload, petugasList = []) => {
     if (payload.catatan) {
       msg += `📝 <b>Catatan:</b> ${escapeTelegramHtml(payload.catatan)}\n`;
     }
+    if (payload.evidence) {
+      msg += `📸 <b>Evidence:</b> <a href="${escapeTelegramHtml(payload.evidence)}">Buka Foto Laporan</a>\n`;
+    }
     msg += `\n<i>Mohon segera berkoordinasi dan tindak lanjuti. Jangan lupa update status ke bot (Close) setelah selesai. Semangat! 🛠️</i>`;
 
-    const res = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        chat_id: chatId,
-        text: msg,
-        parse_mode: 'HTML',
-        disable_web_page_preview: false
-      })
-    });
-    const resJson = await res.json().catch(() => null);
-    if (resJson && !resJson.ok) {
-      console.warn("Gagal kirim DM Telegram ke", rawNama, chatId, resJson.description);
-    } else {
-      console.log("Berhasil kirim DM Assign Tiket ke", rawNama, chatId);
+    // Coba kirim via sendPhoto jika ada foto evidence
+    let sentPhotoSuccess = false;
+    if (payload.evidence && String(payload.evidence).startsWith('http')) {
+      try {
+        const photoRes = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendPhoto`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chat_id: chatId,
+            photo: payload.evidence,
+            caption: msg.length <= 1024 ? msg : (msg.slice(0, 1020) + '...'),
+            parse_mode: 'HTML'
+          })
+        });
+        const photoJson = await photoRes.json().catch(() => null);
+        if (photoJson && photoJson.ok) {
+          sentPhotoSuccess = true;
+          console.log("Berhasil kirim DM Telegram dengan Foto ke", rawNama, chatId);
+        } else {
+          console.warn("sendPhoto Telegram ditolak, fallback ke sendMessage:", photoJson?.description);
+        }
+      } catch (errP) {
+        console.warn("Gagal sendPhoto Telegram, fallback ke sendMessage:", errP);
+      }
+    }
+
+    if (!sentPhotoSuccess) {
+      const res = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: chatId,
+          text: msg,
+          parse_mode: 'HTML',
+          disable_web_page_preview: false
+        })
+      });
+      const resJson = await res.json().catch(() => null);
+      if (resJson && !resJson.ok) {
+        console.warn("Gagal kirim DM Telegram ke", rawNama, chatId, resJson.description);
+      } else {
+        console.log("Berhasil kirim DM Assign Tiket ke", rawNama, chatId);
+      }
     }
   } catch (err) {
     console.warn("Gagal kirim DM Telegram:", err);

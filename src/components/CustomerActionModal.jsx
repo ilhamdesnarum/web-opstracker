@@ -1,4 +1,4 @@
-import { cleanOdpStr, isStationMatch, getWoDispatchBadgeProps } from '../utils';
+import { cleanOdpStr, isStationMatch, getWoDispatchBadgeProps, compressImage } from '../utils';
 import { getGlobalStatusStr } from '../utils/customerHelpers';
 import { getCachedData, setCachedData } from '../utils/cacheManager';
 import { parseSupabasePetugasDocument } from '../utils/supabaseParsers';
@@ -59,7 +59,8 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
         tipe: String(data.activeWo.tipe || 'AKTIVASI').toUpperCase(),
         status: String(data.activeWo.status || 'DISPATCHED').toUpperCase(),
         catatan: data.activeWo.catatan || '',
-        alasanDismantle: data.activeWo.alasanDismantle || ''
+        alasanDismantle: data.activeWo.alasanDismantle || '',
+        fotoEvidence: data.activeWo.fotoEvidence || data.activeWo.foto_evidence || data.activeWo.evidence || ''
       };
     }
     const targetId = String(data?.idPelanggan || data?.id_pelanggan || '').trim().toUpperCase();
@@ -80,7 +81,8 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
       tipe: String(found.tipe_wo || found.tipeWo || 'AKTIVASI').toUpperCase(),
       status: String(found.status_wo || found.statusWo || 'DISPATCHED').toUpperCase(),
       catatan: found.catatan || '',
-      alasanDismantle: found.alasan_dismantle || ''
+      alasanDismantle: found.alasan_dismantle || '',
+      fotoEvidence: found.foto_evidence || found.fotoEvidence || found.evidence || ''
     };
   }, [data, woDispatchData]);
 
@@ -192,6 +194,114 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
   const [editValue, setEditValue] = useState('');
   const [showCoveragePopup, setShowCoveragePopup] = useState(false);
   const [showConfirmDeleteWo, setShowConfirmDeleteWo] = useState(false);
+
+  // State Input Evidence Laporan (Upload 1 Foto)
+  const [evidenceFile, setEvidenceFile] = useState(null);
+  const [evidencePreview, setEvidencePreview] = useState(activeDispatch?.fotoEvidence || '');
+  const [isCompressingEvidence, setIsCompressingEvidence] = useState(false);
+  const [isUploadingEvidence, setIsUploadingEvidence] = useState(false);
+  const [isDraggingEvidence, setIsDraggingEvidence] = useState(false);
+  const [showEvidenceZoom, setShowEvidenceZoom] = useState(false);
+  const evidenceInputRef = useRef(null);
+
+  // Sinkronkan preview jika activeDispatch membawa foto_evidence
+  useEffect(() => {
+    if (activeDispatch?.fotoEvidence) {
+      setEvidencePreview(activeDispatch.fotoEvidence);
+    }
+  }, [activeDispatch]);
+
+  // Bersihkan URL object saat unmount / preview diganti
+  useEffect(() => {
+    return () => {
+      if (evidencePreview && evidencePreview.startsWith('blob:')) {
+        URL.revokeObjectURL(evidencePreview);
+      }
+    };
+  }, [evidencePreview]);
+
+  const processEvidenceFile = async (file, defaultName = 'evidence-foto.jpg') => {
+    if (!file) return;
+    if (!file.type || !file.type.startsWith('image/')) {
+      setMessage({ type: 'error', text: 'Format file tidak didukung. Harap pilih gambar (JPG, PNG, WEBP).' });
+      return;
+    }
+    if (file.size > 25 * 1024 * 1024) {
+      setMessage({ type: 'error', text: 'Ukuran foto maksimal 25 MB.' });
+      return;
+    }
+
+    setIsCompressingEvidence(true);
+    setMessage(null);
+    try {
+      const namedFile = file.name ? file : new File([file], defaultName, { type: file.type || 'image/png' });
+      const compressed = await compressImage(namedFile, { maxWidth: 1600, maxHeight: 1600, quality: 0.82 });
+      setEvidenceFile(compressed);
+      if (evidencePreview && evidencePreview.startsWith('blob:')) {
+        URL.revokeObjectURL(evidencePreview);
+      }
+      setEvidencePreview(URL.createObjectURL(compressed));
+    } catch (err) {
+      console.warn("Gagal kompresi foto evidence:", err);
+      setEvidenceFile(file);
+      setEvidencePreview(URL.createObjectURL(file));
+    } finally {
+      setIsCompressingEvidence(false);
+    }
+  };
+
+  const handleEvidenceChange = (e) => {
+    const file = e.target?.files?.[0];
+    if (file) processEvidenceFile(file, file.name);
+  };
+
+  const handleEvidenceDrop = (e) => {
+    e.preventDefault();
+    setIsDraggingEvidence(false);
+    const file = e.dataTransfer?.files?.[0];
+    if (file) processEvidenceFile(file, file.name);
+  };
+
+  // Listener Paste Gambar Langsung dari Clipboard (Screenshot WA Web, Win+Shift+S, Snipping Tool)
+  useEffect(() => {
+    if (woTaskType !== 'visit') return;
+
+    const handlePaste = (e) => {
+      const items = e.clipboardData?.items;
+      if (!items || !items.length) return;
+
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type && items[i].type.startsWith('image/')) {
+          const file = items[i].getAsFile();
+          if (file) {
+            e.preventDefault();
+            const nowStr = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+            const fileName = `screenshot-wa-${nowStr}.png`;
+            processEvidenceFile(file, fileName);
+            setMessage({ type: 'success', text: 'Foto evidence berhasil di-paste dari clipboard!' });
+            setTimeout(() => setMessage(null), 3500);
+            break;
+          }
+        }
+      }
+    };
+
+    window.addEventListener('paste', handlePaste);
+    return () => {
+      window.removeEventListener('paste', handlePaste);
+    };
+  }, [woTaskType, evidencePreview]);
+
+  const handleRemoveEvidence = () => {
+    if (evidencePreview && evidencePreview.startsWith('blob:')) {
+      URL.revokeObjectURL(evidencePreview);
+    }
+    setEvidenceFile(null);
+    setEvidencePreview('');
+    if (evidenceInputRef.current) {
+      evidenceInputRef.current.value = '';
+    }
+  };
 
   // Sinkronkan internalData saat prop data diperbarui
   useEffect(() => {
@@ -926,6 +1036,10 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
             setMessage({ type: 'error', text: 'Deskripsi kendala wajib diisi!' });
             return;
           }
+          if (!evidenceFile && !evidencePreview) {
+            setMessage({ type: 'error', text: 'Evidence foto laporan pelanggan wajib diunggah!' });
+            return;
+          }
           setIsSaving(true);
           setMessage(null);
 
@@ -938,10 +1052,43 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
             String(now.getSeconds()).padStart(2, '0');
           const tglWo = localTimestamp.split(' ')[0];
 
+          // Upload foto evidence ke Supabase Storage jika ada file yang dipilih
+          let uploadedEvidenceUrl = evidenceFile ? '' : (evidencePreview || '');
+          if (evidenceFile) {
+            setIsUploadingEvidence(true);
+            try {
+              const ext = evidenceFile.name ? (evidenceFile.name.split('.').pop() || 'jpg').toLowerCase() : 'jpg';
+              const cleanId = String(internalData.idPelanggan || data?.idPelanggan || 'cust').replace(/[^a-zA-Z0-9_-]/g, '_');
+              const fileName = `${cleanId}_${Date.now()}.${ext}`;
+              const storagePath = `evidence/${fileName}`;
+
+              const { error: upErr } = await supabase.storage
+                .from('kmz-master')
+                .upload(storagePath, evidenceFile, {
+                  contentType: evidenceFile.type || 'image/jpeg',
+                  upsert: true
+                });
+
+              if (upErr) {
+                console.warn("Upload evidence photo warning:", upErr);
+              } else {
+                const { data: pubData } = supabase.storage
+                  .from('kmz-master')
+                  .getPublicUrl(storagePath);
+                uploadedEvidenceUrl = pubData?.publicUrl || '';
+              }
+            } catch (errUp) {
+              console.warn("Gagal upload foto evidence ke storage:", errUp);
+            } finally {
+              setIsUploadingEvidence(false);
+            }
+          }
+
           const woVisitPayload = await getCompleteCustomerPayload({
             tanggal_wo: tglWo,
             tipe_wo: 'VISIT',
-            catatan: `[${formData.keluhan || 'Keluhan'}] ${formData.catatanKendala || ''}`
+            catatan: `[${formData.keluhan || 'Keluhan'}] ${formData.catatanKendala || ''}`,
+            foto_evidence: uploadedEvidenceUrl || null
           });
 
           const payload = {
@@ -958,6 +1105,8 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
             latitude: woVisitPayload.latitude || '',
             longitude: woVisitPayload.longitude || '',
             petugas: usernamePetugas,
+            evidence: uploadedEvidenceUrl || '',
+            fotoEvidence: uploadedEvidenceUrl || '',
             timestamp: localTimestamp
           };
 
@@ -979,7 +1128,8 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                 petugas: usernamePetugas,
                 tanggal: woVisitPayload.tanggal_wo,
                 tipe: 'VISIT',
-                status: 'DISPATCHED'
+                status: 'DISPATCHED',
+                fotoEvidence: uploadedEvidenceUrl || null
               }
             }]);
           }
@@ -997,7 +1147,8 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
               stasiun: woVisitPayload.stasiun,
               teknisi: usernamePetugas,
               keluhan: formData.keluhan,
-              catatan: formData.catatanKendala
+              catatan: formData.catatanKendala,
+              evidence: uploadedEvidenceUrl || null
             }
           });
 
@@ -1716,14 +1867,14 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
 
                 {/* RIWAYAT PENGGANTIAN ONT (JIKA ADA) */}
                 {(() => {
-                  const ontHistory = Array.isArray(internalData.historyPenggantianOnt) 
-                    ? internalData.historyPenggantianOnt 
-                    : (Array.isArray(internalData.history_penggantian_ont) 
-                        ? internalData.history_penggantian_ont 
-                        : (typeof internalData.history_penggantian_ont === 'string' && internalData.history_penggantian_ont.trim().startsWith('[')
-                            ? (() => { try { return JSON.parse(internalData.history_penggantian_ont); } catch { return []; } })()
-                            : []));
-                  
+                  const ontHistory = Array.isArray(internalData.historyPenggantianOnt)
+                    ? internalData.historyPenggantianOnt
+                    : (Array.isArray(internalData.history_penggantian_ont)
+                      ? internalData.history_penggantian_ont
+                      : (typeof internalData.history_penggantian_ont === 'string' && internalData.history_penggantian_ont.trim().startsWith('[')
+                        ? (() => { try { return JSON.parse(internalData.history_penggantian_ont); } catch { return []; } })()
+                        : []));
+
                   if (!ontHistory || ontHistory.length === 0) return null;
 
                   return (
@@ -2539,12 +2690,109 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                       </div>
 
                       <div>
-                        <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">Deskripsi / Catatan Gangguan <span className="text-rose-500">*</span></label>
+                        <label className="text-[11px] font-bold text-slate-500 mb-1 block uppercase tracking-wider">Deskripsi / Catatan Gangguan <span className="text-rose-500">*</span></label>
                         <textarea
-                          rows="5" name="catatanKendala" value={formData.catatanKendala} onChange={handleInputChange}
-                          placeholder="Misal: LOS merah sejak pagi, perlu pengecekan patchcord dan redaman ODP..."
-                          className="w-full p-3 bg-white border border-slate-200 rounded-xl text-sm font-medium focus:outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20 transition-all shadow-sm resize-none" disabled={isSaving}
+                          rows="2" name="catatanKendala" value={formData.catatanKendala} onChange={handleInputChange}
+                          placeholder="Misal: LOS merah sejak pagi, Modem mati total, dll..."
+                          className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium focus:outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20 transition-all shadow-sm resize-none h-[68px]" disabled={isSaving}
                         ></textarea>
+                      </div>
+
+                      {/* EVIDENCE FOTO LAPORAN PELANGGAN */}
+                      <div>
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+                            Evidence Laporan Pelanggan <span className="text-rose-500">*</span>
+                          </label>
+                          {evidencePreview && (
+                            <button
+                              type="button"
+                              onClick={handleRemoveEvidence}
+                              disabled={isSaving}
+                              className="text-[11px] font-semibold text-rose-500 hover:text-rose-700 transition-colors flex items-center gap-1 cursor-pointer"
+                            >
+                              <Icon name="trash-2" size={12} /> Hapus Foto
+                            </button>
+                          )}
+                        </div>
+
+                        <input
+                          type="file"
+                          ref={evidenceInputRef}
+                          onChange={handleEvidenceChange}
+                          accept="image/*"
+                          className="hidden"
+                          disabled={isSaving}
+                        />
+
+                        {evidencePreview ? (
+                          <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center gap-2.5">
+                            <div className="relative group shrink-0 w-12 h-12 rounded-lg overflow-hidden border border-slate-200 bg-slate-100 shadow-2xs">
+                              <img
+                                src={evidencePreview}
+                                alt="Preview Evidence"
+                                className="w-full h-full object-cover"
+                              />
+                              <div
+                                onClick={() => setShowEvidenceZoom(true)}
+                                className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity cursor-pointer text-white"
+                                title="Perbesar Foto"
+                              >
+                                <Icon name="maximize-2" size={14} />
+                              </div>
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-bold text-slate-700 truncate">
+                                {evidenceFile?.name || 'evidence-foto.jpg'}
+                              </p>
+                              <div className="flex items-center gap-2 mt-0.5">
+                                <span className="text-[10px] text-slate-400">
+                                  {evidenceFile?.size ? `${(evidenceFile.size / 1024).toFixed(0)} KB • ` : ''}Foto terpilih
+                                </span>
+                                <span className="text-slate-300">•</span>
+                                <button
+                                  type="button"
+                                  onClick={() => evidenceInputRef.current?.click()}
+                                  disabled={isSaving}
+                                  className="text-[11px] font-bold text-blue-600 hover:text-blue-700 hover:underline flex items-center gap-0.5 cursor-pointer"
+                                >
+                                  <Icon name="refresh-cw" size={10} /> Ganti
+                                </button>
+                                <span className="text-slate-300">•</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setShowEvidenceZoom(true)}
+                                  className="text-[11px] font-bold text-slate-600 hover:text-slate-800 hover:underline flex items-center gap-0.5 cursor-pointer"
+                                >
+                                  <Icon name="eye" size={10} /> Lihat
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <div
+                            onClick={() => !isSaving && evidenceInputRef.current?.click()}
+                            onDragOver={(e) => { e.preventDefault(); setIsDraggingEvidence(true); }}
+                            onDragLeave={() => setIsDraggingEvidence(false)}
+                            onDrop={handleEvidenceDrop}
+                            className={`w-full py-2.5 px-3 border-2 border-dashed rounded-xl transition-all flex items-center justify-center gap-2.5 text-center cursor-pointer ${isDraggingEvidence
+                              ? 'border-rose-500 bg-rose-50/50'
+                              : 'border-slate-200 hover:border-rose-400 bg-slate-50/60 hover:bg-rose-50/30'
+                              } ${isSaving ? 'opacity-50 cursor-not-allowed' : ''}`}
+                          >
+                            <div className="w-7 h-7 rounded-full bg-white border border-slate-200 shadow-2xs flex items-center justify-center text-rose-500 shrink-0">
+                              <Icon name="camera" size={14} />
+                            </div>
+                            <div className="text-left flex-1 min-w-0">
+                              <p className="text-xs font-bold text-slate-700 leading-tight">
+                                {isCompressingEvidence ? 'Mengompresi foto...' : 'Upload / Paste Foto Laporan'}
+                              </p>
+                              <p className="text-[10px] text-slate-400 mt-0.5">
+                                Klik file, tarik foto, atau paste gambar (Ctrl+V)
+                              </p>
+                            </div>
+                          </div>
+                        )}
                       </div>
 
                       {riwayatSelesai.length > 0 && (
@@ -2700,7 +2948,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
               <button onClick={() => !isSaving && onClose(false)} disabled={isSaving} className="px-4 py-2.5 text-sm font-bold text-slate-600 hover:bg-slate-200 rounded-xl transition-colors disabled:opacity-50">Batal</button>
               <button
                 onClick={handleSave}
-                disabled={isSaving}
+                disabled={isSaving || (type === 'log' && woTaskType === 'visit' && (!formData.catatanKendala.trim() || (!evidenceFile && !evidencePreview)))}
                 className={`px-6 py-2.5 text-sm font-bold text-white rounded-xl shadow-md transition-all transform active:scale-95 disabled:opacity-50 flex items-center ${type === 'add'
                   ? 'bg-blue-600 hover:bg-blue-700 shadow-blue-500/30'
                   : type === 'log'
@@ -2720,7 +2968,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                       ? (isSaving ? 'Menyimpan & Mengirim WO...' : (activeDispatch ? 'Perbarui WO Aktivasi' : 'Kirim WO Aktivasi'))
                       : woTaskType === 'dismantle'
                         ? (isSaving ? 'Menyimpan & Mengirim WO...' : (activeDispatch ? 'Perbarui WO Dismantle' : 'Kirim WO Dismantle'))
-                        : (isSaving ? 'Menyimpan & Mengirim WO...' : (activeDispatch ? 'Perbarui WO Visit' : 'Kirim WO Visit')))
+                        : (isSaving ? (isUploadingEvidence ? 'Mengupload Evidence...' : 'Menyimpan & Mengirim WO...') : (activeDispatch ? 'Perbarui WO Visit' : 'Kirim WO Visit')))
                     : 'Simpan Perubahan'}
               </button>
             </div>
@@ -2836,6 +3084,26 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                   <><Icon name="trash-2" size={13} /> Ya, Hapus Penugasan</>
                 )}
               </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+      {/* MODAL ZOOM EVIDENCE FOTO */}
+      {showEvidenceZoom && evidencePreview && ReactDOM.createPortal(
+        <div className="fixed inset-0 z-[100000] flex items-center justify-center p-4 bg-slate-950/75 animate-fade" onClick={() => setShowEvidenceZoom(false)}>
+          <div className="relative max-w-3xl w-full bg-white rounded-2xl overflow-hidden shadow-2xl flex flex-col border border-slate-200 animate-modal" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 bg-slate-50">
+              <div className="flex items-center gap-2">
+                <Icon name="image" size={16} className="text-rose-600" />
+                <span className="text-xs font-bold text-slate-800">Preview Evidence Laporan Pelanggan</span>
+              </div>
+              <button onClick={() => setShowEvidenceZoom(false)} className="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer">
+                <Icon name="x" size={16} />
+              </button>
+            </div>
+            <div className="p-4 bg-slate-950/5 flex items-center justify-center min-h-[250px] max-h-[75vh] overflow-auto">
+              <img src={evidencePreview} alt="Zoom Evidence" className="max-w-full max-h-[70vh] rounded-lg object-contain shadow-sm border border-slate-200" />
             </div>
           </div>
         </div>,

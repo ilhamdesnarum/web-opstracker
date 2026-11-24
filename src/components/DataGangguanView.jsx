@@ -5,7 +5,7 @@ import GangguanCalendarTable from './GangguanCalendarTable';
 import GangguanAnalytics from './GangguanAnalytics';
 import { supabase } from '../supabaseClient';
 import { logActivity } from '../services/activityLogService';
-import { toProperCase, standardizeDate, calculateTTR } from '../utils';
+import { toProperCase, standardizeDate, calculateTTR, compressImage } from '../utils';
 import { fetchPartnerVisits } from '../services/partnerVisitService';
 import { getTodayWibDateString } from '../services/partnerBastService';
 import { getCachedData } from '../utils/cacheManager';
@@ -323,6 +323,7 @@ export default function DataGangguanView({
   const [resolveTindakan, setResolveTindakan] = useState('');
   const [resolveMaterial, setResolveMaterial] = useState('');
   const [resolveError, setResolveError] = useState('');
+  const [selectedEvidenceUrl, setSelectedEvidenceUrl] = useState(null);
 
   // ========== STATE MODAL INPUT TIKET BARU ==========
   const [showNewTicketModal, setShowNewTicketModal] = useState(false);
@@ -340,6 +341,93 @@ export default function DataGangguanView({
   const [newTicketIsSaving, setNewTicketIsSaving] = useState(false);
   const [newTicketError, setNewTicketError] = useState('');
   const [newTicketSuccess, setNewTicketSuccess] = useState(false);
+
+  // Evidence Foto Upload di Modal Input Tiket Baru
+  const [newTicketEvidenceFile, setNewTicketEvidenceFile] = useState(null);
+  const [newTicketEvidencePreview, setNewTicketEvidencePreview] = useState('');
+  const [newTicketIsCompressing, setNewTicketIsCompressing] = useState(false);
+  const [newTicketIsDragging, setNewTicketIsDragging] = useState(false);
+  const newTicketFileInputRef = React.useRef(null);
+
+  const processNewTicketEvidenceFile = async (file, defaultName = 'evidence-foto.jpg') => {
+    if (!file) return;
+    if (!file.type || !file.type.startsWith('image/')) {
+      setNewTicketError('Format file tidak didukung. Harap pilih gambar (JPG, PNG, WEBP).');
+      return;
+    }
+    if (file.size > 25 * 1024 * 1024) {
+      setNewTicketError('Ukuran foto maksimal 25 MB.');
+      return;
+    }
+    setNewTicketIsCompressing(true);
+    setNewTicketError('');
+    try {
+      const namedFile = file.name ? file : new File([file], defaultName, { type: file.type || 'image/png' });
+      const compressed = await compressImage(namedFile, { maxWidth: 1600, maxHeight: 1600, quality: 0.82 });
+      setNewTicketEvidenceFile(compressed);
+      if (newTicketEvidencePreview && newTicketEvidencePreview.startsWith('blob:')) {
+        URL.revokeObjectURL(newTicketEvidencePreview);
+      }
+      setNewTicketEvidencePreview(URL.createObjectURL(compressed));
+    } catch (err) {
+      setNewTicketEvidenceFile(file);
+      setNewTicketEvidencePreview(URL.createObjectURL(file));
+    } finally {
+      setNewTicketIsCompressing(false);
+    }
+  };
+
+  const handleNewTicketEvidenceChange = (e) => {
+    const file = e.target?.files?.[0];
+    if (file) processNewTicketEvidenceFile(file, file.name);
+  };
+
+  const handleNewTicketEvidenceDrop = (e) => {
+    e.preventDefault();
+    setNewTicketIsDragging(false);
+    const file = e.dataTransfer?.files?.[0];
+    if (file) processNewTicketEvidenceFile(file, file.name);
+  };
+
+  // Listener Paste Gambar Langsung dari Clipboard saat modal input tiket aktif (Screenshot WA Web, Win+Shift+S)
+  useEffect(() => {
+    if (!showNewTicketModal) return;
+
+    const handlePaste = (e) => {
+      const items = e.clipboardData?.items;
+      if (!items || !items.length) return;
+
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type && items[i].type.startsWith('image/')) {
+          const file = items[i].getAsFile();
+          if (file) {
+            e.preventDefault();
+            const nowStr = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+            const fileName = `screenshot-wa-${nowStr}.png`;
+            processNewTicketEvidenceFile(file, fileName);
+            setNewTicketError('');
+            break;
+          }
+        }
+      }
+    };
+
+    window.addEventListener('paste', handlePaste);
+    return () => {
+      window.removeEventListener('paste', handlePaste);
+    };
+  }, [showNewTicketModal, newTicketEvidencePreview]);
+
+  const handleNewTicketEvidenceRemove = () => {
+    if (newTicketEvidencePreview && newTicketEvidencePreview.startsWith('blob:')) {
+      URL.revokeObjectURL(newTicketEvidencePreview);
+    }
+    setNewTicketEvidenceFile(null);
+    setNewTicketEvidencePreview('');
+    if (newTicketFileInputRef.current) {
+      newTicketFileInputRef.current.value = '';
+    }
+  };
 
   const keluhanOptions = [
     "Modem LOS / Nyala Merah",
@@ -391,6 +479,14 @@ export default function DataGangguanView({
     setNewTicketIsSaving(false);
     setNewTicketError('');
     setNewTicketSuccess(false);
+    if (newTicketEvidencePreview && newTicketEvidencePreview.startsWith('blob:')) {
+      URL.revokeObjectURL(newTicketEvidencePreview);
+    }
+    setNewTicketEvidenceFile(null);
+    setNewTicketEvidencePreview('');
+    if (newTicketFileInputRef.current) {
+      newTicketFileInputRef.current.value = '';
+    }
   };
 
   const handleNewTicketSubmit = async () => {
@@ -398,6 +494,7 @@ export default function DataGangguanView({
     if (!newTicketSelectedPelanggan) { setNewTicketError('Pilih pelanggan terlebih dahulu!'); return; }
     if (!newTicketKeluhan) { setNewTicketError('Keluhan pelanggan wajib dipilih!'); return; }
     if (!newTicketCatatan.trim()) { setNewTicketError('Deskripsi / catatan wajib diisi!'); return; }
+    if (!newTicketEvidenceFile && !newTicketEvidencePreview) { setNewTicketError('Evidence foto laporan pelanggan wajib diunggah!'); return; }
 
     const cleanNoWo = String(newTicketNoWo || '').trim();
     const cleanTipeVisit = newTicketTipeVisit || (cleanNoWo ? 'WO_VISIT' : 'PROAKTIF');
@@ -442,6 +539,31 @@ export default function DataGangguanView({
       String(now.getMinutes()).padStart(2, '0') + ':' +
       String(now.getSeconds()).padStart(2, '0');
 
+    // Upload foto evidence ke Supabase Storage (kmz-master/evidence) jika ada
+    let uploadedEvidence = '';
+    if (newTicketEvidenceFile) {
+      try {
+        const ext = newTicketEvidenceFile.name ? (newTicketEvidenceFile.name.split('.').pop() || 'jpg').toLowerCase() : 'jpg';
+        const cleanId = String(p.idPelanggan || 'cust').replace(/[^a-zA-Z0-9_-]/g, '_');
+        const fileName = `${cleanId}_${Date.now()}.${ext}`;
+        const storagePath = `evidence/${fileName}`;
+
+        const { error: upErr } = await supabase.storage
+          .from('kmz-master')
+          .upload(storagePath, newTicketEvidenceFile, {
+            contentType: newTicketEvidenceFile.type || 'image/jpeg',
+            upsert: true
+          });
+
+        if (!upErr) {
+          const { data: pubData } = supabase.storage.from('kmz-master').getPublicUrl(storagePath);
+          uploadedEvidence = pubData?.publicUrl || '';
+        }
+      } catch (errUp) {
+        console.warn("Gagal upload evidence photo:", errUp);
+      }
+    }
+
     const payload = {
       idPelanggan: p.idPelanggan || '',
       namaPelanggan: p.namaPelanggan || '',
@@ -455,6 +577,8 @@ export default function DataGangguanView({
       latitude: p.latitude || '',
       longitude: p.longitude || '',
       petugas: usernamePetugas,
+      evidence: uploadedEvidence || '',
+      fotoEvidence: uploadedEvidence || '',
       status: 'OPEN',
       timestamp: localTimestamp,
       noWo: cleanNoWo,
@@ -485,6 +609,7 @@ export default function DataGangguanView({
           latitude: payload.latitude,
           longitude: payload.longitude,
           petugas: payload.petugas,
+          evidence: uploadedEvidence || '',
           no_wo: cleanNoWo || null,
           tipe_visit: cleanTipeVisit
         });
@@ -516,6 +641,7 @@ export default function DataGangguanView({
           petugas: payload.petugas,
           petugas_username: usernamePetugas,
           status_wo: 'DISPATCHED',
+          foto_evidence: uploadedEvidence || null,
           catatan: `[${payload.keluhan}] ${payload.catatan}`
         };
 
@@ -1147,51 +1273,23 @@ export default function DataGangguanView({
                 )}
               </div>
 
-              {/* KLASIFIKASI WO: PROAKTIF vs WO PARTNER */}
-              <div>
-                <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">
-                  Klasifikasi Tiket Visit <span className="text-rose-500">*</span>
-                </label>
-                <div className="grid grid-cols-2 gap-2 bg-slate-100 p-1 rounded-xl border border-slate-200">
-                  <button
-                    type="button"
-                    onClick={() => { setNewTicketTipeVisit('PROAKTIF'); setNewTicketNoWo(''); }}
-                    className={`py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${newTicketTipeVisit === 'PROAKTIF'
-                      ? 'bg-purple-600 text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-                      }`}
-                  >
-                    <Icon name="zap" size={13} />
-                    <span>WO Proaktif</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setNewTicketTipeVisit('WO_VISIT')}
-                    className={`py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${newTicketTipeVisit === 'WO_VISIT'
-                      ? 'bg-blue-600 text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-                      }`}
-                  >
-                    <Icon name="ticket" size={13} />
-                    <span>WO Partner</span>
-                  </button>
-                </div>
-
-                {newTicketTipeVisit === 'WO_VISIT' && (
-                  <div className="mt-2.5 animate-fade">
-                    <label className="text-[10px] font-bold text-slate-500 mb-1 block uppercase tracking-wider">
-                      Nomor WO Partner <span className="text-slate-400 font-normal">(Dari Portal Mitra)</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={newTicketNoWo}
-                      onChange={e => setNewTicketNoWo(e.target.value)}
-                      placeholder="Misal: 7ca5b796-SU816"
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-semibold text-slate-800 focus:outline-none focus:border-blue-500 focus:bg-white"
-                    />
+              {/* JIKA BERASAL DARI PORTAL MITRA: TAMPILKAN INFO NOMOR WO SEBAGAI BADGE/INFO */}
+              {newTicketNoWo ? (
+                <div className="flex items-center justify-between p-3 bg-blue-50/80 border border-blue-200 rounded-xl animate-fade">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+                      <Icon name="ticket" size={15} />
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold text-blue-600 uppercase tracking-wider block leading-tight">WO Portal Mitra</span>
+                      <span className="text-xs font-mono font-bold text-slate-800">{newTicketNoWo}</span>
+                    </div>
                   </div>
-                )}
-              </div>
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-700 border border-blue-200">
+                    Auto-Sync Mitra
+                  </span>
+                </div>
+              ) : null}
 
               {/* 2. PILIH KELUHAN */}
               <div className="relative z-[70]">
@@ -1283,16 +1381,114 @@ export default function DataGangguanView({
 
               {/* 4. DESKRIPSI / CATATAN */}
               <div>
-                <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">
+                <label className="text-[11px] font-bold text-slate-500 mb-1 block uppercase tracking-wider">
                   Deskripsi / Catatan <span className="text-rose-500">*</span>
                 </label>
                 <textarea
-                  rows="4"
+                  rows="2"
                   value={newTicketCatatan}
                   onChange={e => setNewTicketCatatan(e.target.value)}
                   placeholder="Catat detail keluhan pelanggan, situasi di lapangan, atau instruksi kepada teknisi..."
-                  className="w-full p-3 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 transition-all resize-none"
+                  className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 transition-all resize-none h-[68px]"
                 />
+              </div>
+
+              {/* 5. EVIDENCE FOTO LAPORAN PELANGGAN (1 FOTO) */}
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+                    Evidence Laporan Pelanggan <span className="text-rose-500">*</span>
+                  </label>
+                  {newTicketEvidencePreview && (
+                    <button
+                      type="button"
+                      onClick={handleNewTicketEvidenceRemove}
+                      disabled={newTicketIsSaving}
+                      className="text-[11px] font-semibold text-rose-500 hover:text-rose-700 transition-colors flex items-center gap-1 cursor-pointer"
+                    >
+                      <Icon name="trash-2" size={12} /> Hapus Foto
+                    </button>
+                  )}
+                </div>
+
+                <input
+                  type="file"
+                  ref={newTicketFileInputRef}
+                  onChange={handleNewTicketEvidenceChange}
+                  accept="image/*"
+                  className="hidden"
+                  disabled={newTicketIsSaving}
+                />
+
+                {newTicketEvidencePreview ? (
+                  <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center gap-2.5">
+                    <div className="relative group shrink-0 w-12 h-12 rounded-lg overflow-hidden border border-slate-200 bg-slate-100 shadow-2xs">
+                      <img
+                        src={newTicketEvidencePreview}
+                        alt="Preview Evidence"
+                        className="w-full h-full object-cover"
+                      />
+                      <div
+                        onClick={() => setSelectedEvidenceUrl(newTicketEvidencePreview)}
+                        className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity cursor-pointer text-white"
+                        title="Perbesar Foto"
+                      >
+                        <Icon name="maximize-2" size={14} />
+                      </div>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-slate-700 truncate">
+                        {newTicketEvidenceFile?.name || 'evidence-foto.jpg'}
+                      </p>
+                      <div className="flex items-center gap-2 mt-0.5">
+                        <span className="text-[10px] text-slate-400">
+                          {newTicketEvidenceFile?.size ? `${(newTicketEvidenceFile.size / 1024).toFixed(0)} KB • ` : ''}Foto terpilih
+                        </span>
+                        <span className="text-slate-300">•</span>
+                        <button
+                          type="button"
+                          onClick={() => newTicketFileInputRef.current?.click()}
+                          disabled={newTicketIsSaving}
+                          className="text-[11px] font-bold text-blue-600 hover:text-blue-700 hover:underline flex items-center gap-0.5 cursor-pointer"
+                        >
+                          <Icon name="refresh-cw" size={10} /> Ganti
+                        </button>
+                        <span className="text-slate-300">•</span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedEvidenceUrl(newTicketEvidencePreview)}
+                          className="text-[11px] font-bold text-slate-600 hover:text-slate-800 hover:underline flex items-center gap-0.5 cursor-pointer"
+                        >
+                          <Icon name="eye" size={10} /> Lihat
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    onClick={() => !newTicketIsSaving && newTicketFileInputRef.current?.click()}
+                    onDragOver={(e) => { e.preventDefault(); setNewTicketIsDragging(true); }}
+                    onDragLeave={() => setNewTicketIsDragging(false)}
+                    onDrop={handleNewTicketEvidenceDrop}
+                    className={`w-full py-2.5 px-3 border-2 border-dashed rounded-xl transition-all flex items-center justify-center gap-2.5 text-center cursor-pointer ${
+                      newTicketIsDragging
+                        ? 'border-amber-500 bg-amber-50/50'
+                        : 'border-slate-200 bg-slate-50/60 hover:bg-amber-50/30 hover:border-amber-400'
+                    } ${newTicketIsSaving ? 'opacity-50 cursor-not-allowed' : ''}`}
+                  >
+                    <div className="w-7 h-7 rounded-full bg-white border border-slate-200 shadow-2xs flex items-center justify-center text-amber-500 shrink-0">
+                      <Icon name="camera" size={14} />
+                    </div>
+                    <div className="text-left flex-1 min-w-0">
+                      <p className="text-xs font-bold text-slate-700 leading-tight">
+                        {newTicketIsCompressing ? 'Mengompresi foto...' : 'Upload / Paste Foto Laporan'}
+                      </p>
+                      <p className="text-[10px] text-slate-400 mt-0.5">
+                        Klik file, tarik foto, atau paste gambar (Ctrl+V)
+                      </p>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1307,7 +1503,7 @@ export default function DataGangguanView({
               </button>
               <button
                 onClick={handleNewTicketSubmit}
-                disabled={newTicketIsSaving || !newTicketSelectedPelanggan || !newTicketKeluhan || !newTicketCatatan.trim()}
+                disabled={newTicketIsSaving || !newTicketSelectedPelanggan || !newTicketKeluhan || !newTicketCatatan.trim() || (!newTicketEvidenceFile && !newTicketEvidencePreview)}
                 className="px-6 py-2.5 text-sm font-bold text-white bg-amber-500 hover:bg-amber-600 rounded-xl shadow-md shadow-amber-500/30 transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
               >
                 <Icon name="save" size={16} />
@@ -1977,6 +2173,19 @@ export default function DataGangguanView({
                     <span>{item.keluhan || 'Gangguan'}</span>
                   </div>
                   <p className="text-[9.5px] text-slate-600 leading-snug">{item.catatan || '-'}</p>
+                  {item.evidence && (
+                    <div className="pt-1.5 border-t border-slate-200/60 flex items-center justify-between">
+                      <span className="text-[9px] text-slate-400 font-semibold uppercase tracking-wider">Evidence:</span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedEvidenceUrl(item.evidence)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[9.5px] font-bold rounded border border-blue-200 transition-colors cursor-pointer"
+                      >
+                        <Icon name="image" size={11} className="text-blue-500" />
+                        <span>Lihat Foto</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* Tindakan jika selesai */}
@@ -2149,6 +2358,18 @@ export default function DataGangguanView({
                       <p className="text-[11px] font-medium text-slate-600 leading-snug whitespace-normal break-words bg-slate-50 p-2.5 rounded-lg border border-slate-100">
                         {item.catatan || '-'}
                       </p>
+                      {item.evidence && (
+                        <div className="mt-2 flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedEvidenceUrl(item.evidence)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10px] font-bold rounded-lg border border-blue-200 shadow-2xs transition-all active:scale-95 cursor-pointer"
+                          >
+                            <Icon name="image" size={12} className="text-blue-500" />
+                            <span>Lihat Foto Evidence</span>
+                          </button>
+                        </div>
+                      )}
                     </td>
 
                     <td className="px-4 py-3 align-top min-w-[200px] max-w-[260px]">
@@ -2346,6 +2567,53 @@ export default function DataGangguanView({
           visitData={enrichedVisitData}
         />
       </div>
+
+      {/* ============================================================ */}
+      {/* MODAL LIGHTBOX PREVIEW EVIDENCE FOTO */}
+      {/* ============================================================ */}
+      {selectedEvidenceUrl && ReactDOM.createPortal(
+        <div
+          className="fixed inset-0 z-[100000] flex items-center justify-center p-4 bg-slate-950/75 animate-fade"
+          onClick={() => setSelectedEvidenceUrl(null)}
+        >
+          <div
+            className="relative max-w-3xl w-full bg-white rounded-2xl overflow-hidden shadow-2xl flex flex-col border border-slate-200 animate-modal"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 bg-slate-50">
+              <div className="flex items-center gap-2">
+                <Icon name="image" size={16} className="text-blue-600" />
+                <span className="text-xs font-bold text-slate-800">Foto Evidence Gangguan</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href={selectedEvidenceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-white rounded-lg transition-colors text-xs font-bold flex items-center gap-1 cursor-pointer"
+                  title="Buka foto ukuran penuh di tab baru"
+                >
+                  <Icon name="external-link" size={14} />
+                </a>
+                <button
+                  onClick={() => setSelectedEvidenceUrl(null)}
+                  className="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                >
+                  <Icon name="x" size={16} />
+                </button>
+              </div>
+            </div>
+            <div className="p-4 bg-slate-950/5 flex items-center justify-center min-h-[250px] max-h-[75vh] overflow-auto">
+              <img
+                src={selectedEvidenceUrl}
+                alt="Evidence Foto"
+                className="max-w-full max-h-[70vh] rounded-lg object-contain shadow-sm border border-slate-200"
+              />
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
 
     </div>
   );
