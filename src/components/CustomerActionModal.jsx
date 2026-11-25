@@ -1,4 +1,4 @@
-import { cleanOdpStr, isStationMatch, getWoDispatchBadgeProps, compressImage } from '../utils';
+import { cleanOdpStr, isStationMatch, getWoDispatchBadgeProps, compressImage, formatDirectImageUrl } from '../utils';
 import { getGlobalStatusStr } from '../utils/customerHelpers';
 import { getCachedData, setCachedData } from '../utils/cacheManager';
 import { parseSupabasePetugasDocument } from '../utils/supabaseParsers';
@@ -2729,7 +2729,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                           <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center gap-2.5">
                             <div className="relative group shrink-0 w-12 h-12 rounded-lg overflow-hidden border border-slate-200 bg-slate-100 shadow-2xs">
                               <img
-                                src={evidencePreview}
+                                src={formatDirectImageUrl(evidencePreview)}
                                 alt="Preview Evidence"
                                 className="w-full h-full object-cover"
                               />
@@ -3098,12 +3098,25 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                 <Icon name="image" size={16} className="text-rose-600" />
                 <span className="text-xs font-bold text-slate-800">Preview Evidence Laporan Pelanggan</span>
               </div>
-              <button onClick={() => setShowEvidenceZoom(false)} className="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer">
-                <Icon name="x" size={16} />
-              </button>
+              <div className="flex items-center gap-2">
+                {evidencePreview && !evidencePreview.startsWith('blob:') && (
+                  <a
+                    href={evidencePreview}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-white rounded-lg transition-colors text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    title="Buka foto ukuran penuh di tab baru"
+                  >
+                    <Icon name="external-link" size={14} />
+                  </a>
+                )}
+                <button onClick={() => setShowEvidenceZoom(false)} className="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer">
+                  <Icon name="x" size={16} />
+                </button>
+              </div>
             </div>
             <div className="p-4 bg-slate-950/5 flex items-center justify-center min-h-[250px] max-h-[75vh] overflow-auto">
-              <img src={evidencePreview} alt="Zoom Evidence" className="max-w-full max-h-[70vh] rounded-lg object-contain shadow-sm border border-slate-200" />
+              <img src={formatDirectImageUrl(evidencePreview)} alt="Zoom Evidence" className="max-w-full max-h-[70vh] rounded-lg object-contain shadow-sm border border-slate-200" />
             </div>
           </div>
         </div>,

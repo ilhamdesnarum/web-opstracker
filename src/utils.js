@@ -649,3 +649,54 @@ export async function compressImage(file, options = {}) {
     reader.readAsDataURL(file);
   });
 }
+
+/**
+ * Mengekstrak ID file Google Drive dari berbagai format tautan Drive
+ * @param {string} url
+ * @returns {string|null} ID file Google Drive atau null jika bukan link Drive
+ */
+export const extractGoogleDriveFileId = (url) => {
+  if (!url || typeof url !== 'string') return null;
+  const trimmed = url.trim();
+  const match = trimmed.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) ||
+                trimmed.match(/\/d\/([a-zA-Z0-9_-]+)/) ||
+                trimmed.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  return match && match[1] ? match[1] : null;
+};
+
+/**
+ * Mengonversi URL gambar, khususnya Google Drive share link, menjadi URL stream gambar langsung
+ * yang dapat dirender di tag <img src="..." /> tanpa terhalang viewer HTML Google atau CORS.
+ * @param {string} url
+ * @returns {string} URL langsung untuk <img src />
+ */
+export const formatDirectImageUrl = (url) => {
+  if (!url || typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.startsWith('blob:') || trimmed.startsWith('data:')) {
+    return trimmed;
+  }
+  const fileId = extractGoogleDriveFileId(trimmed);
+  if (fileId) {
+    // lh3.googleusercontent.com/d/{id} adalah Google User Content direct stream CDN
+    return `https://lh3.googleusercontent.com/d/${fileId}`;
+  }
+  return trimmed;
+};
+
+/**
+ * URL alternatif untuk Google Drive thumbnail resolusi tinggi (hingga 1600px)
+ * Digunakan sebagai fallback jika endpoint utama membutuhkan stream ulang.
+ * @param {string} url
+ * @returns {string} URL thumbnail Google Drive atau URL asli
+ */
+export const getGoogleDriveThumbnailUrl = (url) => {
+  if (!url || typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  const fileId = extractGoogleDriveFileId(trimmed);
+  if (fileId) {
+    return `https://drive.google.com/thumbnail?id=${fileId}&sz=w1600`;
+  }
+  return trimmed;
+};
+

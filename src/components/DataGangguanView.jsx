@@ -5,7 +5,15 @@ import GangguanCalendarTable from './GangguanCalendarTable';
 import GangguanAnalytics from './GangguanAnalytics';
 import { supabase } from '../supabaseClient';
 import { logActivity } from '../services/activityLogService';
-import { toProperCase, standardizeDate, calculateTTR, compressImage } from '../utils';
+import {
+  toProperCase,
+  standardizeDate,
+  calculateTTR,
+  compressImage,
+  formatDirectImageUrl,
+  getGoogleDriveThumbnailUrl,
+  extractGoogleDriveFileId
+} from '../utils';
 import { fetchPartnerVisits } from '../services/partnerVisitService';
 import { getTodayWibDateString } from '../services/partnerBastService';
 import { getCachedData } from '../utils/cacheManager';
@@ -494,11 +502,16 @@ export default function DataGangguanView({
     if (!newTicketSelectedPelanggan) { setNewTicketError('Pilih pelanggan terlebih dahulu!'); return; }
     if (!newTicketKeluhan) { setNewTicketError('Keluhan pelanggan wajib dipilih!'); return; }
     if (!newTicketCatatan.trim()) { setNewTicketError('Deskripsi / catatan wajib diisi!'); return; }
-    if (!newTicketEvidenceFile && !newTicketEvidencePreview) { setNewTicketError('Evidence foto laporan pelanggan wajib diunggah!'); return; }
-
     const cleanNoWo = String(newTicketNoWo || '').trim();
     const cleanTipeVisit = newTicketTipeVisit || (cleanNoWo ? 'WO_VISIT' : 'PROAKTIF');
     const p = newTicketSelectedPelanggan;
+
+    // Evidence foto HANYA wajib untuk tiket mandiri (WO Proaktif) dari laporan chat WA pelanggan.
+    // Untuk tiket WO Partner dari Portal Mitra, evidence TIDAK diwajibkan karena data otomatis dari mitra.
+    if (!cleanNoWo && !newTicketEvidenceFile && !newTicketEvidencePreview) {
+      setNewTicketError('Evidence foto laporan pelanggan wajib diunggah!');
+      return;
+    }
 
     // PROTEKTOR 1: Cek apakah nomor WO sudah terdaftar sebelumnya
     if (cleanNoWo) {
@@ -1281,12 +1294,12 @@ export default function DataGangguanView({
                       <Icon name="ticket" size={15} />
                     </div>
                     <div>
-                      <span className="text-[10px] font-bold text-blue-600 uppercase tracking-wider block leading-tight">WO Portal Mitra</span>
+                      <span className="text-[10px] font-bold text-blue-600 uppercase tracking-wider block leading-tight">Nomor WO</span>
                       <span className="text-xs font-mono font-bold text-slate-800">{newTicketNoWo}</span>
                     </div>
                   </div>
                   <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-700 border border-blue-200">
-                    Auto-Sync Mitra
+                    Partner Visit
                   </span>
                 </div>
               ) : null}
@@ -1397,7 +1410,11 @@ export default function DataGangguanView({
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                    Evidence Laporan Pelanggan <span className="text-rose-500">*</span>
+                    Evidence Laporan Pelanggan {newTicketNoWo ? (
+                      <span className="text-slate-400 font-normal lowercase text-[10px]">(opsional)</span>
+                    ) : (
+                      <span className="text-rose-500">*</span>
+                    )}
                   </label>
                   {newTicketEvidencePreview && (
                     <button
@@ -1424,7 +1441,7 @@ export default function DataGangguanView({
                   <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center gap-2.5">
                     <div className="relative group shrink-0 w-12 h-12 rounded-lg overflow-hidden border border-slate-200 bg-slate-100 shadow-2xs">
                       <img
-                        src={newTicketEvidencePreview}
+                        src={formatDirectImageUrl(newTicketEvidencePreview)}
                         alt="Preview Evidence"
                         className="w-full h-full object-cover"
                       />
@@ -1470,11 +1487,10 @@ export default function DataGangguanView({
                     onDragOver={(e) => { e.preventDefault(); setNewTicketIsDragging(true); }}
                     onDragLeave={() => setNewTicketIsDragging(false)}
                     onDrop={handleNewTicketEvidenceDrop}
-                    className={`w-full py-2.5 px-3 border-2 border-dashed rounded-xl transition-all flex items-center justify-center gap-2.5 text-center cursor-pointer ${
-                      newTicketIsDragging
-                        ? 'border-amber-500 bg-amber-50/50'
-                        : 'border-slate-200 bg-slate-50/60 hover:bg-amber-50/30 hover:border-amber-400'
-                    } ${newTicketIsSaving ? 'opacity-50 cursor-not-allowed' : ''}`}
+                    className={`w-full py-2.5 px-3 border-2 border-dashed rounded-xl transition-all flex items-center justify-center gap-2.5 text-center cursor-pointer ${newTicketIsDragging
+                      ? 'border-amber-500 bg-amber-50/50'
+                      : 'border-slate-200 bg-slate-50/60 hover:bg-amber-50/30 hover:border-amber-400'
+                      } ${newTicketIsSaving ? 'opacity-50 cursor-not-allowed' : ''}`}
                   >
                     <div className="w-7 h-7 rounded-full bg-white border border-slate-200 shadow-2xs flex items-center justify-center text-amber-500 shrink-0">
                       <Icon name="camera" size={14} />
@@ -1503,7 +1519,7 @@ export default function DataGangguanView({
               </button>
               <button
                 onClick={handleNewTicketSubmit}
-                disabled={newTicketIsSaving || !newTicketSelectedPelanggan || !newTicketKeluhan || !newTicketCatatan.trim() || (!newTicketEvidenceFile && !newTicketEvidencePreview)}
+                disabled={newTicketIsSaving || !newTicketSelectedPelanggan || !newTicketKeluhan || !newTicketCatatan.trim() || (!newTicketNoWo && !newTicketEvidenceFile && !newTicketEvidencePreview)}
                 className="px-6 py-2.5 text-sm font-bold text-white bg-amber-500 hover:bg-amber-600 rounded-xl shadow-md shadow-amber-500/30 transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
               >
                 <Icon name="save" size={16} />
@@ -2173,34 +2189,46 @@ export default function DataGangguanView({
                     <span>{item.keluhan || 'Gangguan'}</span>
                   </div>
                   <p className="text-[9.5px] text-slate-600 leading-snug">{item.catatan || '-'}</p>
-                  {item.evidence && (
-                    <div className="pt-1.5 border-t border-slate-200/60 flex items-center justify-between">
-                      <span className="text-[9px] text-slate-400 font-semibold uppercase tracking-wider">Evidence:</span>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedEvidenceUrl(item.evidence)}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[9.5px] font-bold rounded border border-blue-200 transition-colors cursor-pointer"
-                      >
-                        <Icon name="image" size={11} className="text-blue-500" />
-                        <span>Lihat Foto</span>
-                      </button>
-                    </div>
-                  )}
                 </div>
 
-                {/* Tindakan jika selesai */}
-                {isDone && (item.tindakan || item.perbaikan) && (
-                  <div className="text-[10px] text-emerald-800 bg-emerald-50/70 p-2.5 rounded-lg border border-emerald-100 space-y-0.5">
+                {/* Perbaikan & Tindakan */}
+                {isDone && (item.tindakan || item.perbaikan || item.evidence) ? (
+                  <div className="text-[10px] text-emerald-800 bg-emerald-50/70 p-2.5 rounded-lg border border-emerald-100 space-y-1">
                     <div className="flex items-center gap-1 font-bold text-[8.5px] uppercase tracking-wider text-emerald-700">
                       <Icon name="check-circle" size={11} />
                       <span>Tindakan:</span>
                     </div>
-                    <p className="text-[9.5px] font-medium leading-snug">{item.tindakan || item.perbaikan}</p>
+                    <p className="text-[9.5px] font-medium leading-snug">{item.tindakan || item.perbaikan || 'Selesai ditangani'}</p>
                     {(item.material || item.usedMaterials) && (
                       <p className="text-[9px] text-slate-500 pt-1 border-t border-emerald-100/60 mt-1">Material: {item.material || item.usedMaterials}</p>
                     )}
+                    {item.evidence && (
+                      <div className="pt-1.5 border-t border-emerald-200/60 flex items-center justify-between">
+                        <span className="text-[9px] text-emerald-700 font-semibold uppercase tracking-wider">Evidence Perbaikan:</span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedEvidenceUrl(item.evidence)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 bg-white hover:bg-emerald-100 text-emerald-800 text-[9.5px] font-bold rounded border border-emerald-300 transition-colors cursor-pointer"
+                        >
+                          <Icon name="image" size={11} className="text-emerald-600" />
+                          <span>Lihat Foto</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
-                )}
+                ) : item.evidence ? (
+                  <div className="text-[10px] bg-slate-50 p-2 rounded-lg border border-slate-200 flex items-center justify-between">
+                    <span className="text-[9px] text-slate-500 font-medium">Evidence Perbaikan:</span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedEvidenceUrl(item.evidence)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 bg-white hover:bg-slate-100 text-slate-700 text-[9.5px] font-bold rounded border border-slate-300 transition-colors cursor-pointer"
+                    >
+                      <Icon name="image" size={11} className="text-blue-600" />
+                      <span>Lihat Foto</span>
+                    </button>
+                  </div>
+                ) : null}
 
                 {/* Aksi & Kontak */}
                 <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-50">
@@ -2358,22 +2386,10 @@ export default function DataGangguanView({
                       <p className="text-[11px] font-medium text-slate-600 leading-snug whitespace-normal break-words bg-slate-50 p-2.5 rounded-lg border border-slate-100">
                         {item.catatan || '-'}
                       </p>
-                      {item.evidence && (
-                        <div className="mt-2 flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedEvidenceUrl(item.evidence)}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10px] font-bold rounded-lg border border-blue-200 shadow-2xs transition-all active:scale-95 cursor-pointer"
-                          >
-                            <Icon name="image" size={12} className="text-blue-500" />
-                            <span>Lihat Foto Evidence</span>
-                          </button>
-                        </div>
-                      )}
                     </td>
 
                     <td className="px-4 py-3 align-top min-w-[200px] max-w-[260px]">
-                      {isItemDone && (item.tindakan || item.perbaikan) ? (
+                      {isItemDone && (item.tindakan || item.perbaikan || item.evidence) ? (
                         <div className="bg-emerald-50/70 rounded-lg border border-emerald-200/80 p-2 space-y-1.5 shadow-2xs">
                           {/* Tindakan */}
                           <div className="flex items-center gap-2">
@@ -2381,7 +2397,7 @@ export default function DataGangguanView({
                               Tindakan
                             </span>
                             <span className="text-[11px] font-semibold text-emerald-950 break-words whitespace-normal leading-tight flex-1">
-                              {item.tindakan || item.perbaikan}
+                              {item.tindakan || item.perbaikan || 'Selesai ditangani'}
                             </span>
                           </div>
 
@@ -2396,11 +2412,48 @@ export default function DataGangguanView({
                               </span>
                             </div>
                           )}
+
+                          {/* Button Foto Evidence Perbaikan */}
+                          {item.evidence && (
+                            <div className="pt-1.5 border-t border-emerald-200/60 flex items-center justify-between">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedEvidenceUrl(item.evidence)}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white hover:bg-emerald-100 text-emerald-800 text-[10px] font-bold rounded-lg border border-emerald-300 shadow-2xs transition-all active:scale-95 cursor-pointer"
+                              >
+                                <Icon name="image" size={12} className="text-emerald-600" />
+                                <span>Lihat Foto Evidence</span>
+                              </button>
+                              <a
+                                href={item.evidence}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[10px] text-emerald-600 hover:text-emerald-800 p-1 rounded hover:bg-emerald-100 transition-colors flex items-center"
+                                title="Buka tautan Drive / foto asli"
+                              >
+                                <Icon name="external-link" size={11} />
+                              </a>
+                            </div>
+                          )}
                         </div>
                       ) : (
-                        <div className="flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg border border-dashed border-slate-200 bg-slate-50/50 text-slate-400 text-[10px]">
-                          <Icon name="clock" size={11} className="text-slate-400 shrink-0" />
-                          <span className="font-medium">Belum Diselesaikan</span>
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg border border-dashed border-slate-200 bg-slate-50/50 text-slate-400 text-[10px]">
+                            <Icon name="clock" size={11} className="text-slate-400 shrink-0" />
+                            <span className="font-medium">Belum Diselesaikan</span>
+                          </div>
+                          {item.evidence && (
+                            <div className="flex items-center justify-center">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedEvidenceUrl(item.evidence)}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10px] font-bold rounded-lg border border-blue-200 shadow-2xs transition-all active:scale-95 cursor-pointer"
+                              >
+                                <Icon name="image" size={12} className="text-blue-500" />
+                                <span>Lihat Foto Evidence</span>
+                              </button>
+                            </div>
+                          )}
                         </div>
                       )}
                     </td>
@@ -2571,50 +2624,150 @@ export default function DataGangguanView({
       {/* ============================================================ */}
       {/* MODAL LIGHTBOX PREVIEW EVIDENCE FOTO */}
       {/* ============================================================ */}
-      {selectedEvidenceUrl && ReactDOM.createPortal(
-        <div
-          className="fixed inset-0 z-[100000] flex items-center justify-center p-4 bg-slate-950/75 animate-fade"
-          onClick={() => setSelectedEvidenceUrl(null)}
-        >
-          <div
-            className="relative max-w-3xl w-full bg-white rounded-2xl overflow-hidden shadow-2xl flex flex-col border border-slate-200 animate-modal"
-            onClick={e => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 bg-slate-50">
-              <div className="flex items-center gap-2">
-                <Icon name="image" size={16} className="text-blue-600" />
-                <span className="text-xs font-bold text-slate-800">Foto Evidence Gangguan</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <a
-                  href={selectedEvidenceUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-white rounded-lg transition-colors text-xs font-bold flex items-center gap-1 cursor-pointer"
-                  title="Buka foto ukuran penuh di tab baru"
-                >
-                  <Icon name="external-link" size={14} />
-                </a>
-                <button
-                  onClick={() => setSelectedEvidenceUrl(null)}
-                  className="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                >
-                  <Icon name="x" size={16} />
-                </button>
-              </div>
-            </div>
-            <div className="p-4 bg-slate-950/5 flex items-center justify-center min-h-[250px] max-h-[75vh] overflow-auto">
-              <img
-                src={selectedEvidenceUrl}
-                alt="Evidence Foto"
-                className="max-w-full max-h-[70vh] rounded-lg object-contain shadow-sm border border-slate-200"
-              />
-            </div>
-          </div>
-        </div>,
-        document.body
+      {selectedEvidenceUrl && (
+        <EvidenceLightboxModal
+          url={selectedEvidenceUrl}
+          onClose={() => setSelectedEvidenceUrl(null)}
+        />
       )}
 
     </div>
+  );
+}
+
+/**
+ * Modal Lightbox untuk Menampilkan Foto Evidence
+ * Mendukung stream langsung Google Drive via lh3.googleusercontent.com & fallback thumbnail
+ * Serta fallback informatif jika akses file Drive memerlukan login akun Google
+ */
+function EvidenceLightboxModal({ url, onClose }) {
+  const [currentSrc, setCurrentSrc] = useState(() => formatDirectImageUrl(url));
+  const [hasTriedFallback, setHasTriedFallback] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isError, setIsError] = useState(false);
+
+  const fileId = extractGoogleDriveFileId(url);
+  const isDrive = Boolean(fileId);
+
+  useEffect(() => {
+    setCurrentSrc(formatDirectImageUrl(url));
+    setHasTriedFallback(false);
+    setIsLoading(true);
+    setIsError(false);
+  }, [url]);
+
+  // Support tombol ESC untuk menutup
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+
+  const handleImageError = () => {
+    if (isDrive && !hasTriedFallback) {
+      setHasTriedFallback(true);
+      setCurrentSrc(getGoogleDriveThumbnailUrl(url));
+    } else {
+      setIsLoading(false);
+      setIsError(true);
+    }
+  };
+
+  const handleImageLoad = () => {
+    setIsLoading(false);
+    setIsError(false);
+  };
+
+  return ReactDOM.createPortal(
+    <div
+      className="fixed inset-0 z-[100000] flex items-center justify-center p-4 bg-slate-950/75 animate-fade"
+      onClick={onClose}
+    >
+      <div
+        className="relative max-w-3xl w-full bg-white rounded-2xl overflow-hidden shadow-2xl flex flex-col border border-slate-200 animate-modal"
+        onClick={e => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 bg-slate-50">
+          <div className="flex items-center gap-2">
+            <Icon name="image" size={16} className="text-blue-600" />
+            <span className="text-xs font-bold text-slate-800">Foto Evidence Gangguan</span>
+            {isDrive && (
+              <span className="px-2 py-0.5 bg-blue-100 text-blue-700 text-[10px] font-semibold rounded-full flex items-center gap-1">
+                <Icon name="cloud" size={10} />
+                Google Drive
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <a
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-white rounded-lg transition-colors text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              title="Buka foto ukuran penuh di tab baru / Google Drive"
+            >
+              <Icon name="external-link" size={14} />
+              <span className="text-[11px] hidden sm:inline">Buka Tautan Asli</span>
+            </a>
+            <button
+              onClick={onClose}
+              className="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+              title="Tutup (Esc)"
+            >
+              <Icon name="x" size={16} />
+            </button>
+          </div>
+        </div>
+
+        {/* Body Image Container */}
+        <div className="p-4 bg-slate-950/5 flex items-center justify-center min-h-[300px] max-h-[75vh] overflow-auto relative">
+          {isLoading && !isError && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-50/70 z-10">
+              <div className="w-8 h-8 border-3 border-blue-600 border-t-transparent rounded-full animate-spin" />
+              <span className="text-xs font-medium text-slate-600">Memuat foto evidence...</span>
+            </div>
+          )}
+
+          {isError ? (
+            <div className="flex flex-col items-center justify-center p-6 text-center max-w-md bg-white rounded-xl border border-slate-200 shadow-xs my-4">
+              <div className="w-12 h-12 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center mb-3">
+                <Icon name="alert-triangle" size={24} />
+              </div>
+              <h4 className="text-sm font-bold text-slate-800 mb-1">
+                {isDrive ? 'Akses Foto Google Drive Dibatasi' : 'Gagal Memuat Foto'}
+              </h4>
+              <p className="text-xs text-slate-500 mb-4 leading-relaxed">
+                {isDrive
+                  ? 'Foto tersimpan di Google Drive dan memerlukan izin akses akun Google yang berwenang untuk dapat melihat.'
+                  : 'File gambar tidak dapat dimuat langsung atau tautan tidak valid.'}
+              </p>
+              <a
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-xs transition-transform active:scale-95 cursor-pointer"
+              >
+                <Icon name="external-link" size={14} />
+                <span>Buka Langsung di {isDrive ? 'Google Drive' : 'Tab Baru'}</span>
+              </a>
+            </div>
+          ) : (
+            <img
+              src={currentSrc}
+              alt="Evidence Foto"
+              onLoad={handleImageLoad}
+              onError={handleImageError}
+              className={`max-w-full max-h-[70vh] rounded-lg object-contain shadow-sm border border-slate-200 transition-opacity duration-200 ${
+                isLoading ? 'opacity-0' : 'opacity-100'
+              }`}
+            />
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body
   );
 }
