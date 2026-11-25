@@ -3,7 +3,7 @@ import {
   BarChart, Bar, Rectangle, LineChart, Line, PieChart, Pie, Cell, ResponsiveContainer,
   XAxis, YAxis, Tooltip, CartesianGrid, Legend
 } from 'recharts';
-import { toProperCase, isInitialChartAnimationActive } from '../utils';
+import { toProperCase, isInitialChartAnimationActive, normalizeStationName } from '../utils';
 
 import Icon from './Icon';
 
@@ -101,7 +101,7 @@ export default function GangguanAnalytics({ visitData = [] }) {
       const ym = parseYearMonthFast(v.timestamp);
       if (!ym || ym.year !== selectedYear) continue;
 
-      const stasiunProper = v.stasiun ? toProperCase(v.stasiun) : '';
+      const stasiunProper = normalizeStationName(v.stasiun);
       const isDone = ['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(String(v.status || '').toUpperCase());
       const isWo = Boolean(v.noWo || v.no_wo) || String(v.tipeVisit || v.tipe_visit || '').toUpperCase().includes('WO');
       const keluhanCat = categorizeKeluhan(v.keluhan);

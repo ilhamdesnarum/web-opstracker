@@ -576,6 +576,17 @@ export const isStationMatch = (stationA, stationB) => {
   return false;
 };
 
+// Helper normalisasi nama stasiun menjadi nama resmi stasiun (khususnya Tawang -> Semarang Tawang)
+export const normalizeStationName = (raw) => {
+  if (!raw) return '';
+  const s = String(raw).trim();
+  const lower = s.toLowerCase();
+  if (lower === 'tawang' || lower === 'semarang tawang' || lower.includes('tawang')) {
+    return 'Semarang Tawang';
+  }
+  return toProperCase(s);
+};
+
 // Helper normalisasi nama tahap pembangunan (dash, non-breaking space, trim, lowercase)
 export const normalizeTahapStr = (str) => {
   return String(str || '')

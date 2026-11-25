@@ -12,7 +12,9 @@ import {
   compressImage,
   formatDirectImageUrl,
   getGoogleDriveThumbnailUrl,
-  extractGoogleDriveFileId
+  extractGoogleDriveFileId,
+  normalizeStationName,
+  isStationMatch
 } from '../utils';
 import { fetchPartnerVisits } from '../services/partnerVisitService';
 import { getTodayWibDateString } from '../services/partnerBastService';
@@ -721,9 +723,8 @@ export default function DataGangguanView({
 
   const uniqueStations = useMemo(() => {
     const defaultStations = ["Alastua", "Brumbung", "Kalibodri", "Kaliwungu", "Kradenan", "Krengseng", "Randublatung", "Semarang Tawang", "Sulur", "Wadu", "Weleri"];
-    const rawStations = (visitData || []).map(v => v.stasiun).filter(Boolean);
-    const properStations = rawStations.map(st => toProperCase(st));
-    return [...new Set([...defaultStations, ...properStations])].sort();
+    const rawStations = (visitData || []).map(v => normalizeStationName(v.stasiun)).filter(Boolean);
+    return [...new Set([...defaultStations, ...rawStations])].sort();
   }, [visitData]);
 
   const parseTimestampMs = (tStr) => {
@@ -783,8 +784,11 @@ export default function DataGangguanView({
       const rawTipe = item.tipeVisit || item.tipe_visit || '';
       const resolvedTipeVisit = (resolvedNoWo || String(rawTipe).toUpperCase().includes('WO')) ? 'WO_VISIT' : (rawTipe || 'PROAKTIF');
 
+      const resolvedStation = normalizeStationName(item.stasiun || customer?.stasiun || '');
+
       let res = {
         ...item,
+        stasiun: resolvedStation || item.stasiun || '',
         noWo: resolvedNoWo,
         no_wo: resolvedNoWo,
         tipeVisit: resolvedTipeVisit,
@@ -859,7 +863,7 @@ export default function DataGangguanView({
       }
 
       if (stationFilter !== '') {
-        if (String(item.stasiun || '').toLowerCase() !== stationLower) return false;
+        if (!isStationMatch(item.stasiun, stationFilter)) return false;
       }
 
       if (timeFilter !== '') {

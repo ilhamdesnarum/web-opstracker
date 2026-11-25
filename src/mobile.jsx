@@ -144,7 +144,7 @@ const parseSupabaseVisitDocument = (fields) => {
     timestamp: fields.timestamp || "",
     idPelanggan: fields.id_pelanggan || "",
     namaPelanggan: fields.nama_pelanggan || "",
-    stasiun: fields.stasiun || "",
+    stasiun: (String(fields.stasiun || '').trim().toLowerCase() === "tawang" || String(fields.stasiun || '').trim().toLowerCase() === "semarang tawang") ? "Semarang Tawang" : (fields.stasiun || ""),
     keluhan: fields.keluhan || "",
     catatan: fields.catatan || "",
     status: fields.status_visit || fields.status || "OPEN",
