@@ -331,7 +331,16 @@ export default function DataGangguanView({
   const [resolveTindakan, setResolveTindakan] = useState('');
   const [resolveMaterial, setResolveMaterial] = useState('');
   const [resolveError, setResolveError] = useState('');
-  const [selectedEvidenceUrl, setSelectedEvidenceUrl] = useState(null);
+  const [selectedEvidenceModal, setSelectedEvidenceModal] = useState(null);
+  const setSelectedEvidenceUrl = (val) => {
+    if (!val) {
+      setSelectedEvidenceModal(null);
+    } else if (typeof val === 'string') {
+      setSelectedEvidenceModal({ url: val, type: 'laporan' });
+    } else {
+      setSelectedEvidenceModal(val);
+    }
+  };
 
   // ========== STATE MODAL INPUT TIKET BARU ==========
   const [showNewTicketModal, setShowNewTicketModal] = useState(false);
@@ -801,6 +810,23 @@ export default function DataGangguanView({
       res._searchStr = `${res.namaPelanggan || ''} ${res.idPelanggan || ''} ${res.keluhan || ''} ${res.petugas || ''} ${res.odpAktual || ''}`.toLowerCase();
       res._isDone = ['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(String(res.status || '').toUpperCase());
       res._isWo = Boolean(res.noWo || res.no_wo) || String(res.tipeVisit || '').toUpperCase().includes('WO');
+
+      // Menentukan bukti foto: Evidence Laporan Pelanggan vs Evidence Perbaikan Teknisi
+      const rawFotoEvidence = item.fotoEvidence || item.foto_evidence || '';
+      const rawEvidence = item.evidence || '';
+
+      if (res._isDone) {
+        // Tiket Selesai:
+        // Foto di kolom Perbaikan adalah Evidence Perbaikan (hasil perbaikan teknisi di lapangan)
+        res.evidencePerbaikan = rawEvidence;
+        // Jika ada foto laporan awal yang berbeda dari evidence perbaikan
+        res.evidenceLaporan = (rawFotoEvidence && rawFotoEvidence !== rawEvidence) ? rawFotoEvidence : '';
+      } else {
+        // Tiket Belum Selesai (Aktif/Open):
+        // Foto yang terlampir saat ini adalah Evidence Laporan (kendala/laporan pelanggan saat tiket dibuat)
+        res.evidenceLaporan = rawFotoEvidence || rawEvidence;
+        res.evidencePerbaikan = '';
+      }
 
       return res;
     });
@@ -2189,10 +2215,27 @@ export default function DataGangguanView({
                     <span>{item.keluhan || 'Gangguan'}</span>
                   </div>
                   <p className="text-[9.5px] text-slate-600 leading-snug">{item.catatan || '-'}</p>
+                  {item.evidenceLaporan && (
+                    <div className="pt-1.5 border-t border-slate-200/60 flex items-center justify-between">
+                      <span className="text-[9px] text-blue-700 font-bold uppercase tracking-wider">Evidence Laporan:</span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedEvidenceModal({
+                          url: item.evidenceLaporan,
+                          type: 'laporan',
+                          title: `Evidence Laporan - ${item.namaPelanggan || 'Pelanggan'}`
+                        })}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[9.5px] font-bold rounded border border-blue-200 transition-colors cursor-pointer"
+                      >
+                        <Icon name="image" size={11} className="text-blue-500" />
+                        <span>Lihat Foto Laporan</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* Perbaikan & Tindakan */}
-                {isDone && (item.tindakan || item.perbaikan || item.evidence) ? (
+                {isDone && (item.tindakan || item.perbaikan || item.evidencePerbaikan) && (
                   <div className="text-[10px] text-emerald-800 bg-emerald-50/70 p-2.5 rounded-lg border border-emerald-100 space-y-1">
                     <div className="flex items-center gap-1 font-bold text-[8.5px] uppercase tracking-wider text-emerald-700">
                       <Icon name="check-circle" size={11} />
@@ -2202,33 +2245,25 @@ export default function DataGangguanView({
                     {(item.material || item.usedMaterials) && (
                       <p className="text-[9px] text-slate-500 pt-1 border-t border-emerald-100/60 mt-1">Material: {item.material || item.usedMaterials}</p>
                     )}
-                    {item.evidence && (
+                    {item.evidencePerbaikan && (
                       <div className="pt-1.5 border-t border-emerald-200/60 flex items-center justify-between">
-                        <span className="text-[9px] text-emerald-700 font-semibold uppercase tracking-wider">Evidence Perbaikan:</span>
+                        <span className="text-[9px] text-emerald-700 font-bold uppercase tracking-wider">Evidence Perbaikan:</span>
                         <button
                           type="button"
-                          onClick={() => setSelectedEvidenceUrl(item.evidence)}
+                          onClick={() => setSelectedEvidenceModal({
+                            url: item.evidencePerbaikan,
+                            type: 'perbaikan',
+                            title: `Evidence Perbaikan - ${item.namaPelanggan || 'Pelanggan'}`
+                          })}
                           className="inline-flex items-center gap-1 px-2 py-0.5 bg-white hover:bg-emerald-100 text-emerald-800 text-[9.5px] font-bold rounded border border-emerald-300 transition-colors cursor-pointer"
                         >
                           <Icon name="image" size={11} className="text-emerald-600" />
-                          <span>Lihat Foto</span>
+                          <span>Lihat Foto Perbaikan</span>
                         </button>
                       </div>
                     )}
                   </div>
-                ) : item.evidence ? (
-                  <div className="text-[10px] bg-slate-50 p-2 rounded-lg border border-slate-200 flex items-center justify-between">
-                    <span className="text-[9px] text-slate-500 font-medium">Evidence Perbaikan:</span>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedEvidenceUrl(item.evidence)}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 bg-white hover:bg-slate-100 text-slate-700 text-[9.5px] font-bold rounded border border-slate-300 transition-colors cursor-pointer"
-                    >
-                      <Icon name="image" size={11} className="text-blue-600" />
-                      <span>Lihat Foto</span>
-                    </button>
-                  </div>
-                ) : null}
+                )}
 
                 {/* Aksi & Kontak */}
                 <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-50">
@@ -2386,10 +2421,36 @@ export default function DataGangguanView({
                       <p className="text-[11px] font-medium text-slate-600 leading-snug whitespace-normal break-words bg-slate-50 p-2.5 rounded-lg border border-slate-100">
                         {item.catatan || '-'}
                       </p>
+                      {item.evidenceLaporan && (
+                        <div className="mt-2 flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedEvidenceModal({
+                              url: item.evidenceLaporan,
+                              type: 'laporan',
+                              title: `Evidence Laporan - ${item.namaPelanggan || 'Pelanggan'}`
+                            })}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10px] font-bold rounded-lg border border-blue-200 shadow-2xs transition-all active:scale-95 cursor-pointer"
+                            title="Lihat foto evidence laporan kendala pelanggan"
+                          >
+                            <Icon name="image" size={12} className="text-blue-500" />
+                            <span>Evidence Laporan</span>
+                          </button>
+                          <a
+                            href={item.evidenceLaporan}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[10px] text-blue-600 hover:text-blue-800 p-1 rounded hover:bg-blue-100/70 transition-colors flex items-center"
+                            title="Buka foto laporan di tab baru"
+                          >
+                            <Icon name="external-link" size={11} />
+                          </a>
+                        </div>
+                      )}
                     </td>
 
                     <td className="px-4 py-3 align-top min-w-[200px] max-w-[260px]">
-                      {isItemDone && (item.tindakan || item.perbaikan || item.evidence) ? (
+                      {isItemDone && (item.tindakan || item.perbaikan || item.evidencePerbaikan) ? (
                         <div className="bg-emerald-50/70 rounded-lg border border-emerald-200/80 p-2 space-y-1.5 shadow-2xs">
                           {/* Tindakan */}
                           <div className="flex items-center gap-2">
@@ -2414,22 +2475,27 @@ export default function DataGangguanView({
                           )}
 
                           {/* Button Foto Evidence Perbaikan */}
-                          {item.evidence && (
+                          {item.evidencePerbaikan && (
                             <div className="pt-1.5 border-t border-emerald-200/60 flex items-center justify-between">
                               <button
                                 type="button"
-                                onClick={() => setSelectedEvidenceUrl(item.evidence)}
+                                onClick={() => setSelectedEvidenceModal({
+                                  url: item.evidencePerbaikan,
+                                  type: 'perbaikan',
+                                  title: `Evidence Perbaikan - ${item.namaPelanggan || 'Pelanggan'}`
+                                })}
                                 className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white hover:bg-emerald-100 text-emerald-800 text-[10px] font-bold rounded-lg border border-emerald-300 shadow-2xs transition-all active:scale-95 cursor-pointer"
+                                title="Lihat foto evidence hasil perbaikan teknisi"
                               >
-                                <Icon name="image" size={12} className="text-emerald-600" />
-                                <span>Lihat Foto Evidence</span>
+                                <Icon name="check-circle" size={12} className="text-emerald-600" />
+                                <span>Evidence Perbaikan</span>
                               </button>
                               <a
-                                href={item.evidence}
+                                href={item.evidencePerbaikan}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="text-[10px] text-emerald-600 hover:text-emerald-800 p-1 rounded hover:bg-emerald-100 transition-colors flex items-center"
-                                title="Buka tautan Drive / foto asli"
+                                title="Buka tautan Drive / foto perbaikan asli"
                               >
                                 <Icon name="external-link" size={11} />
                               </a>
@@ -2437,23 +2503,9 @@ export default function DataGangguanView({
                           )}
                         </div>
                       ) : (
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg border border-dashed border-slate-200 bg-slate-50/50 text-slate-400 text-[10px]">
-                            <Icon name="clock" size={11} className="text-slate-400 shrink-0" />
-                            <span className="font-medium">Belum Diselesaikan</span>
-                          </div>
-                          {item.evidence && (
-                            <div className="flex items-center justify-center">
-                              <button
-                                type="button"
-                                onClick={() => setSelectedEvidenceUrl(item.evidence)}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10px] font-bold rounded-lg border border-blue-200 shadow-2xs transition-all active:scale-95 cursor-pointer"
-                              >
-                                <Icon name="image" size={12} className="text-blue-500" />
-                                <span>Lihat Foto Evidence</span>
-                              </button>
-                            </div>
-                          )}
+                        <div className="flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg border border-dashed border-slate-200 bg-slate-50/50 text-slate-400 text-[10px]">
+                          <Icon name="clock" size={11} className="text-slate-400 shrink-0" />
+                          <span className="font-medium">Belum Diselesaikan</span>
                         </div>
                       )}
                     </td>
@@ -2624,10 +2676,10 @@ export default function DataGangguanView({
       {/* ============================================================ */}
       {/* MODAL LIGHTBOX PREVIEW EVIDENCE FOTO */}
       {/* ============================================================ */}
-      {selectedEvidenceUrl && (
+      {selectedEvidenceModal && (
         <EvidenceLightboxModal
-          url={selectedEvidenceUrl}
-          onClose={() => setSelectedEvidenceUrl(null)}
+          evidence={selectedEvidenceModal}
+          onClose={() => setSelectedEvidenceModal(null)}
         />
       )}
 
@@ -2637,24 +2689,34 @@ export default function DataGangguanView({
 
 /**
  * Modal Lightbox untuk Menampilkan Foto Evidence
- * Mendukung stream langsung Google Drive via lh3.googleusercontent.com & fallback thumbnail
- * Serta fallback informatif jika akses file Drive memerlukan login akun Google
+ * Membedakan secara tegas Evidence Laporan Pelanggan vs Evidence Perbaikan Teknisi
+ * Mendukung direct stream Google Drive (lh3.googleusercontent.com) & fallback thumbnail
  */
-function EvidenceLightboxModal({ url, onClose }) {
-  const [currentSrc, setCurrentSrc] = useState(() => formatDirectImageUrl(url));
+function EvidenceLightboxModal({ evidence, onClose }) {
+  const targetUrl = typeof evidence === 'string'
+    ? evidence
+    : (evidence?.url || '');
+  const type = typeof evidence === 'object' && evidence?.type ? evidence.type : 'laporan';
+  const customTitle = typeof evidence === 'object' && evidence?.title ? evidence.title : null;
+
+  const isPerbaikan = type === 'perbaikan';
+  const defaultTitle = isPerbaikan ? 'Foto Evidence Perbaikan Teknisi' : 'Foto Evidence Laporan Pelanggan';
+  const modalTitle = customTitle || defaultTitle;
+
+  const [currentSrc, setCurrentSrc] = useState(() => formatDirectImageUrl(targetUrl));
   const [hasTriedFallback, setHasTriedFallback] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isError, setIsError] = useState(false);
 
-  const fileId = extractGoogleDriveFileId(url);
+  const fileId = extractGoogleDriveFileId(targetUrl);
   const isDrive = Boolean(fileId);
 
   useEffect(() => {
-    setCurrentSrc(formatDirectImageUrl(url));
+    setCurrentSrc(formatDirectImageUrl(targetUrl));
     setHasTriedFallback(false);
     setIsLoading(true);
     setIsError(false);
-  }, [url]);
+  }, [targetUrl]);
 
   // Support tombol ESC untuk menutup
   useEffect(() => {
@@ -2668,7 +2730,7 @@ function EvidenceLightboxModal({ url, onClose }) {
   const handleImageError = () => {
     if (isDrive && !hasTriedFallback) {
       setHasTriedFallback(true);
-      setCurrentSrc(getGoogleDriveThumbnailUrl(url));
+      setCurrentSrc(getGoogleDriveThumbnailUrl(targetUrl));
     } else {
       setIsLoading(false);
       setIsError(true);
@@ -2691,11 +2753,20 @@ function EvidenceLightboxModal({ url, onClose }) {
       >
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 bg-slate-50">
-          <div className="flex items-center gap-2">
-            <Icon name="image" size={16} className="text-blue-600" />
-            <span className="text-xs font-bold text-slate-800">Foto Evidence Gangguan</span>
+          <div className="flex items-center gap-2 flex-wrap">
+            <Icon
+              name={isPerbaikan ? "check-circle" : "image"}
+              size={16}
+              className={isPerbaikan ? "text-emerald-600" : "text-blue-600"}
+            />
+            <span className="text-xs font-bold text-slate-800">{modalTitle}</span>
+            <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${
+              isPerbaikan ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-blue-100 text-blue-700 border border-blue-200'
+            }`}>
+              {isPerbaikan ? 'Evidence Perbaikan' : 'Evidence Laporan'}
+            </span>
             {isDrive && (
-              <span className="px-2 py-0.5 bg-blue-100 text-blue-700 text-[10px] font-semibold rounded-full flex items-center gap-1">
+              <span className="px-2 py-0.5 bg-slate-100 text-slate-600 text-[10px] font-medium rounded-full flex items-center gap-1 border border-slate-200">
                 <Icon name="cloud" size={10} />
                 Google Drive
               </span>
@@ -2703,7 +2774,7 @@ function EvidenceLightboxModal({ url, onClose }) {
           </div>
           <div className="flex items-center gap-2">
             <a
-              href={url}
+              href={targetUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-white rounded-lg transition-colors text-xs font-bold flex items-center gap-1.5 cursor-pointer"
@@ -2727,7 +2798,7 @@ function EvidenceLightboxModal({ url, onClose }) {
           {isLoading && !isError && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-50/70 z-10">
               <div className="w-8 h-8 border-3 border-blue-600 border-t-transparent rounded-full animate-spin" />
-              <span className="text-xs font-medium text-slate-600">Memuat foto evidence...</span>
+              <span className="text-xs font-medium text-slate-600">Memuat foto...</span>
             </div>
           )}
 
@@ -2745,10 +2816,12 @@ function EvidenceLightboxModal({ url, onClose }) {
                   : 'File gambar tidak dapat dimuat langsung atau tautan tidak valid.'}
               </p>
               <a
-                href={url}
+                href={targetUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-xs transition-transform active:scale-95 cursor-pointer"
+                className={`inline-flex items-center gap-2 px-4 py-2 ${
+                  isPerbaikan ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-blue-600 hover:bg-blue-700'
+                } text-white rounded-lg text-xs font-bold shadow-xs transition-transform active:scale-95 cursor-pointer`}
               >
                 <Icon name="external-link" size={14} />
                 <span>Buka Langsung di {isDrive ? 'Google Drive' : 'Tab Baru'}</span>
@@ -2757,7 +2830,7 @@ function EvidenceLightboxModal({ url, onClose }) {
           ) : (
             <img
               src={currentSrc}
-              alt="Evidence Foto"
+              alt={modalTitle}
               onLoad={handleImageLoad}
               onError={handleImageError}
               className={`max-w-full max-h-[70vh] rounded-lg object-contain shadow-sm border border-slate-200 transition-opacity duration-200 ${
