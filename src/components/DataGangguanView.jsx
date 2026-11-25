@@ -2422,7 +2422,7 @@ export default function DataGangguanView({
                         {item.catatan || '-'}
                       </p>
                       {item.evidenceLaporan && (
-                        <div className="mt-2 flex items-center gap-2">
+                        <div className="mt-2 flex items-center">
                           <button
                             type="button"
                             onClick={() => setSelectedEvidenceModal({
@@ -2436,15 +2436,6 @@ export default function DataGangguanView({
                             <Icon name="image" size={12} className="text-blue-500" />
                             <span>Evidence Laporan</span>
                           </button>
-                          <a
-                            href={item.evidenceLaporan}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-[10px] text-blue-600 hover:text-blue-800 p-1 rounded hover:bg-blue-100/70 transition-colors flex items-center"
-                            title="Buka foto laporan di tab baru"
-                          >
-                            <Icon name="external-link" size={11} />
-                          </a>
                         </div>
                       )}
                     </td>
@@ -2476,7 +2467,7 @@ export default function DataGangguanView({
 
                           {/* Button Foto Evidence Perbaikan */}
                           {item.evidencePerbaikan && (
-                            <div className="pt-1.5 border-t border-emerald-200/60 flex items-center justify-between">
+                            <div className="pt-1.5 border-t border-emerald-200/60 flex items-center">
                               <button
                                 type="button"
                                 onClick={() => setSelectedEvidenceModal({
@@ -2490,15 +2481,6 @@ export default function DataGangguanView({
                                 <Icon name="check-circle" size={12} className="text-emerald-600" />
                                 <span>Evidence Perbaikan</span>
                               </button>
-                              <a
-                                href={item.evidencePerbaikan}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-[10px] text-emerald-600 hover:text-emerald-800 p-1 rounded hover:bg-emerald-100 transition-colors flex items-center"
-                                title="Buka tautan Drive / foto perbaikan asli"
-                              >
-                                <Icon name="external-link" size={11} />
-                              </a>
                             </div>
                           )}
                         </div>
