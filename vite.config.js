@@ -2,8 +2,10 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
 import { fileURLToPath } from 'url';
+import fs from 'fs';
 
 const rootDir = fileURLToPath(new URL('.', import.meta.url));
+const pkg = JSON.parse(fs.readFileSync(resolve(rootDir, 'package.json'), 'utf-8'));
 const buildTimestamp = Date.now();
 
 // https://vitejs.dev/config/
@@ -18,7 +20,7 @@ export default defineConfig({
           fileName: 'version.json',
           source: JSON.stringify({
             buildTime: buildTimestamp,
-            version: '2.9.0',
+            version: pkg.version,
             builtAt: new Date(buildTimestamp).toISOString()
           }, null, 2)
         });
