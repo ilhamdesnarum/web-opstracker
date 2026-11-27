@@ -198,7 +198,7 @@ function OverviewView({ data, onGoToDatabase }) {
       const status = getGlobalStatusStr(item);
       const _isActive = status.includes('AKTIF') || status === 'DONE';
       const _isWaiting = status === 'WAITING';
-      const _tAkt = _isActive ? standardizeDate(item.tglAktivasi) : '';
+      const _tAkt = _isActive ? standardizeDate(item.tglAktivasi || item.timestampAktivasi || item.tglIkr) : '';
       const _st = String(item.stasiun || '').toLowerCase().trim();
 
       // Pre-kalkulasi kabel precon meter & kategori
@@ -296,7 +296,8 @@ function OverviewView({ data, onGoToDatabase }) {
 
     // Urutkan dengan komparasi primitif (jauh lebih cepat daripada localeCompare pada ribuan objek)
     actList.sort((a, b) => {
-      const dA = a.tglAktivasi || ''; const dB = b.tglAktivasi || '';
+      const dA = a._tAktStd || a.tglAktivasi || a.timestampAktivasi || a.tglIkr || '';
+      const dB = b._tAktStd || b.tglAktivasi || b.timestampAktivasi || b.tglIkr || '';
       return dB > dA ? 1 : dB < dA ? -1 : 0;
     });
     outList.sort((a, b) => {
@@ -384,7 +385,7 @@ function OverviewView({ data, onGoToDatabase }) {
 
     for (let i = 0; i < aktivasiList.length; i++) {
       const item = aktivasiList[i];
-      let dateStr = item._tAktStd || standardizeDate(item.tglAktivasi);
+      let dateStr = item._tAktStd || standardizeDate(item.tglAktivasi || item.timestampAktivasi || item.tglIkr);
       if (!dateStr) continue; // Abaikan jika tidak ada valid date
 
       // Filter: Maksimal di bulan berjalan (tidak menampilkan data di masa depan / setelah bulan berjalan)
@@ -736,7 +737,7 @@ function OverviewView({ data, onGoToDatabase }) {
                     {activeTableTab === 'aktivasi' && (
                       <>
                         <td className="px-3 py-2.5 sm:px-6 sm:py-3 text-slate-500">
-                          {item.tglAktivasi ? String(item.tglAktivasi).split('T')[0] : '-'}
+                          {item._tAktStd || (item.tglAktivasi ? String(item.tglAktivasi).split('T')[0] : '-')}
                         </td>
                         <td className="px-3 py-2.5 sm:px-6 sm:py-3 text-center">
                           {(item._kabelMeters || 0) > 0 ? (
