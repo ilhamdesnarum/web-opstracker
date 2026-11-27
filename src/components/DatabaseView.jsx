@@ -7,6 +7,7 @@ import MassUpdateModal from './MassUpdateModal';
 import MassDeleteModal from './MassDeleteModal';
 import { CustomerCoverageModal, QuickScanCoverageModal } from './CoverageModals';
 import BroadcastDetailModal from './BroadcastDetailModal';
+import SearchableFilterDropdown from './SearchableFilterDropdown';
 import { supabase } from '../supabaseClient';
 import { getCachedData } from '../utils/cacheManager';
 import { toProperCase, cleanOdpStr, formatDateDisplay, standardizeDate, getWoDispatchBadgeProps, getWoActionProps, getWoDismantleInfo } from '../utils';
@@ -72,6 +73,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
   const [isStationDropdownOpen, setIsStationDropdownOpen] = useState(false);
   const [isStatusDropdownOpen, setIsStatusDropdownOpen] = useState(false);
   const [isSalesDropdownOpen, setIsSalesDropdownOpen] = useState(false);
+  const [isDateTypeDropdownOpen, setIsDateTypeDropdownOpen] = useState(false);
 
   const [filterStation, setFilterStation] = useState(initialStationFilter);
   const [filterSales, setFilterSales] = useState('');
@@ -1830,8 +1832,8 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
 
             {isFilterModalOpen && (
               <div className="absolute left-0 sm:left-auto sm:right-0 top-full mt-2 sm:mt-3 w-72 sm:w-80 bg-white border border-slate-200 shadow-2xl rounded-xl sm:rounded-2xl p-4 sm:p-5 z-50 origin-top-left sm:origin-top-right animate-dropdown">
-                {(isStationDropdownOpen || isStatusDropdownOpen || isSalesDropdownOpen) && (
-                  <div className="fixed inset-0 z-[55]" onClick={(e) => { e.stopPropagation(); setIsStationDropdownOpen(false); setIsStatusDropdownOpen(false); setIsSalesDropdownOpen(false); }}></div>
+                {(isStationDropdownOpen || isStatusDropdownOpen || isSalesDropdownOpen || isDateTypeDropdownOpen) && (
+                  <div className="fixed inset-0 z-[55]" onClick={(e) => { e.stopPropagation(); setIsStationDropdownOpen(false); setIsStatusDropdownOpen(false); setIsSalesDropdownOpen(false); setIsDateTypeDropdownOpen(false); }}></div>
                 )}
 
                 <div className="flex justify-between items-center mb-3 sm:mb-4 border-b border-slate-100 pb-2 sm:pb-3 relative z-[56]">
@@ -1864,43 +1866,25 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                   {/* 1. FILTER STASIUN */}
                   <div className="relative">
                     <label className="text-[9px] sm:text-[11px] font-bold text-slate-500 mb-1 sm:mb-1.5 block uppercase tracking-wider">Stasiun</label>
-                    <div
-                      onClick={() => { setIsStationDropdownOpen(!isStationDropdownOpen); setIsStatusDropdownOpen(false); setIsSalesDropdownOpen(false); }}
-                      className={`w-full p-2 sm:p-2.5 bg-slate-50 border ${isStationDropdownOpen ? 'border-blue-500 ring-2 ring-blue-500/20' : 'border-slate-200'} rounded-lg sm:rounded-xl text-xs sm:text-sm font-medium text-slate-700 flex justify-between items-center cursor-pointer transition-all hover:bg-slate-100 relative z-[56] select-none`}
-                    >
-                      <span className="truncate">{tempFilterStation || 'Semua Stasiun'}</span>
-                      <Icon name={isStationDropdownOpen ? "chevron-up" : "chevron-down"} size={14} className="text-slate-400 shrink-0 sm:w-4 sm:h-4" />
-                    </div>
-
-                    {isStationDropdownOpen && (
-                      <div className="absolute top-full left-0 right-0 mt-2 bg-white border border-slate-100 shadow-xl rounded-lg sm:rounded-xl py-1 sm:py-1.5 z-[60] animate-dropdown max-h-40 sm:max-h-48 overflow-y-auto">
-                        <div
-                          onClick={() => {
-                            setTempFilterStation('');
-                            setTempFilterSales('');
-                            setIsStationDropdownOpen(false);
-                          }}
-                          className={`px-3 sm:px-4 py-1.5 sm:py-2.5 text-[11px] sm:text-sm cursor-pointer transition-colors flex items-center ${tempFilterStation === '' ? 'bg-blue-50 text-blue-600 font-bold' : 'text-slate-600 hover:bg-slate-50'}`}
-                        >
-                          Semua Stasiun
-                          {tempFilterStation === '' && <Icon name="check" size={12} className="ml-auto sm:w-3.5 sm:h-3.5" />}
-                        </div>
-                        {uniqueStations.map(st => (
-                          <div
-                            key={st}
-                            onClick={() => {
-                              setTempFilterStation(st);
-                              setTempFilterSales('');
-                              setIsStationDropdownOpen(false);
-                            }}
-                            className={`px-3 sm:px-4 py-1.5 sm:py-2.5 text-[11px] sm:text-sm cursor-pointer transition-colors flex items-center ${tempFilterStation === st ? 'bg-blue-50 text-blue-600 font-bold' : 'text-slate-600 hover:bg-slate-50'}`}
-                          >
-                            {st}
-                            {tempFilterStation === st && <Icon name="check" size={12} className="ml-auto sm:w-3.5 sm:h-3.5" />}
-                          </div>
-                        ))}
-                      </div>
-                    )}
+                    <SearchableFilterDropdown
+                      value={tempFilterStation}
+                      options={uniqueStations}
+                      allLabel="Semua Stasiun"
+                      searchPlaceholder="Ketik nama stasiun..."
+                      emptyMessage="Tidak ada data stasiun"
+                      isOpen={isStationDropdownOpen}
+                      onOpen={() => {
+                        setIsStationDropdownOpen(true);
+                        setIsStatusDropdownOpen(false);
+                        setIsSalesDropdownOpen(false);
+                        setIsDateTypeDropdownOpen(false);
+                      }}
+                      onClose={() => setIsStationDropdownOpen(false)}
+                      onSelect={(st) => {
+                        setTempFilterStation(st);
+                        setTempFilterSales('');
+                      }}
+                    />
                   </div>
 
                   {/* 2. FILTER NAMA SALES (MENGERUCUT SESUAI STASIUN) */}
@@ -1915,52 +1899,29 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                         </span>
                       )}
                     </div>
-                    <div
-                      onClick={() => {
-                        setIsSalesDropdownOpen(!isSalesDropdownOpen);
+                    <SearchableFilterDropdown
+                      value={tempFilterSales}
+                      options={availableSalesOptions}
+                      allLabel="Semua Sales"
+                      searchPlaceholder="Ketik nama sales..."
+                      emptyMessage={`Tidak ada data sales ${tempFilterStation ? `di ${tempFilterStation}` : ''}`}
+                      isOpen={isSalesDropdownOpen}
+                      onOpen={() => {
+                        setIsSalesDropdownOpen(true);
                         setIsStationDropdownOpen(false);
                         setIsStatusDropdownOpen(false);
+                        setIsDateTypeDropdownOpen(false);
                       }}
-                      className={`w-full p-2 sm:p-2.5 bg-slate-50 border ${isSalesDropdownOpen ? 'border-blue-500 ring-2 ring-blue-500/20' : 'border-slate-200'} rounded-lg sm:rounded-xl text-xs sm:text-sm font-medium text-slate-700 flex justify-between items-center cursor-pointer transition-all hover:bg-slate-100 relative z-[56] select-none`}
-                    >
-                      <span className="truncate">{tempFilterSales || 'Semua Sales'}</span>
-                      <Icon name={isSalesDropdownOpen ? "chevron-up" : "chevron-down"} size={14} className="text-slate-400 shrink-0 sm:w-4 sm:h-4" />
-                    </div>
-
-                    {isSalesDropdownOpen && (
-                      <div className="absolute top-full left-0 right-0 mt-2 bg-white border border-slate-100 shadow-xl rounded-lg sm:rounded-xl py-1 sm:py-1.5 z-[60] animate-dropdown max-h-40 sm:max-h-48 overflow-y-auto">
-                        <div
-                          onClick={() => { setTempFilterSales(''); setIsSalesDropdownOpen(false); }}
-                          className={`px-3 sm:px-4 py-1.5 sm:py-2.5 text-[11px] sm:text-sm cursor-pointer transition-colors flex items-center ${tempFilterSales === '' ? 'bg-blue-50 text-blue-600 font-bold' : 'text-slate-600 hover:bg-slate-50'}`}
-                        >
-                          Semua Sales
-                          {tempFilterSales === '' && <Icon name="check" size={12} className="ml-auto sm:w-3.5 sm:h-3.5" />}
-                        </div>
-                        {availableSalesOptions.length === 0 ? (
-                          <div className="px-3 sm:px-4 py-2 text-xs text-slate-400 italic">
-                            Tidak ada data sales {tempFilterStation ? `di ${tempFilterStation}` : ''}
-                          </div>
-                        ) : (
-                          availableSalesOptions.map(sales => (
-                            <div
-                              key={sales}
-                              onClick={() => { setTempFilterSales(sales); setIsSalesDropdownOpen(false); }}
-                              className={`px-3 sm:px-4 py-1.5 sm:py-2.5 text-[11px] sm:text-sm cursor-pointer transition-colors flex items-center ${tempFilterSales === sales ? 'bg-blue-50 text-blue-600 font-bold' : 'text-slate-600 hover:bg-slate-50'}`}
-                            >
-                              <span className="truncate">{sales}</span>
-                              {tempFilterSales === sales && <Icon name="check" size={12} className="ml-auto sm:w-3.5 sm:h-3.5 shrink-0" />}
-                            </div>
-                          ))
-                        )}
-                      </div>
-                    )}
+                      onClose={() => setIsSalesDropdownOpen(false)}
+                      onSelect={(sales) => setTempFilterSales(sales)}
+                    />
                   </div>
 
                   {/* 3. FILTER STATUS */}
                   <div className="relative">
                     <label className="text-[9px] sm:text-[11px] font-bold text-slate-500 mb-1 sm:mb-1.5 block uppercase tracking-wider">Status</label>
                     <div
-                      onClick={() => { setIsStatusDropdownOpen(!isStatusDropdownOpen); setIsStationDropdownOpen(false); setIsSalesDropdownOpen(false); }}
+                      onClick={() => { setIsStatusDropdownOpen(!isStatusDropdownOpen); setIsStationDropdownOpen(false); setIsSalesDropdownOpen(false); setIsDateTypeDropdownOpen(false); }}
                       className={`w-full p-2 sm:p-2.5 bg-slate-50 border ${isStatusDropdownOpen ? 'border-blue-500 ring-2 ring-blue-500/20' : 'border-slate-200'} rounded-lg sm:rounded-xl text-xs sm:text-sm font-medium text-slate-700 flex justify-between items-center cursor-pointer transition-all hover:bg-slate-100 relative z-[56] select-none`}
                     >
                       <span className="truncate">
@@ -2013,17 +1974,40 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                       )}
                     </div>
 
-                    {/* Tipe Tanggal */}
-                    <div className="mb-2">
-                      <select
-                        value={tempFilterDateType}
-                        onChange={(e) => setTempFilterDateType(e.target.value)}
-                        className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:ring-1 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all cursor-pointer"
+                    {/* Tipe Tanggal (Custom Dropdown) */}
+                    <div className="relative mb-2">
+                      <div
+                        onClick={() => {
+                          setIsDateTypeDropdownOpen(!isDateTypeDropdownOpen);
+                          setIsStationDropdownOpen(false);
+                          setIsSalesDropdownOpen(false);
+                          setIsStatusDropdownOpen(false);
+                        }}
+                        className={`w-full p-2 sm:p-2.5 bg-slate-50 border ${isDateTypeDropdownOpen ? 'border-blue-500 ring-2 ring-blue-500/20' : 'border-slate-200'} rounded-lg sm:rounded-xl text-xs sm:text-sm font-medium text-slate-700 flex justify-between items-center cursor-pointer transition-all hover:bg-slate-100 relative z-[56] select-none`}
                       >
-                        {dateTypeOptions.map(opt => (
-                          <option key={opt.val} value={opt.val}>{opt.label}</option>
-                        ))}
-                      </select>
+                        <span className="truncate">
+                          {dateTypeOptions.find(o => o.val === tempFilterDateType)?.label || 'Otomatis Sesuai Status'}
+                        </span>
+                        <Icon name={isDateTypeDropdownOpen ? "chevron-up" : "chevron-down"} size={14} className="text-slate-400 shrink-0 sm:w-4 sm:h-4" />
+                      </div>
+
+                      {isDateTypeDropdownOpen && (
+                        <div className="absolute top-full left-0 right-0 mt-2 bg-white border border-slate-100 shadow-xl rounded-lg sm:rounded-xl py-1 sm:py-1.5 z-[60] animate-dropdown max-h-48 overflow-y-auto">
+                          {dateTypeOptions.map(opt => (
+                            <div
+                              key={opt.val}
+                              onClick={() => {
+                                setTempFilterDateType(opt.val);
+                                setIsDateTypeDropdownOpen(false);
+                              }}
+                              className={`px-3 sm:px-4 py-1.5 sm:py-2.5 text-[11px] sm:text-sm cursor-pointer transition-colors flex items-center ${tempFilterDateType === opt.val ? 'bg-blue-50 text-blue-600 font-bold' : 'text-slate-600 hover:bg-slate-50'}`}
+                            >
+                              <span className="truncate">{opt.label}</span>
+                              {tempFilterDateType === opt.val && <Icon name="check" size={12} className="ml-auto sm:w-3.5 sm:h-3.5 shrink-0" />}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     {/* Inputs Tanggal Dari & Sampai */}
