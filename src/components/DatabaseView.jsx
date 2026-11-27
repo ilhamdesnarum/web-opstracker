@@ -491,7 +491,12 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
       const stasiunNorm = String(item.stasiun || '').toLowerCase().trim();
       const salesNorm = String(item.namaSales || '').toLowerCase().trim();
       const custPhone = item.nomorHp || item.telepon || item.nomor_hp || item.kontak || item.noHp || '';
-      const searchStr = `${item.idPelanggan || ''} ${item.namaPelanggan || ''} ${item.alamat || ''} ${item.catatan || ''} ${item.catatanWaiting || ''} ${item.catatanPending || ''}`.toLowerCase();
+      const cleanPhoneDigits = String(custPhone || '').replace(/\D/g, '');
+      const phoneAlt = cleanPhoneDigits.startsWith('62')
+        ? `0${cleanPhoneDigits.slice(2)}`
+        : (cleanPhoneDigits.startsWith('0') ? `62${cleanPhoneDigits.slice(1)}` : '');
+      const searchDigits = `${cleanPhoneDigits} ${phoneAlt}`.trim();
+      const searchStr = `${item.idPelanggan || ''} ${item.namaPelanggan || ''} ${item.alamat || ''} ${custPhone} ${searchDigits} ${item.catatan || ''} ${item.catatanWaiting || ''} ${item.catatanPending || ''}`.toLowerCase();
 
       return {
         ...item,
@@ -500,6 +505,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
         _stasiunNorm: stasiunNorm,
         _salesNorm: salesNorm,
         _searchStr: searchStr,
+        _searchDigits: searchDigits,
         _custPhone: custPhone
       };
     });
@@ -689,6 +695,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
     const normStation = filterStation ? String(filterStation).toLowerCase().trim() : '';
     const normSales = filterSales ? String(filterSales).toLowerCase().trim() : '';
     const cleanSearch = (deferredSearchTerm || '').toLowerCase().trim();
+    const cleanSearchDigits = cleanSearch && /^[\d\s+\-()]+$/.test(cleanSearch) ? cleanSearch.replace(/\D/g, '') : '';
     const hasStatusFilter = Boolean(filterStatus && filterStatus.length > 0);
     const targetStatus = hasStatusFilter ? filterStatus[0] : null;
     const hasDateFilter = Boolean(filterStartDate || filterEndDate);
@@ -765,8 +772,12 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
       // 3. SALES FILTER (O(1) comparison)
       if (normSales && item._salesNorm !== normSales) continue;
 
-      // 4. SEARCH FILTER (Hanya diproses jika pengguna mengetik pencarian)
-      if (cleanSearch && !item._searchStr.includes(cleanSearch)) continue;
+      // 4. SEARCH FILTER (Hanya diproses jika pengguna mengetik pencarian, mendukung ID, Nama, Alamat, & No. HP)
+      if (cleanSearch) {
+        const matchText = item._searchStr.includes(cleanSearch);
+        const matchDigits = cleanSearchDigits && item._searchDigits && item._searchDigits.includes(cleanSearchDigits);
+        if (!matchText && !matchDigits) continue;
+      }
 
       // 5. DATE RANGE FILTER
       if (hasDateFilter) {
@@ -1714,7 +1725,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
           <Icon name="search" className="absolute left-2.5 sm:left-3 top-1/2 transform -translate-y-1/2 text-slate-400 sm:w-[18px] sm:h-[18px]" size={14} />
           <input
             type="text"
-            placeholder="Cari ID Pelanggan, Nama, atau Alamat..."
+            placeholder="Cari ID Pelanggan, Nama, Alamat, atau No. HP..."
             value={searchTerm}
             onChange={(e) => {
               setSearchTerm(e.target.value);
