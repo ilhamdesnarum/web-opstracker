@@ -739,6 +739,7 @@ export const PoReleaseModal = ({
         onClose={() => setIsManageModalOpen(false)}
         initialStation={stasiun}
         poToEdit={poToEdit}
+        odpData={odpData}
         onSuccess={onRefresh}
       />
     </div>,

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import ReactDOM from 'react-dom';
 import {
   X,
@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { logActivity } from '../services/activityLogService';
+import { cleanOdpStr, isStationMatch } from '../utils';
 
 const DEFAULT_STATIONS = [
   'Alastua',
@@ -34,6 +35,7 @@ export const ManagePoFormModal = ({
   onClose,
   initialStation = '',
   poToEdit = null, // If null -> Add mode. If provided -> Edit mode.
+  odpData = [],
   onSuccess
 }) => {
   const isEdit = Boolean(poToEdit);
@@ -50,12 +52,48 @@ export const ManagePoFormModal = ({
     catatan: ''
   });
 
+  const [isAutoRfs, setIsAutoRfs] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [showConfirmDelete, setShowConfirmDelete] = useState(false);
 
+  // Hitung total kapasitas HP RFS otomatis dari ODP unik yang sudah teregister sesuai Stasiun & Tahap Pembangunan
+  const registeredOdpStats = useMemo(() => {
+    const targetStation = String(formData.stasiun || '').trim();
+    const targetTahap = String(formData.tahapPembangunan || '').trim().toLowerCase();
+    if (!targetStation || !targetTahap || !Array.isArray(odpData) || odpData.length === 0) {
+      return { odpCount: 0, totalCapacity: 0 };
+    }
+
+    const seenCodes = new Set();
+    let totalCapacity = 0;
+
+    for (let i = 0; i < odpData.length; i++) {
+      const o = odpData[i];
+      if (!o || !isStationMatch(o.stasiun, targetStation)) continue;
+      const oTahap = String(o.tahapPembangunan || o.tahap_pembangunan || o['Tahap Pembangunan'] || '').trim().toLowerCase();
+      if (!oTahap || oTahap !== targetTahap) continue;
+
+      const code = cleanOdpStr(o.kodeOdp || o.kode_odp || o.label || o['Kode ODP'] || '');
+      const dedupKey = code || `__idx_${i}`;
+      if (seenCodes.has(dedupKey)) continue;
+      seenCodes.add(dedupKey);
+
+      const cap = Number(o.kapasitas || o.Kapasitas || 8) || 0;
+      totalCapacity += cap;
+    }
+
+    return { odpCount: seenCodes.size, totalCapacity };
+  }, [odpData, formData.stasiun, formData.tahapPembangunan]);
+
+  const initialEditHpRfs = useMemo(() => {
+    if (!poToEdit) return 0;
+    return Number(poToEdit.hp_rfs || poToEdit.hpRfs || 0) || 0;
+  }, [poToEdit]);
+
   useEffect(() => {
+    setIsAutoRfs(true);
     if (poToEdit) {
       setFormData({
         stasiun: poToEdit.stasiun || initialStation || '',
@@ -88,6 +126,15 @@ export const ManagePoFormModal = ({
     setErrorMessage('');
     setShowConfirmDelete(false);
   }, [poToEdit, initialStation, isOpen]);
+
+  // Sinkronkan HP RFS otomatis dari total kapasitas ODP terdaftar (jika ada ODP yang cocok dan mode Auto ODP aktif)
+  useEffect(() => {
+    if (!isOpen || !isAutoRfs || registeredOdpStats.odpCount === 0) return;
+    setFormData(prev => {
+      if (Number(prev.hpRfs || 0) === registeredOdpStats.totalCapacity) return prev;
+      return { ...prev, hpRfs: registeredOdpStats.totalCapacity };
+    });
+  }, [isOpen, isAutoRfs, registeredOdpStats.odpCount, registeredOdpStats.totalCapacity]);
 
   const handleChange = (field, value) => {
     setFormData(prev => {
@@ -378,10 +425,12 @@ export const ManagePoFormModal = ({
                 Total HP: {(Number(formData.hpReguler || 0) + Number(formData.hpPercepatan || 0)).toLocaleString('id-ID')}
               </span>
             </div>
-            <div className="grid grid-cols-2 gap-3 pt-1">
+            <div className="grid grid-cols-2 gap-3 pt-1 items-start">
               {formData.segmen === 'Reguler' && (
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">HP Reguler</label>
+                  <div className="min-h-[22px] flex items-center mb-1">
+                    <label className="block text-[10px] font-bold text-slate-500 uppercase">HP Reguler</label>
+                  </div>
                   <input
                     type="number"
                     min="0"
@@ -393,7 +442,9 @@ export const ManagePoFormModal = ({
               )}
               {formData.segmen === 'Percepatan' && (
                 <div>
-                  <label className="block text-[10px] font-bold text-purple-700 uppercase mb-0.5">HP Percepatan</label>
+                  <div className="min-h-[22px] flex items-center mb-1">
+                    <label className="block text-[10px] font-bold text-purple-700 uppercase">HP Percepatan</label>
+                  </div>
                   <input
                     type="number"
                     min="0"
@@ -405,7 +456,9 @@ export const ManagePoFormModal = ({
               )}
               {formData.segmen === 'Innercity' && (
                 <div>
-                  <label className="block text-[10px] font-bold text-amber-700 uppercase mb-0.5">HP Innercity</label>
+                  <div className="min-h-[22px] flex items-center mb-1">
+                    <label className="block text-[10px] font-bold text-amber-700 uppercase">HP Innercity</label>
+                  </div>
                   <input
                     type="number"
                     min="0"
@@ -416,14 +469,50 @@ export const ManagePoFormModal = ({
                 </div>
               )}
               <div>
-                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">HP RFS</label>
+                <div className="min-h-[22px] flex items-center justify-between gap-1.5 mb-1">
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase">HP RFS</label>
+                  {registeredOdpStats.odpCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsAutoRfs(true);
+                        handleChange('hpRfs', registeredOdpStats.totalCapacity);
+                      }}
+                      className={`px-1.5 py-0.5 rounded text-[9px] font-bold border transition-colors cursor-pointer ${
+                        isAutoRfs && Number(formData.hpRfs || 0) === registeredOdpStats.totalCapacity
+                          ? 'bg-emerald-100 text-emerald-700 border-emerald-200'
+                          : 'bg-white text-blue-600 border-blue-200 hover:bg-blue-50'
+                      }`}
+                      title="Hitung otomatis dari total kapasitas ODP terdaftar sesuai Tahap Pembangunan"
+                    >
+                      {isAutoRfs && Number(formData.hpRfs || 0) === registeredOdpStats.totalCapacity
+                        ? `✓ Auto ODP (${registeredOdpStats.odpCount})`
+                        : `Sync ODP: ${registeredOdpStats.totalCapacity.toLocaleString('id-ID')}`}
+                    </button>
+                  )}
+                </div>
                 <input
                   type="number"
                   min="0"
                   value={formData.hpRfs}
-                  onChange={(e) => handleChange('hpRfs', e.target.value)}
+                  onChange={(e) => {
+                    setIsAutoRfs(false);
+                    handleChange('hpRfs', e.target.value);
+                  }}
                   className="w-full px-3 py-2 bg-emerald-50/50 border border-emerald-200 rounded-lg text-xs sm:text-sm font-bold text-emerald-800 outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 transition-all"
                 />
+                {registeredOdpStats.odpCount > 0 ? (
+                  <p className="text-[10px] text-emerald-700 font-medium mt-1 leading-tight">
+                    Terhitung dari <span className="font-bold">{registeredOdpStats.odpCount} ODP</span> terdaftar ({registeredOdpStats.totalCapacity.toLocaleString('id-ID')} HP)
+                    {isEdit && initialEditHpRfs > 0 && initialEditHpRfs !== registeredOdpStats.totalCapacity
+                      ? ` • Sebelumnya: ${initialEditHpRfs.toLocaleString('id-ID')}`
+                      : ''}
+                  </p>
+                ) : formData.tahapPembangunan.trim() ? (
+                  <p className="text-[10px] text-slate-400 italic mt-1 leading-tight">
+                    Belum ada ODP terdaftar untuk tahap ini
+                  </p>
+                ) : null}
               </div>
             </div>
           </div>
