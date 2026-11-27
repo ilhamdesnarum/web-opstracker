@@ -57,6 +57,31 @@ function formatKeWIB(isoString) {
   }
 }
 
+/**
+ * Ekstrak tanggal aktivasi / IKR awal yang resmi dari API Starlite.
+ * Memprioritaskan request_ikr_id.done_at atau tagihan awal (type === 'initial' / billing_number === 1),
+ * dan sengaja TIDAK mengambil payment_date tagihan bulanan terbaru agar histori aktivasi awal tidak tertimpa.
+ */
+function extractInitialActivationDate(customer) {
+  if (!customer) return "";
+  if (customer.request_ikr_id && customer.request_ikr_id.done_at) {
+    return formatKeWIB(customer.request_ikr_id.done_at);
+  }
+  if (Array.isArray(customer.billing_id) && customer.billing_id.length > 0) {
+    const initialBill = customer.billing_id.find(
+      x => x && x.payment_date && (x.type === 'initial' || Number(x.billing_number) === 1)
+    );
+    if (initialBill) return formatKeWIB(initialBill.payment_date);
+  }
+  if (customer.request_ikr_id && customer.request_ikr_id.updated_at) {
+    return formatKeWIB(customer.request_ikr_id.updated_at);
+  }
+  if (customer.created_ats) {
+    return formatKeWIB(customer.created_ats);
+  }
+  return "";
+}
+
 
 async function checkExistingInSupabase(customerIds) {
   const map = new Map();
@@ -78,7 +103,7 @@ async function checkExistingInSupabase(customerIds) {
   for (let i = 0; i < allIdsToSearch.length; i += 50) {
     const chunk = allIdsToSearch.slice(i, i + 50);
     const formattedIn = chunk.map(id => `"${id.replace(/"/g, '')}"`).join(',');
-    const url = `${SUPABASE_URL}/rest/v1/data_pelanggan?id_pelanggan=in.(${encodeURIComponent(formattedIn)})&select=id_pelanggan,odp,port_odp,nama_sales,tanggal_registrasi`;
+    const url = `${SUPABASE_URL}/rest/v1/data_pelanggan?id_pelanggan=in.(${encodeURIComponent(formattedIn)})&select=id_pelanggan,odp,port_odp,nama_sales,tanggal_registrasi,tgl_aktivasi,tgl_ikr,status_aktivasi`;
 
     let retries = 2;
     while (retries >= 0) {
@@ -275,6 +300,8 @@ async function main() {
             tglRegistrasi = formatKeWIB(customer.created_ats);
           }
 
+          const tglAktivasi = extractInitialActivationDate(customer);
+
           let extractedSales = "";
           if (customer.sales_id && typeof customer.sales_id === 'object' && customer.sales_id.name) {
             extractedSales = String(customer.sales_id.name).trim();
@@ -313,6 +340,8 @@ async function main() {
             status_ikr: "Sudah",
             status_aktivasi: "Sudah",
             tanggal_registrasi: tglRegistrasi || null,
+            tgl_ikr: tglAktivasi || tglRegistrasi || null,
+            tgl_aktivasi: tglAktivasi || tglRegistrasi || null,
             tanggal_berakhir: tanggalBerakhir || null,
             telat_bayar_hari: telatBayarHari,
             stasiun: stationName,
@@ -362,13 +391,20 @@ async function main() {
                      existingMap.get(row.id_pelanggan.toLowerCase());
           if (ex) {
             // [!] PELANGGAN LAMA:
-            // Hanya update STATUS, masa aktif / due date, telat bayar, dan nama sales.
-            // JANGAN PERNAH utak-atik koordinat (latitude, longitude), kontak (nomor_hp, alamat, catatan), maupun ODP (odp, port_odp)!
+            // Pertahankan tgl_aktivasi & tgl_ikr yang sudah ada di database (JANGAN PERNAH ditimpa!).
+            // Hanya isi jika di database masih kosong/null (backfill aman dari request_ikr_id.done_at).
             // Pastikan SEMUA key seragam untuk mencegah PGRST102 dari PostgREST:
+            const hasExistingAkt = ex.tgl_aktivasi && String(ex.tgl_aktivasi).trim() !== "";
+            const hasExistingIkr = ex.tgl_ikr && String(ex.tgl_ikr).trim() !== "";
+            const safeBackfillDate = row.tgl_aktivasi || null;
+
             const payloadEx = {
               id_pelanggan: row.id_pelanggan,
               status_ikr: "Sudah",
               status_aktivasi: "Sudah",
+              wo_dismantle: null,
+              tgl_aktivasi: hasExistingAkt ? ex.tgl_aktivasi : safeBackfillDate,
+              tgl_ikr: hasExistingIkr ? ex.tgl_ikr : safeBackfillDate,
               tanggal_berakhir: row.tanggal_berakhir || null,
               telat_bayar_hari: (row.telat_bayar_hari !== undefined && row.telat_bayar_hari !== null) ? row.telat_bayar_hari : null,
               nama_sales: (row.nama_sales && row.nama_sales !== "-" && row.nama_sales !== "Daftar Mandiri") ? row.nama_sales : (ex.nama_sales || null),
