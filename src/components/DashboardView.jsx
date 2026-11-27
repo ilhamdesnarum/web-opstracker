@@ -6,10 +6,66 @@ import { StatCard, TrainChart } from './StatCard';
 import { ExecutiveRolloutTracker } from './ExecutiveRolloutTracker';
 import { PoReleaseModal } from './PoReleaseModal';
 import BastPartnerModal from './BastPartnerModal';
-import { toProperCase, standardizeDate, buildOdpLookupMap, isInnercityCustomer, isPercepatanCustomer, isPoInnercity, isPoPercepatan, getCustomerDismantleDate, isInitialChartAnimationActive, calculateTTR } from '../utils';
+import { toProperCase, normalizeStationName, standardizeDate, buildOdpLookupMap, isInnercityCustomer, isPercepatanCustomer, isPoInnercity, isPoPercepatan, getCustomerDismantleDate, isInitialChartAnimationActive, calculateTTR } from '../utils';
 import { getTodayWibDateString, fetchPartnerBastToday, formatToWibTime } from '../services/partnerBastService';
 import { getGlobalStatusStr, extractKendalaData } from '../utils/customerHelpers';
 import { deduplicateVisitData } from '../utils/supabaseParsers';
+
+const buildStationCounts = (list) => {
+  const counts = {};
+  (list || []).forEach(item => {
+    const st = normalizeStationName(item.stasiun || '') || 'Lainnya';
+    counts[st] = (counts[st] || 0) + 1;
+  });
+  return Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+};
+
+const StationCounterPills = ({ counts, selectedStation, onSelectStation }) => {
+  if (!counts || counts.length === 0) return null;
+
+  return (
+    <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 custom-scrollbar text-[10px]">
+      {counts.map(([station, count]) => {
+        const isActive = selectedStation === station;
+        return (
+          <button
+            key={station}
+            type="button"
+            onClick={() => onSelectStation(isActive ? '' : station)}
+            title={isActive ? 'Tampilkan semua stasiun' : `Filter stasiun ${station}`}
+            className={`px-2 py-1 font-bold rounded-lg whitespace-nowrap border transition-colors cursor-pointer ${
+              isActive
+                ? 'bg-slate-700 text-white border-slate-700'
+                : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200/70'
+            }`}
+          >
+            {station}: <span className={isActive ? 'text-white' : 'text-slate-900'}>{count}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+};
+
+const ModalSearchAndStationBar = ({ searchValue, onSearchChange, placeholder = 'Cari ID, Nama Pelanggan, atau Stasiun...', counts, selectedStation, onSelectStation }) => (
+  <div className="p-3 sm:p-4 bg-white border-b border-slate-100 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between shrink-0">
+    <div className="relative flex-1">
+      <Icon name="search" size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+      <input
+        type="text"
+        placeholder={placeholder}
+        value={searchValue}
+        onChange={(e) => onSearchChange(e.target.value)}
+        className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 outline-none focus:border-blue-500 focus:bg-white transition-all"
+      />
+    </div>
+    <StationCounterPills
+      counts={counts}
+      selectedStation={selectedStation}
+      onSelectStation={onSelectStation}
+    />
+  </div>
+);
 
 // --- CUSTOM YAXIS TICK & TOOLTIP UNTUK GRAFIK PETUGAS ---
 const CustomYAxisTick = ({ x, y, payload }) => {
@@ -915,7 +971,11 @@ export function DashboardView({
   // --- STATE MODAL ---
   const [showDiscrepancyModal, setShowDiscrepancyModal] = useState(false);
   const [showKendalaModal, setShowKendalaModal] = useState(false);
+  const [selectedKendalaStation, setSelectedKendalaStation] = useState('');
+  const [kendalaSearchTerm, setKendalaSearchTerm] = useState('');
   const [showVisitModal, setShowVisitModal] = useState(false);
+  const [selectedVisitStation, setSelectedVisitStation] = useState('');
+  const [visitSearchTerm, setVisitSearchTerm] = useState('');
   const [showDismantledModal, setShowDismantledModal] = useState(false);
   const [dismantledSearchTerm, setDismantledSearchTerm] = useState('');
   const [selectedRegStation, setSelectedRegStation] = useState(null);
@@ -927,6 +987,48 @@ export function DashboardView({
     else document.body.style.overflow = 'auto';
     return () => { document.body.style.overflow = 'auto'; };
   }, [showDiscrepancyModal, showKendalaModal, showVisitModal, showDismantledModal, selectedRegStation, selectedPoStation, showBastModal]);
+
+  useEffect(() => {
+    if (!showKendalaModal) {
+      setSelectedKendalaStation('');
+      setKendalaSearchTerm('');
+    }
+  }, [showKendalaModal]);
+
+  useEffect(() => {
+    if (!showVisitModal) {
+      setSelectedVisitStation('');
+      setVisitSearchTerm('');
+    }
+  }, [showVisitModal]);
+
+  const kendalaStationCounts = useMemo(() => buildStationCounts(kendalaList), [kendalaList]);
+  const filteredKendalaList = useMemo(() => {
+    const term = kendalaSearchTerm.trim().toLowerCase();
+    return kendalaList.filter(item => {
+      if (selectedKendalaStation && (normalizeStationName(item.stasiun || '') || 'Lainnya') !== selectedKendalaStation) return false;
+      if (!term) return true;
+      return (
+        String(item.idPelanggan || '').toLowerCase().includes(term) ||
+        String(item.namaPelanggan || '').toLowerCase().includes(term) ||
+        String(item.stasiun || '').toLowerCase().includes(term)
+      );
+    });
+  }, [kendalaList, selectedKendalaStation, kendalaSearchTerm]);
+
+  const visitStationCounts = useMemo(() => buildStationCounts(visitList), [visitList]);
+  const filteredVisitList = useMemo(() => {
+    const term = visitSearchTerm.trim().toLowerCase();
+    return visitList.filter(item => {
+      if (selectedVisitStation && (normalizeStationName(item.stasiun || '') || 'Lainnya') !== selectedVisitStation) return false;
+      if (!term) return true;
+      return (
+        String(item.idPelanggan || '').toLowerCase().includes(term) ||
+        String(item.namaPelanggan || '').toLowerCase().includes(term) ||
+        String(item.stasiun || '').toLowerCase().includes(term)
+      );
+    });
+  }, [visitList, selectedVisitStation, visitSearchTerm]);
 
   const activeDismantledList = dismantledDailyList;
 
@@ -1930,19 +2032,29 @@ export function DashboardView({
                   <Icon name="alert-triangle" size={18} className="mr-2 text-rose-500" />
                   Daftar Kendala Pada Tanggal Ini
                 </h2>
-                <p className="text-[10px] sm:text-xs text-slate-500 mt-0.5 sm:mt-1">Daftar pelanggan terkendala pada <span className="font-bold">{formattedDate}</span> ({kendalaList.length} data).</p>
+                <p className="text-[10px] sm:text-xs text-slate-500 mt-0.5 sm:mt-1">
+                  Daftar pelanggan terkendala pada <span className="font-bold">{formattedDate}</span> ({selectedKendalaStation || kendalaSearchTerm.trim() ? `${filteredKendalaList.length} dari ${kendalaList.length}` : kendalaList.length} data).
+                </p>
               </div>
               <button onClick={() => setShowKendalaModal(false)} className="p-1.5 sm:p-2 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-xl transition-colors">
                 <Icon name="x" size={18} />
               </button>
             </div>
 
+            <ModalSearchAndStationBar
+              searchValue={kendalaSearchTerm}
+              onSearchChange={setKendalaSearchTerm}
+              counts={kendalaStationCounts}
+              selectedStation={selectedKendalaStation}
+              onSelectStation={setSelectedKendalaStation}
+            />
+
             <div className="p-3 sm:p-0 overflow-y-auto flex-1 min-h-0 custom-scrollbar bg-slate-50/30">
-              {kendalaList.length > 0 ? (
+              {filteredKendalaList.length > 0 ? (
                 <>
                   {/* TAMPILAN MOBILE: KARTU LIST KENDALA KHUSUS MOBILE */}
                   <div className="sm:hidden space-y-2.5">
-                    {kendalaList.map((cust, idx) => (
+                    {filteredKendalaList.map((cust, idx) => (
                       <div key={idx} className="bg-white p-3 rounded-xl border border-slate-100 shadow-sm flex gap-2.5">
                         <div className="w-8 h-8 rounded-lg bg-rose-50 text-rose-500 flex items-center justify-center shrink-0">
                           <Icon name="alert-triangle" size={14} />
@@ -1985,7 +2097,7 @@ export function DashboardView({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {kendalaList.map((cust, idx) => (
+                      {filteredKendalaList.map((cust, idx) => (
                         <tr key={idx} className="hover:bg-white transition-colors">
                           <td className="px-6 py-3 font-mono text-xs text-slate-600 font-medium">{cust.idPelanggan || '-'}</td>
                           <td className="px-6 py-3">
@@ -2034,19 +2146,29 @@ export function DashboardView({
                   <Icon name="headset" size={18} className="mr-2 text-purple-500" />
                   Daftar Tiket Visit / Gangguan
                 </h2>
-                <p className="text-[10px] sm:text-xs text-slate-500 mt-0.5 sm:mt-1">Daftar tiket visit gangguan pada <span className="font-bold">{formattedDate}</span> ({visitList.length} tiket).</p>
+                <p className="text-[10px] sm:text-xs text-slate-500 mt-0.5 sm:mt-1">
+                  Daftar tiket visit gangguan pada <span className="font-bold">{formattedDate}</span> ({selectedVisitStation || visitSearchTerm.trim() ? `${filteredVisitList.length} dari ${visitList.length}` : visitList.length} tiket).
+                </p>
               </div>
               <button onClick={() => setShowVisitModal(false)} className="p-1.5 sm:p-2 text-slate-400 hover:text-purple-500 hover:bg-purple-50 rounded-xl transition-colors">
                 <Icon name="x" size={18} />
               </button>
             </div>
 
+            <ModalSearchAndStationBar
+              searchValue={visitSearchTerm}
+              onSearchChange={setVisitSearchTerm}
+              counts={visitStationCounts}
+              selectedStation={selectedVisitStation}
+              onSelectStation={setSelectedVisitStation}
+            />
+
             <div className="p-3 sm:p-0 overflow-y-auto flex-1 min-h-0 custom-scrollbar bg-slate-50/30">
-              {visitList.length > 0 ? (
+              {filteredVisitList.length > 0 ? (
                 <>
                   {/* TAMPILAN MOBILE: KARTU LIST VISIT KHUSUS MOBILE */}
                   <div className="sm:hidden space-y-2.5">
-                    {visitList.map((ticket, idx) => {
+                    {filteredVisitList.map((ticket, idx) => {
                       const isDone = ['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(String(ticket.status || '').toUpperCase());
                       const ttrString = isDone ? calculateTTR(ticket.timestamp, ticket.waktuClose) : null;
                       return (
@@ -2133,7 +2255,7 @@ export function DashboardView({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {visitList.map((ticket, idx) => {
+                      {filteredVisitList.map((ticket, idx) => {
                         const isTicketDone = ['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(String(ticket.status || '').toUpperCase());
                         const ttrDesk = isTicketDone ? calculateTTR(ticket.timestamp, ticket.waktuClose) : null;
                         return (

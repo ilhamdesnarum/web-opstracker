@@ -51,17 +51,44 @@ const setCachedData = (key, data) => {
     try {
       localStorage.setItem(key, jsonStr);
     } catch (err) {
-      try {
-        sessionStorage.setItem(key, jsonStr);
-      } catch (e) { }
+      // Hindari mencoba ulang sessionStorage jika payload > 4.5MB karena batasnya sama (~5MB) dan akan memblokir main thread dua kali
+      if (jsonStr.length <= 4500000) {
+        try {
+          sessionStorage.setItem(key, jsonStr);
+        } catch (e) { }
+      }
     }
   } catch (e) {
     // Cache hanya sebagai fallback
   }
 };
 
+const pendingCacheTimers = new Map();
+
+/**
+ * Menjadwalkan penyimpanan cache dengan debounce + requestIdleCallback
+ * agar tidak memblokir main thread saat update batch atau realtime burst.
+ */
+const scheduleCachedData = (key, data, delayMs = 2500) => {
+  if (!key) return;
+  const prevTimer = pendingCacheTimers.get(key);
+  if (prevTimer) {
+    clearTimeout(prevTimer);
+  }
+  const timer = setTimeout(() => {
+    pendingCacheTimers.delete(key);
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(() => setCachedData(key, data), { timeout: 2000 });
+    } else {
+      setCachedData(key, data);
+    }
+  }, delayMs);
+  pendingCacheTimers.set(key, timer);
+};
+
 export {
   getCachedData,
   compressCacheItem,
-  setCachedData
+  setCachedData,
+  scheduleCachedData
 };

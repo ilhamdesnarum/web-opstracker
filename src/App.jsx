@@ -43,7 +43,8 @@ import {
 } from './utils/supabaseParsers.js';
 import {
   getCachedData,
-  setCachedData
+  setCachedData,
+  scheduleCachedData
 } from './utils/cacheManager.js';
 import {
   toProperCase,
@@ -311,8 +312,12 @@ function App({ currentUser: propCurrentUser, onLogout }) {
     refreshOpenPartnerVisits();
     refreshActiveGamasCount();
 
-    const intervalVisits = setInterval(refreshOpenPartnerVisits, 60000);
-    const intervalGamas = setInterval(refreshActiveGamasCount, 60000);
+    const intervalVisits = setInterval(() => {
+      if (!document.hidden) refreshOpenPartnerVisits();
+    }, 60000);
+    const intervalGamas = setInterval(() => {
+      if (!document.hidden) refreshActiveGamasCount();
+    }, 60000);
 
     return () => {
       isMounted = false;
@@ -382,9 +387,11 @@ function App({ currentUser: propCurrentUser, onLogout }) {
   const [isBastLoading, setIsBastLoading] = useState(false);
   const [bastLastSync, setBastLastSync] = useState(null);
   const bastRealtimeDebounceRef = useRef(null);
+  const pelangganEventQueueRef = useRef([]);
+  const pelangganFlushTimerRef = useRef(null);
 
-  const loadPartnerBast = useCallback(async (force = false) => {
-    setIsBastLoading(true);
+  const loadPartnerBast = useCallback(async (force = false, silent = false) => {
+    if (!silent) setIsBastLoading(true);
     try {
       const todayWib = getTodayWibDateString();
       const res = await fetchPartnerBastToday(todayWib, force);
@@ -396,17 +403,19 @@ function App({ currentUser: propCurrentUser, onLogout }) {
     } catch (err) {
       console.warn("Gagal load BAST partner:", err);
     } finally {
-      setIsBastLoading(false);
+      if (!silent) setIsBastLoading(false);
     }
   }, []);
 
-  // Auto-sync BAST setiap 30 detik di level global aplikasi
+  // Auto-sync BAST setiap 3 menit di latar belakang (dilewati saat tab tidak aktif)
   useEffect(() => {
     loadPartnerBast(false);
 
     const intervalBast = setInterval(() => {
-      loadPartnerBast(true);
-    }, 30000);
+      if (!document.hidden) {
+        loadPartnerBast(true, true);
+      }
+    }, 180000);
 
     return () => clearInterval(intervalBast);
   }, [loadPartnerBast]);
@@ -1147,85 +1156,58 @@ function App({ currentUser: propCurrentUser, onLogout }) {
     }
   };
 
-  // --- SINKRONISASI SENYAP DI LATAR BELAKANG (REAL-TIME TANPA LOADING SCREEN) ---
+  // --- SINKRONISASI SENYAP DI LATAR BELAKANG (TERKONSOLIDASI 1x UPDATE AGAR BEBAS LAG) ---
   const fetchDataSilent = async () => {
     try {
-      // 1. Ambil data Supabase secara instan (biasanya < 500ms)
-      fetchAllSupabaseData('starlite_station_counts', '*', 'stasiun').then(supabaseStations => {
-        if (supabaseStations && supabaseStations.length > 0) {
-          const freshStation = supabaseStations.map(s => ({
-            stasiun: toProperCase(s.stasiun || ''),
-            sektor: s.sektor || '',
-            activeCount: Number(s.active_count || 0),
-            kodeStasiun: s.kode_stasiun || '',
-            lastSyncedAt: s.last_synced_at || null
-          }));
-          setCachedData('otas_station_cache', freshStation);
-          setData(prev => ({
-            ...prev,
-            stationData: freshStation
-          }));
-        }
-      }).catch(err => console.warn('Silent Supabase Station fail:', err));
+      const [stationRes, poRes, petugasRes, visitRes, woRes] = await Promise.allSettled([
+        fetchAllSupabaseData('starlite_station_counts', '*', 'stasiun'),
+        fetchAllSupabaseData('po_release', '*', 'id'),
+        fetchAllSupabaseData('petugas', '*', 'nama').catch(() => fetchAllSupabaseData('list_petugas', '*', 'full_name')),
+        fetchAllSupabaseData('log_visit', '*', 'id'),
+        fetchAllSupabaseData('log_wo_dispatch', '*', 'id')
+      ]);
 
-      fetchAllSupabaseData('po_release', '*', 'id').then(supabasePo => {
-        if (supabasePo && supabasePo.length > 0) {
-          const parsedSupabasePo = supabasePo.map(parseSupabasePoRelease);
+      const updates = {};
 
-          setData(prev => {
-            setCachedData('otas_po_release_cache', parsedSupabasePo);
-            setCachedData('otas_detail_po_cache', parsedSupabasePo);
+      if (stationRes.status === 'fulfilled' && stationRes.value && stationRes.value.length > 0) {
+        const freshStation = stationRes.value.map(s => ({
+          stasiun: toProperCase(s.stasiun || ''),
+          sektor: s.sektor || '',
+          activeCount: Number(s.active_count || 0),
+          kodeStasiun: s.kode_stasiun || '',
+          lastSyncedAt: s.last_synced_at || null
+        }));
+        scheduleCachedData('otas_station_cache', freshStation);
+        updates.stationData = freshStation;
+      }
 
-            return {
-              ...prev,
-              detailPoData: parsedSupabasePo
-            };
-          });
-        }
-      }).catch(err => console.warn('Silent Supabase PO fail:', err));
+      if (poRes.status === 'fulfilled' && poRes.value && poRes.value.length > 0) {
+        const parsedSupabasePo = poRes.value.map(parseSupabasePoRelease);
+        scheduleCachedData('otas_po_release_cache', parsedSupabasePo);
+        scheduleCachedData('otas_detail_po_cache', parsedSupabasePo);
+        updates.detailPoData = parsedSupabasePo;
+      }
 
-      fetchAllSupabaseData('petugas', '*', 'nama')
-        .catch(() => fetchAllSupabaseData('list_petugas', '*', 'full_name'))
-        .then(supabasePetugas => {
-          if (supabasePetugas && supabasePetugas.length > 0) {
-            const updatedPetugas = supabasePetugas.map(parseSupabasePetugasDocument);
-            setCachedData('otas_teknisi_cache', updatedPetugas);
-            setData(prev => ({
-              ...prev,
-              teknisiData: updatedPetugas
-            }));
-          }
-        }).catch(err => console.warn('Silent Supabase Petugas fail:', err));
+      if (petugasRes.status === 'fulfilled' && petugasRes.value && petugasRes.value.length > 0) {
+        const updatedPetugas = petugasRes.value.map(parseSupabasePetugasDocument);
+        scheduleCachedData('otas_teknisi_cache', updatedPetugas);
+        updates.teknisiData = updatedPetugas;
+      }
 
-      fetchAllSupabaseData('log_visit', '*', 'id').then(supabaseVisit => {
-        if (supabaseVisit && supabaseVisit.length > 0) {
-          const freshVisit = deduplicateVisitData(supabaseVisit.map(parseSupabaseVisitDocument));
-          setCachedData('otas_visit_cache_v5', freshVisit);
-          setData(prev => ({
-            ...prev,
-            visitData: freshVisit
-          }));
-        }
-      }).catch(err => console.warn('Silent Supabase Visit fail:', err));
+      if (visitRes.status === 'fulfilled' && visitRes.value && visitRes.value.length > 0) {
+        const freshVisit = deduplicateVisitData(visitRes.value.map(parseSupabaseVisitDocument));
+        scheduleCachedData('otas_visit_cache_v5', freshVisit);
+        updates.visitData = freshVisit;
+      }
 
-      fetchAllSupabaseData('log_wo_dispatch', '*', 'id').then(supabaseWo => {
-        if (supabaseWo) {
-          setCachedData('otas_wo_dispatch_cache', supabaseWo);
-          setData(prev => ({
-            ...prev,
-            woDispatchData: supabaseWo
-          }));
-        }
-      }).catch(err => console.warn('Silent Supabase WO fail:', err));
+      if (woRes.status === 'fulfilled' && woRes.value) {
+        scheduleCachedData('otas_wo_dispatch_cache', woRes.value);
+        updates.woDispatchData = woRes.value;
+      }
 
-      // Auto-sync BAST Partner di latar belakang secara periodik
-      fetchPartnerBastToday(getTodayWibDateString(), false).then(res => {
-        if (res && res.success && res.data) {
-          setPartnerBastData(res.data);
-          setBastLastSync(res.lastSync || new Date());
-        }
-      }).catch(err => console.warn('Silent BAST sync fail:', err));
-
+      if (Object.keys(updates).length > 0) {
+        setData(prev => ({ ...prev, ...updates }));
+      }
       setLastSyncedTime(new Date());
     } catch (err) {
       console.error("Silent background sync failed:", err);
@@ -1235,7 +1217,77 @@ function App({ currentUser: propCurrentUser, onLogout }) {
   useEffect(() => {
     fetchData();
 
-    // Setup Supabase Real-Time Listener untuk data_pelanggan
+    // Flush batch event realtime data_pelanggan setiap 600ms (O(1) lookup, bebas freeze saat sync massal)
+    const flushPelangganEvents = () => {
+      pelangganFlushTimerRef.current = null;
+      const events = pelangganEventQueueRef.current.splice(0);
+      if (events.length === 0) return;
+
+      let hasActivationChange = false;
+
+      setData(prev => {
+        const currentList = prev.pelangganData || [];
+        const nextList = [...currentList];
+        const indexMap = new Map();
+        for (let i = 0; i < nextList.length; i++) {
+          const key = String(nextList[i].idPelanggan || '').trim().toUpperCase();
+          if (key) indexMap.set(key, i);
+        }
+
+        for (let e = 0; e < events.length; e++) {
+          const payload = events[e];
+          if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
+            const updatedItem = parseSupabaseDocument(payload.new);
+            const idKey = String(updatedItem.idPelanggan || '').trim().toUpperCase();
+            if (!idKey) continue;
+
+            const idx = indexMap.get(idKey);
+            if (idx !== undefined) {
+              nextList[idx] = { ...nextList[idx], ...updatedItem };
+            } else {
+              nextList.unshift(updatedItem);
+              // Perbarui indexMap hanya jika ada sisipan baru di awal
+              indexMap.clear();
+              for (let j = 0; j < nextList.length; j++) {
+                const k = String(nextList[j].idPelanggan || '').trim().toUpperCase();
+                if (k) indexMap.set(k, j);
+              }
+            }
+
+            const aktStatus = String(payload.new?.status_aktivasi || payload.new?.aktivasi || '').toLowerCase();
+            if (aktStatus.includes('sudah') || aktStatus === 'aktif') {
+              hasActivationChange = true;
+            }
+          } else if (payload.eventType === 'DELETE') {
+            const deletedKey = String(payload.old?.id_pelanggan || '').trim().toUpperCase();
+            const idx = indexMap.get(deletedKey);
+            if (idx !== undefined) {
+              nextList.splice(idx, 1);
+              indexMap.clear();
+              for (let j = 0; j < nextList.length; j++) {
+                const k = String(nextList[j].idPelanggan || '').trim().toUpperCase();
+                if (k) indexMap.set(k, j);
+              }
+            }
+          }
+        }
+
+        scheduleCachedData('otas_pelanggan_cache_v15', nextList, 3500);
+        return {
+          ...prev,
+          pelangganData: nextList
+        };
+      });
+
+      if (hasActivationChange) {
+        if (bastRealtimeDebounceRef.current) clearTimeout(bastRealtimeDebounceRef.current);
+        bastRealtimeDebounceRef.current = setTimeout(() => {
+          loadPartnerBast(true, true);
+        }, 3000);
+      }
+    };
+
+    // Setup Supabase Real-Time Listener untuk data_pelanggan (dengan batching)
     const pelangganChannel = supabase
       .channel('schema-pelanggan-changes')
       .on(
@@ -1246,42 +1298,9 @@ function App({ currentUser: propCurrentUser, onLogout }) {
           table: 'data_pelanggan'
         },
         (payload) => {
-          setData(prev => {
-            const newPelangganData = [...(prev.pelangganData || [])];
-
-            if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
-              const updatedItem = parseSupabaseDocument(payload.new);
-              const idx = newPelangganData.findIndex(p => String(p.idPelanggan).trim().toUpperCase() === String(updatedItem.idPelanggan).trim().toUpperCase());
-
-              if (idx !== -1) {
-                newPelangganData[idx] = { ...newPelangganData[idx], ...updatedItem };
-              } else {
-                newPelangganData.unshift(updatedItem);
-              }
-            } else if (payload.eventType === 'DELETE') {
-              const deletedId = payload.old.id_pelanggan;
-              const idx = newPelangganData.findIndex(p => String(p.idPelanggan).trim().toUpperCase() === String(deletedId).trim().toUpperCase());
-              if (idx !== -1) {
-                newPelangganData.splice(idx, 1);
-              }
-            }
-
-            setCachedData('otas_pelanggan_cache_v15', newPelangganData);
-            return {
-              ...prev,
-              pelangganData: newPelangganData
-            };
-          });
-
-          // Pemicu Realtime: jika ada aktivasi baru atau pembaruan status aktivasi, picu sinkronisasi BAST Partner secara otomatis
-          if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
-            const aktStatus = String(payload.new?.status_aktivasi || payload.new?.aktivasi || '').toLowerCase();
-            if (aktStatus.includes('sudah') || aktStatus === 'aktif') {
-              if (bastRealtimeDebounceRef.current) clearTimeout(bastRealtimeDebounceRef.current);
-              bastRealtimeDebounceRef.current = setTimeout(() => {
-                loadPartnerBast(true);
-              }, 2500);
-            }
+          pelangganEventQueueRef.current.push(payload);
+          if (!pelangganFlushTimerRef.current) {
+            pelangganFlushTimerRef.current = setTimeout(flushPelangganEvents, 600);
           }
         }
       )
@@ -1331,7 +1350,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
             }
 
             const cleanVisitData = deduplicateVisitData(newVisitData);
-            setCachedData('otas_visit_cache_v5', cleanVisitData);
+            scheduleCachedData('otas_visit_cache_v5', cleanVisitData);
             return {
               ...prev,
               visitData: cleanVisitData
@@ -1376,7 +1395,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
                 return true;
               });
             }
-            setCachedData('otas_odp_cache_v5', newOdpData);
+            scheduleCachedData('otas_odp_cache_v5', newOdpData);
             return {
               ...prev,
               odpData: newOdpData
@@ -1411,8 +1430,8 @@ function App({ currentUser: propCurrentUser, onLogout }) {
               const deletedId = payload.old?.id;
               newDetailPo = newDetailPo.filter(p => p.id !== deletedId);
             }
-            setCachedData('otas_po_release_cache', newDetailPo);
-            setCachedData('otas_detail_po_cache', newDetailPo);
+            scheduleCachedData('otas_po_release_cache', newDetailPo);
+            scheduleCachedData('otas_detail_po_cache', newDetailPo);
             return {
               ...prev,
               detailPoData: newDetailPo
@@ -1420,6 +1439,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
           });
         }
       )
+      .subscribe();
     // Setup Supabase Real-Time Listener untuk petugas
     const petugasChannel = supabase
       .channel('schema-petugas-changes')
@@ -1445,7 +1465,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
               const deletedId = payload.old?.id;
               newPetugasList = newPetugasList.filter(p => p.id !== deletedId);
             }
-            setCachedData('otas_teknisi_cache', newPetugasList);
+            scheduleCachedData('otas_teknisi_cache', newPetugasList);
             return {
               ...prev,
               teknisiData: newPetugasList
@@ -1481,7 +1501,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
               const deletedId = payload.old?.id;
               newWoList = newWoList.filter(w => w.id !== deletedId);
             }
-            setCachedData('otas_wo_dispatch_cache', newWoList);
+            scheduleCachedData('otas_wo_dispatch_cache', newWoList);
             return {
               ...prev,
               woDispatchData: newWoList
@@ -1491,12 +1511,15 @@ function App({ currentUser: propCurrentUser, onLogout }) {
       )
       .subscribe();
 
-    // Setup interval sinkronisasi otomatis setiap 30 detik untuk sisa data non-pelanggan (seperti KPI/stok stasiun)
+    // Setup interval sinkronisasi otomatis setiap 2 menit untuk sisa data non-pelanggan (dilewati saat tab tidak aktif)
     const interval = setInterval(() => {
-      fetchDataSilent();
-    }, 30000);
+      if (!document.hidden) {
+        fetchDataSilent();
+      }
+    }, 120000);
 
     return () => {
+      if (pelangganFlushTimerRef.current) clearTimeout(pelangganFlushTimerRef.current);
       supabase.removeChannel(pelangganChannel);
       supabase.removeChannel(visitChannel);
       supabase.removeChannel(odpChannel);
