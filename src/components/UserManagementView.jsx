@@ -702,7 +702,7 @@ export default function UserManagementView({ currentUser }) {
   // Jika bukan role admin, blokir tampilan dengan pesan Akses Ditolak
   if (!isSuperAdmin) {
     return (
-      <div className="max-w-7xl mx-auto w-full min-h-[60vh] flex flex-col items-center justify-center p-8 text-center bg-white rounded-3xl border border-slate-200/80 shadow-sm mt-4">
+      <div className="w-full min-h-[60vh] flex flex-col items-center justify-center p-8 text-center bg-white rounded-3xl border border-slate-200/80 shadow-sm mt-4">
         <div className="w-16 h-16 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-500 mb-4 shadow-sm">
           <Icon name="shield-alert" size={32} />
         </div>
@@ -718,7 +718,7 @@ export default function UserManagementView({ currentUser }) {
   }
 
   return (
-    <div className="max-w-7xl mx-auto space-y-4 sm:space-y-5 animate-fade">
+    <div className="w-full space-y-4 sm:space-y-5 animate-fade">
       {/* Toast Notification (Portal ke Body) */}
       {toast && ReactDOM.createPortal(
         <div className={`fixed top-5 right-5 z-[10001] flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-xl border text-xs sm:text-sm font-semibold transition-all ${toast.type === 'error'

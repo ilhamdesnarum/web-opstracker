@@ -1365,7 +1365,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
   };
 
   return (
-    <div className="max-w-7xl mx-auto w-full h-full flex flex-col page-enter relative min-h-0 pb-16 md:pb-0">
+    <div className="w-full h-full flex flex-col page-enter relative min-h-0 md:px-2 pb-16 md:pb-2">
 
       {isFilterModalOpen && (
         <div className="fixed inset-0 z-40" onClick={() => setIsFilterModalOpen(false)}></div>

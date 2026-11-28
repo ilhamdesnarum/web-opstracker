@@ -181,7 +181,7 @@ const CoverageMap = ({ data, targetCoords }) => {
   }, [userLocation, searchRadius]);
 
   return (
-    <div className="max-w-7xl mx-auto h-[calc(100vh-140px)] flex flex-col lg:flex-row gap-6 page-enter pb-2">
+    <div className="w-full h-[calc(100vh-140px)] flex flex-col lg:flex-row gap-6 page-enter pb-2">
       <style>{`
         .animated-polyline { animation: dash-animation 1s linear infinite; }
         @keyframes dash-animation { to { stroke-dashoffset: -20; } }

@@ -2,10 +2,10 @@ import React from 'react';
 import Icon from './Icon';
 import { toProperCase } from '../utils';
 
-export function StatCard({ title, value, icon, bg, iconColor, subtext, infoTooltip, onClick, className = '' }) {
+export function StatCard({ title, value, icon, bg, iconColor, subtext, infoTooltip, onClick, className = '', compact = false }) {
   return (
     <div
-      className={`bg-white rounded-xl p-3.5 lg:p-6 shadow-sm border border-slate-200 lg:border-slate-100 flex flex-col justify-between lg:justify-center transition-all hover:shadow-md relative group h-full ${onClick ? 'cursor-pointer hover:border-blue-300' : ''} ${className}`}
+      className={`bg-white rounded-xl p-3.5 ${compact ? 'lg:py-6 lg:px-4' : 'lg:p-6'} shadow-sm border border-slate-200 lg:border-slate-100 flex flex-col justify-between lg:justify-center transition-all hover:shadow-md relative group h-full ${onClick ? 'cursor-pointer hover:border-blue-300' : ''} ${className}`}
       onClick={onClick}
     >
       {infoTooltip && (
@@ -37,11 +37,16 @@ export function StatCard({ title, value, icon, bg, iconColor, subtext, infoToolt
       {/* Tampilan Desktop (>= lg) ASLI */}
       <div className="hidden lg:flex items-center justify-between mt-auto mb-auto gap-2">
         <div className="space-y-1 min-w-0 flex-1">
-          <p className="text-[10px] xl:text-[11px] font-bold text-slate-500 uppercase tracking-wider truncate" title={title}>{title}</p>
+          <p
+            className={`${compact ? 'text-[10px] tracking-wide leading-tight pr-3' : 'text-[10px] xl:text-[11px] tracking-wider truncate'} font-bold text-slate-500 uppercase`}
+            title={title}
+          >
+            {title}
+          </p>
           <div className="text-2xl font-extrabold text-slate-800">{value}</div>
         </div>
-        <div className={`p-3 lg:p-4 rounded-xl ${bg} ${iconColor} shrink-0`}>
-          <Icon name={icon} size={24} />
+        <div className={`${compact ? 'p-2.5 rounded-xl' : 'p-3 lg:p-4 rounded-xl'} ${bg} ${iconColor} shrink-0`}>
+          <Icon name={icon} size={compact ? 18 : 24} />
         </div>
       </div>
 

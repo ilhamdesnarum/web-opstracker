@@ -8,7 +8,7 @@ import { PoReleaseModal } from './PoReleaseModal';
 import BastPartnerModal from './BastPartnerModal';
 import { toProperCase, normalizeStationName, standardizeDate, buildOdpLookupMap, isInnercityCustomer, isPercepatanCustomer, isPoInnercity, isPoPercepatan, getCustomerDismantleDate, isInitialChartAnimationActive, calculateTTR } from '../utils';
 import { getTodayWibDateString, fetchPartnerBastToday, formatToWibTime } from '../services/partnerBastService';
-import { getGlobalStatusStr, extractKendalaData } from '../utils/customerHelpers';
+import { getGlobalStatusStr, extractKendalaData, extractPendingData } from '../utils/customerHelpers';
 import { deduplicateVisitData } from '../utils/supabaseParsers';
 
 const buildStationCounts = (list) => {
@@ -99,7 +99,7 @@ const CustomTooltipPetugas = ({ active, payload, label }) => {
 
 function DashboardSkeleton() {
   return (
-    <div className="max-w-7xl mx-auto space-y-3 sm:space-y-4 lg:space-y-6 page-enter pb-16 lg:pb-8 animate-pulse">
+    <div className="w-full space-y-3 sm:space-y-4 lg:space-y-6 page-enter pb-16 lg:pb-8 animate-pulse">
       <div className="hidden lg:flex justify-end mb-2">
         <div className="bg-slate-200 h-10 w-48 rounded-xl"></div>
       </div>
@@ -107,8 +107,8 @@ function DashboardSkeleton() {
         <div className="h-4 w-48 bg-white/20 rounded mb-2"></div>
         <div className="h-3 w-32 bg-white/10 rounded"></div>
       </div>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 lg:gap-6">
-        {[1, 2, 3, 4].map(i => (
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3 lg:gap-4">
+        {[1, 2, 3, 4, 5, 6].map(i => (
           <div key={i} className="bg-white p-3.5 sm:p-5 rounded-xl border border-slate-100 shadow-sm flex items-center justify-between">
             <div className="space-y-2 flex-1 mr-2">
               <div className="h-3 w-20 sm:w-24 bg-slate-200 rounded"></div>
@@ -386,6 +386,31 @@ export function DashboardView({
         }
       }
 
+      // Evaluasi Pending
+      const isGlobalPending = !isGlobalKendala && !isAktifOrDone && (
+        getGlobalStatusStr(p) === 'PENDING' ||
+        akt === 'PENDING' ||
+        ikr === 'PENDING'
+      );
+
+      let _isPendingValid = false;
+      let _cleanPendingNote = '';
+      let _cleanPendingReporter = '-';
+      let _tPending = '';
+
+      if (isGlobalPending) {
+        const { note, reporter, date } = extractPendingData(p);
+        const rawDate = date || p.tanggalPending || p.tanggal_pending || p.timestampPending || p.waktuLapor;
+        if (rawDate) {
+          _tPending = standardizeDate(rawDate);
+          if (_tPending) {
+            _isPendingValid = true;
+            _cleanPendingNote = String(note || '').replace(/^pending\s*[:\-]\s*/i, '').trim() || 'Menunggu jadwal pasang';
+            _cleanPendingReporter = String(reporter || '').trim() || '-';
+          }
+        }
+      }
+
       const _isNonIkrStatus = ['suspend', 'dismantle', 'kendala', 'pending', 'belum'].some(st =>
         ikrLower.includes(st) || aktLower.includes(st)
       );
@@ -416,6 +441,10 @@ export function DashboardView({
         _cleanIssue,
         _cleanReporter,
         _tKendala,
+        _isPendingValid,
+        _cleanPendingNote,
+        _cleanPendingReporter,
+        _tPending,
         _isNonIkrStatus,
         _timeAkt: extractTimeString(p.timestampAktivasi || p.tglAktivasi),
         _timeReg: extractTimeString(p.tanggalRegistrasi || p.created_at || p.createdAt)
@@ -473,6 +502,23 @@ export function DashboardView({
   }, [kendalaCandidates, selectedDate]);
 
   const totalKendalaHarian = kendalaList.length;
+
+  // Pending Candidates (Pre-filtered sehingga filter harian sangat cepat)
+  const pendingCandidates = useMemo(() => {
+    return indexedPelangganDashboard.filter(p => p._isPendingValid);
+  }, [indexedPelangganDashboard]);
+
+  const pendingList = useMemo(() => {
+    return pendingCandidates
+      .filter(item => item._tPending === selectedDate)
+      .map(item => ({
+        ...item.raw,
+        extractedPendingNote: item._cleanPendingNote,
+        extractedPendingReporter: item._cleanPendingReporter
+      }));
+  }, [pendingCandidates, selectedDate]);
+
+  const totalPendingHarian = pendingList.length;
 
   // Visit / Gangguan Harian
   const visitList = useMemo(() => {
@@ -973,6 +1019,9 @@ export function DashboardView({
   const [showKendalaModal, setShowKendalaModal] = useState(false);
   const [selectedKendalaStation, setSelectedKendalaStation] = useState('');
   const [kendalaSearchTerm, setKendalaSearchTerm] = useState('');
+  const [showPendingModal, setShowPendingModal] = useState(false);
+  const [selectedPendingStation, setSelectedPendingStation] = useState('');
+  const [pendingSearchTerm, setPendingSearchTerm] = useState('');
   const [showVisitModal, setShowVisitModal] = useState(false);
   const [selectedVisitStation, setSelectedVisitStation] = useState('');
   const [visitSearchTerm, setVisitSearchTerm] = useState('');
@@ -983,10 +1032,10 @@ export function DashboardView({
 
   useEffect(() => {
     // Kunci scroll layar ketika salah satu modal terbuka
-    if (showDiscrepancyModal || showKendalaModal || showVisitModal || showDismantledModal || selectedRegStation || selectedPoStation || showBastModal) document.body.style.overflow = 'hidden';
+    if (showDiscrepancyModal || showKendalaModal || showPendingModal || showVisitModal || showDismantledModal || selectedRegStation || selectedPoStation || showBastModal) document.body.style.overflow = 'hidden';
     else document.body.style.overflow = 'auto';
     return () => { document.body.style.overflow = 'auto'; };
-  }, [showDiscrepancyModal, showKendalaModal, showVisitModal, showDismantledModal, selectedRegStation, selectedPoStation, showBastModal]);
+  }, [showDiscrepancyModal, showKendalaModal, showPendingModal, showVisitModal, showDismantledModal, selectedRegStation, selectedPoStation, showBastModal]);
 
   useEffect(() => {
     if (!showKendalaModal) {
@@ -994,6 +1043,13 @@ export function DashboardView({
       setKendalaSearchTerm('');
     }
   }, [showKendalaModal]);
+
+  useEffect(() => {
+    if (!showPendingModal) {
+      setSelectedPendingStation('');
+      setPendingSearchTerm('');
+    }
+  }, [showPendingModal]);
 
   useEffect(() => {
     if (!showVisitModal) {
@@ -1015,6 +1071,20 @@ export function DashboardView({
       );
     });
   }, [kendalaList, selectedKendalaStation, kendalaSearchTerm]);
+
+  const pendingStationCounts = useMemo(() => buildStationCounts(pendingList), [pendingList]);
+  const filteredPendingList = useMemo(() => {
+    const term = pendingSearchTerm.trim().toLowerCase();
+    return pendingList.filter(item => {
+      if (selectedPendingStation && (normalizeStationName(item.stasiun || '') || 'Lainnya') !== selectedPendingStation) return false;
+      if (!term) return true;
+      return (
+        String(item.idPelanggan || '').toLowerCase().includes(term) ||
+        String(item.namaPelanggan || '').toLowerCase().includes(term) ||
+        String(item.stasiun || '').toLowerCase().includes(term)
+      );
+    });
+  }, [pendingList, selectedPendingStation, pendingSearchTerm]);
 
   const visitStationCounts = useMemo(() => buildStationCounts(visitList), [visitList]);
   const filteredVisitList = useMemo(() => {
@@ -1228,7 +1298,7 @@ export function DashboardView({
   }
 
   return (
-    <div className={`max-w-7xl mx-auto ${viewMode === 'dashboard' ? 'space-y-3 sm:space-y-4 lg:space-y-6' : ''} page-enter pb-16 lg:pb-8`}>
+    <div className={`w-full ${viewMode === 'dashboard' ? 'space-y-3 sm:space-y-4 lg:space-y-6' : ''} page-enter pb-16 lg:pb-8`}>
       {viewMode === 'dashboard' && (
         <>
           {/* DESKTOP TOP BAR (TANGGAL) - ASLI DESKTOP */}
@@ -1267,10 +1337,11 @@ export function DashboardView({
             <Icon name="activity" size={110} className="absolute -right-6 -bottom-6 text-white opacity-10 pointer-events-none" />
           </div>
 
-          {/* KPI CARDS (2-COL ON MOBILE, 5-COL ON DESKTOP) */}
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-3 lg:gap-6 items-stretch">
+          {/* KPI CARDS (2-COL ON MOBILE, 3-COL ON TABLET, 6-COL ON DESKTOP) */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3 lg:gap-3.5 xl:gap-4 items-stretch">
             <StatCard
-              className="col-span-2 lg:col-span-1 h-full"
+              compact
+              className="h-full"
               title="Total Aktivasi HC"
               value={renderStatValue(totalPelangganAktif)}
               icon="activity"
@@ -1280,6 +1351,7 @@ export function DashboardView({
             />
 
             <StatCard
+              compact
               className="h-full"
               title="Aktivasi"
               value={renderStatValue(totalAktivasiHarian)}
@@ -1290,11 +1362,29 @@ export function DashboardView({
             />
 
             <div
+              onClick={() => { if (pendingList.length > 0 && !isSyncing) setShowPendingModal(true); }}
+              className={`h-full flex flex-col ${pendingList.length > 0 && !isSyncing ? "cursor-pointer transform transition-all duration-200 hover:scale-[1.02] active:scale-95 rounded-xl ring-2 ring-transparent hover:ring-blue-200" : ""}`}
+              title={pendingList.length > 0 && !isSyncing ? "Klik untuk melihat detail pelanggan yang pending" : ""}
+            >
+              <StatCard
+                compact
+                className="h-full flex-1"
+                title="Pending"
+                value={renderStatValue(totalPendingHarian)}
+                icon="hourglass"
+                bg="bg-blue-50"
+                iconColor="text-blue-500"
+                infoTooltip={`Total pelanggan berstatus Pending pada tanggal ${formattedDate}`}
+              />
+            </div>
+
+            <div
               onClick={() => { if (kendalaList.length > 0 && !isSyncing) setShowKendalaModal(true); }}
               className={`h-full flex flex-col ${kendalaList.length > 0 && !isSyncing ? "cursor-pointer transform transition-all duration-200 hover:scale-[1.02] active:scale-95 rounded-xl ring-2 ring-transparent hover:ring-rose-200" : ""}`}
               title={kendalaList.length > 0 && !isSyncing ? "Klik untuk melihat detail pelanggan yang terkendala" : ""}
             >
               <StatCard
+                compact
                 className="h-full flex-1"
                 title="Kendala"
                 value={renderStatValue(totalKendalaHarian)}
@@ -1311,6 +1401,7 @@ export function DashboardView({
               title={visitList.length > 0 && !isSyncing ? "Klik untuk melihat detail tiket visit/gangguan" : ""}
             >
               <StatCard
+                compact
                 className="h-full flex-1"
                 title="Visit / Gangguan"
                 value={renderStatValue(totalVisitHarian)}
@@ -1327,6 +1418,7 @@ export function DashboardView({
               title={totalDismantledHarian > 0 && !isSyncing ? "Klik untuk melihat rincian pelanggan dismantled" : ""}
             >
               <StatCard
+                compact
                 className="h-full flex-1"
                 title="Dismantle"
                 value={renderStatValue(totalDismantledHarian)}
@@ -2129,6 +2221,116 @@ export function DashboardView({
 
             <div className="p-3 sm:p-4 border-t border-slate-100 flex justify-end items-center bg-white shrink-0">
               <button onClick={() => setShowKendalaModal(false)} className="w-full sm:w-auto px-5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold text-white bg-slate-800 hover:bg-slate-900 rounded-xl shadow-md transition-all active:scale-95">Tutup</button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* --- MODAL PENDING HARIAN --- */}
+      {showPendingModal && ReactDOM.createPortal(
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2.5 sm:p-6">
+          <div className="absolute inset-0 bg-slate-950/70 animate-fade" onClick={() => setShowPendingModal(false)}></div>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-6xl xl:max-w-[85vw] relative z-10 animate-modal flex flex-col max-h-[85vh] sm:max-h-[90vh] overflow-hidden">
+            <div className="flex items-center justify-between p-3.5 sm:p-5 border-b border-slate-100 bg-slate-50/50 shrink-0">
+              <div>
+                <h2 className="text-sm sm:text-lg font-bold text-slate-800 flex items-center">
+                  <Icon name="hourglass" size={18} className="mr-2 text-blue-500" />
+                  Daftar Pending Pada Tanggal Ini
+                </h2>
+                <p className="text-[10px] sm:text-xs text-slate-500 mt-0.5 sm:mt-1">
+                  Daftar pelanggan berstatus pending pada <span className="font-bold">{formattedDate}</span> ({selectedPendingStation || pendingSearchTerm.trim() ? `${filteredPendingList.length} dari ${pendingList.length}` : pendingList.length} data).
+                </p>
+              </div>
+              <button onClick={() => setShowPendingModal(false)} className="p-1.5 sm:p-2 text-slate-400 hover:text-blue-500 hover:bg-blue-50 rounded-xl transition-colors">
+                <Icon name="x" size={18} />
+              </button>
+            </div>
+
+            <ModalSearchAndStationBar
+              searchValue={pendingSearchTerm}
+              onSearchChange={setPendingSearchTerm}
+              counts={pendingStationCounts}
+              selectedStation={selectedPendingStation}
+              onSelectStation={setSelectedPendingStation}
+            />
+
+            <div className="p-3 sm:p-0 overflow-y-auto flex-1 min-h-0 custom-scrollbar bg-slate-50/30">
+              {filteredPendingList.length > 0 ? (
+                <>
+                  {/* TAMPILAN MOBILE: KARTU LIST PENDING KHUSUS MOBILE */}
+                  <div className="sm:hidden space-y-2.5">
+                    {filteredPendingList.map((cust, idx) => (
+                      <div key={idx} className="bg-white p-3 rounded-xl border border-slate-100 shadow-sm flex gap-2.5">
+                        <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-500 flex items-center justify-center shrink-0">
+                          <Icon name="hourglass" size={14} />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex justify-between items-start mb-1 gap-1.5">
+                            <div className="min-w-0">
+                              <h4 className="text-xs font-bold text-slate-800 truncate">{cust.namaPelanggan || 'Tanpa Nama'}</h4>
+                              <div className="flex items-center gap-1.5 mt-0.5">
+                                <span className="text-[9px] font-mono font-bold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">{cust.idPelanggan || '-'}</span>
+                                <span className="text-[8.5px] uppercase font-bold text-slate-400">{toProperCase(cust.stasiun)}</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1 text-[9px] text-slate-500 mt-1">
+                            <Icon name="user" size={10} className="text-slate-400" />
+                            <span>Pelapor: <strong className={cust.extractedPendingReporter && cust.extractedPendingReporter !== '-' ? "text-slate-700 font-bold" : "text-slate-400 font-normal italic"}>{cust.extractedPendingReporter && cust.extractedPendingReporter !== '-' ? cust.extractedPendingReporter : '-'}</strong></span>
+                          </div>
+
+                          <div className="mt-2 text-[10px] text-blue-700 bg-blue-50/80 p-2.5 rounded-lg border border-blue-100/80 leading-relaxed break-words">
+                            <span className="font-bold block mb-0.5 text-blue-800 text-[9px] uppercase tracking-wider">Keterangan Pending:</span>
+                            {cust.extractedPendingNote || 'Menunggu jadwal pasang'}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* TAMPILAN DESKTOP: TABEL */}
+                  <table className="hidden sm:table w-full text-sm text-left">
+                    <thead className="bg-slate-100 text-slate-500 font-bold sticky top-0 border-b border-slate-200 text-[10px] uppercase tracking-wider">
+                      <tr>
+                        <th className="px-6 py-3 w-32">ID Pelanggan</th>
+                        <th className="px-6 py-3 w-48">Nama & Stasiun</th>
+                        <th className="px-6 py-3 w-40">Pelapor</th>
+                        <th className="px-6 py-3">Keterangan Pending</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredPendingList.map((cust, idx) => (
+                        <tr key={idx} className="hover:bg-white transition-colors">
+                          <td className="px-6 py-3 font-mono text-xs text-slate-600 font-medium">{cust.idPelanggan || '-'}</td>
+                          <td className="px-6 py-3">
+                            <div className="font-bold text-slate-800">{cust.namaPelanggan || 'Tanpa Nama'}</div>
+                            <div className="text-xs text-slate-500">{toProperCase(cust.stasiun)}</div>
+                          </td>
+                          <td className="px-6 py-3 text-xs font-medium text-slate-600">
+                            <div className="flex items-center gap-1.5">
+                              <Icon name="user" size={12} className="text-slate-400" />
+                              <span className={cust.extractedPendingReporter && cust.extractedPendingReporter !== '-' ? "text-slate-700 font-semibold" : "text-slate-400 italic"}>
+                                {cust.extractedPendingReporter && cust.extractedPendingReporter !== '-' ? cust.extractedPendingReporter : '-'}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-6 py-3">
+                            <div className="text-xs font-medium text-blue-700 bg-blue-50 p-2.5 rounded-lg border border-blue-100 break-words whitespace-normal leading-relaxed">
+                              {cust.extractedPendingNote || 'Menunggu jadwal pasang'}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </>
+              ) : null}
+            </div>
+
+            <div className="p-3 sm:p-4 border-t border-slate-100 flex justify-end items-center bg-white shrink-0">
+              <button onClick={() => setShowPendingModal(false)} className="w-full sm:w-auto px-5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold text-white bg-slate-800 hover:bg-slate-900 rounded-xl shadow-md transition-all active:scale-95">Tutup</button>
             </div>
           </div>
         </div>,

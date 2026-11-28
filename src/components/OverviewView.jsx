@@ -454,7 +454,7 @@ function OverviewView({ data, onGoToDatabase }) {
   const statStationText = stationFilter ? ` - ${toProperCase(stationFilter)}` : '';
 
   return (
-    <div className="max-w-7xl mx-auto space-y-6 page-enter pb-8">
+    <div className="w-full space-y-6 page-enter pb-8">
 
       {/* HEADER & FILTER */}
       <div className="bg-white p-5 rounded-xl border border-slate-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">

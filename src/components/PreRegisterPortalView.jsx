@@ -2857,7 +2857,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
   };
 
   return (
-    <div className="max-w-7xl mx-auto space-y-4 sm:space-y-5 animate-fade">
+    <div className="w-full space-y-4 sm:space-y-5 animate-fade">
       {/* NOTIFIKASI TOAST (Selalu di depan backdrop & modal) */}
       {toast && ReactDOM.createPortal(
         <div className={`fixed top-5 right-5 z-[10001] flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-xl border text-xs sm:text-sm font-semibold transition-all ${toast.type === 'error'

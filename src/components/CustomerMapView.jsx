@@ -1165,7 +1165,7 @@ export default function CustomerMapView({ data, currentUser }) {
   }, [showOdpLayer, filterStation, filteredOdpList]);
 
   return (
-    <div className="w-full flex-1 flex flex-col h-full min-h-0 gap-2.5 relative">
+    <div className="w-full flex-1 flex flex-col h-full min-h-0 gap-2.5 relative md:px-2">
       
       {/* STYLE CSS HOVER ICON AGAR SMOOTH DAN GPU-ACCELERATED */}
       <style>{`

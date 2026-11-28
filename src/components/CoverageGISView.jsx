@@ -506,7 +506,7 @@ function CoverageGISView({ data, targetCoords }) {
   };
 
   return (
-    <div className="max-w-7xl mx-auto h-[calc(100dvh-140px)] sm:h-[calc(100vh-120px)] lg:h-[calc(100vh-70px)] flex flex-col lg:flex-row gap-3 sm:gap-6 page-enter pb-2 lg:pb-0">
+    <div className="w-full h-[calc(100dvh-140px)] sm:h-[calc(100vh-120px)] lg:h-[calc(100vh-70px)] flex flex-col lg:flex-row gap-3 sm:gap-6 page-enter pb-2 lg:pb-0">
       <style>{`
         .animated-polyline { animation: dash-animation 1s linear infinite; }
         @keyframes dash-animation { to { stroke-dashoffset: -20; } }
