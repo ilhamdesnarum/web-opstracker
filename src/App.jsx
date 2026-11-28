@@ -622,6 +622,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
           used_materials: payload.material || payload.usedMaterials || '',
           petugas: payload.petugas || '',
           evidence: payload.evidence || '',
+          foto_evidence: payload.fotoEvidence || payload.evidence || null,
           no_wo: payload.noWo || payload.no_wo || null,
           tipe_visit: payload.tipeVisit || payload.tipe_visit || (payload.noWo ? 'WO_VISIT' : 'PROAKTIF')
         });
@@ -2044,6 +2045,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
                   visitData={data.visitData}
                   pelangganData={data.pelangganData}
                   petugasList={data.teknisiData}
+                  woDispatchData={data.woDispatchData}
                   onRefresh={() => fetchData(true)}
                   onLocalVisitUpdate={handleLocalVisitAction}
                   onPartnerVisitRefresh={refreshOpenPartnerVisits}

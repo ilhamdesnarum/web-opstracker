@@ -26,6 +26,7 @@ export default function DataGangguanView({
   visitData,
   pelangganData = [],
   petugasList = [],
+  woDispatchData = [],
   onRefresh,
   onLocalVisitUpdate,
   onPartnerVisitRefresh,
@@ -634,6 +635,7 @@ export default function DataGangguanView({
           longitude: payload.longitude,
           petugas: payload.petugas,
           evidence: uploadedEvidence || '',
+          foto_evidence: uploadedEvidence || null,
           no_wo: cleanNoWo || null,
           tipe_visit: cleanTipeVisit
         });
@@ -754,6 +756,23 @@ export default function DataGangguanView({
     return isNaN(parsed) ? 0 : parsed;
   };
 
+  // Map foto_evidence dari log_wo_dispatch (untuk memulihkan foto laporan awal bila log_visit.evidence tertimpa foto perbaikan saat close)
+  const woDispatchEvidenceMap = useMemo(() => {
+    const map = new Map();
+    (woDispatchData || []).forEach(w => {
+      if (!w) return;
+      const tipe = String(w.tipe_wo || w.tipeWo || '').toUpperCase();
+      if (tipe && tipe !== 'VISIT') return;
+      const ev = w.foto_evidence || w.fotoEvidence || '';
+      const id = String(w.id_pelanggan || w.idPelanggan || '').trim().toUpperCase();
+      if (!id || !ev) return;
+      const tgl = standardizeDate(w.tanggal_wo || w.tanggalWo || w.created_at || '');
+      if (tgl && !map.has(`${id}_${tgl}`)) map.set(`${id}_${tgl}`, ev);
+      if (!map.has(id)) map.set(id, ev);
+    });
+    return map;
+  }, [woDispatchData]);
+
   const enrichedVisitData = useMemo(() => {
     if (!visitData || !Array.isArray(visitData)) return [];
 
@@ -816,7 +835,13 @@ export default function DataGangguanView({
       res._isWo = Boolean(res.noWo || res.no_wo) || String(res.tipeVisit || '').toUpperCase().includes('WO');
 
       // Menentukan bukti foto: Evidence Laporan Pelanggan vs Evidence Perbaikan Teknisi
-      const rawFotoEvidence = item.fotoEvidence || item.foto_evidence || '';
+      const visitStdDate = res.timestamp ? standardizeDate(res.timestamp) : '';
+      const idUpper = String(res.idPelanggan || '').trim().toUpperCase();
+      const woDispatchEvidence =
+        (idUpper && visitStdDate ? woDispatchEvidenceMap.get(`${idUpper}_${visitStdDate}`) : '') ||
+        (idUpper ? woDispatchEvidenceMap.get(idUpper) : '') ||
+        '';
+      const rawFotoEvidence = item.fotoEvidence || item.foto_evidence || woDispatchEvidence || '';
       const rawEvidence = item.evidence || '';
 
       if (res._isDone) {
@@ -834,7 +859,7 @@ export default function DataGangguanView({
 
       return res;
     });
-  }, [visitData, customerMap, partnerVisits]);
+  }, [visitData, customerMap, partnerVisits, woDispatchEvidenceMap]);
 
   const baseFilteredData = useMemo(() => {
     if (!enrichedVisitData || !Array.isArray(enrichedVisitData)) return [];
