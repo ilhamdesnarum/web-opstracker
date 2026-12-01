@@ -87,12 +87,17 @@ export default function DataGangguanView({
             const pName = String(pt.customerName || '').trim().toLowerCase();
             if ((!pId && !pName) || !pt.ticketNumber) return;
 
+            const ptDate = pt.dateFormatted || standardizeDate(pt.createdAt || '');
             const targetVisits = visitData.filter(v => {
               const vId = String(v.idPelanggan || '').trim().toUpperCase();
               const vNormId = vId.replace(/O/g, '0');
               const vName = String(v.namaPelanggan || '').trim().toLowerCase();
               const isMatch = (pId && (vId === pId || vNormId === normPId)) || (pName && pName !== 'tanpa nama' && vName === pName);
-              const needsUpdate = (!v.noWo || !v.no_wo || v.tipeVisit === 'PROAKTIF');
+              const vStatus = String(v.status || '').toUpperCase();
+              const isOpenVisit = !['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(vStatus);
+              const vDate = standardizeDate(v.timestamp || '');
+              const isSameDay = Boolean(vDate && ptDate && vDate === ptDate);
+              const needsUpdate = (!v.noWo && !v.no_wo) && (isOpenVisit || isSameDay);
               return isMatch && needsUpdate;
             });
 
