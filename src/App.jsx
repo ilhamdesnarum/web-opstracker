@@ -603,7 +603,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
     // Supabase direct database mutation
     try {
       if (actionType === 'add') {
-        await supabase.from('log_visit').insert({
+        const { error: visitInsertErr } = await supabase.from('log_visit').insert({
           timestamp: payload.timestamp || localTimestamp,
           id_pelanggan: payload.idPelanggan || '',
           nama_pelanggan: payload.namaPelanggan || '',
@@ -621,11 +621,11 @@ function App({ currentUser: propCurrentUser, onLogout }) {
           perbaikan: payload.tindakan || payload.perbaikan || '',
           used_materials: payload.material || payload.usedMaterials || '',
           petugas: payload.petugas || '',
-          evidence: payload.evidence || '',
-          foto_evidence: payload.fotoEvidence || payload.evidence || null,
+          evidence: payload.evidence || payload.fotoEvidence || '',
           no_wo: payload.noWo || payload.no_wo || null,
           tipe_visit: payload.tipeVisit || payload.tipe_visit || (payload.noWo ? 'WO_VISIT' : 'PROAKTIF')
         });
+        if (visitInsertErr) throw visitInsertErr;
 
         // Audit Trail Log ke activity_logs
         logActivity({

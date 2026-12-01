@@ -640,7 +640,6 @@ export default function DataGangguanView({
           longitude: payload.longitude,
           petugas: payload.petugas,
           evidence: uploadedEvidence || '',
-          foto_evidence: uploadedEvidence || null,
           no_wo: cleanNoWo || null,
           tipe_visit: cleanTipeVisit
         });
