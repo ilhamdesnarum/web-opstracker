@@ -1129,6 +1129,24 @@ function App({ currentUser: propCurrentUser, onLogout }) {
         }
       }).catch(err => console.warn('Background Supabase Visit fetch fail:', err));
 
+      // Selalu tarik data ODP terbaru dari Supabase di latar belakang agar tidak terkunci cache 24 jam
+      fetchAllSupabaseData('odp', 'id,label,latitude,longitude,port_terpakai,tahap_pembangunan,kapasitas,kode_odp,kode_odc,stasiun', 'label').then(supabaseOdp => {
+        if (supabaseOdp && supabaseOdp.length > 0) {
+          const rawParsed = supabaseOdp.map(parseSupabaseOdpDocument);
+          const uniq = new Map();
+          rawParsed.forEach(o => {
+            const k = cleanOdpStr(o.kodeOdp || o.label);
+            if (k && !uniq.has(k)) uniq.set(k, o);
+          });
+          const freshOdp = Array.from(uniq.values());
+          setCachedData('otas_odp_cache_v5', freshOdp);
+          setData(prev => ({
+            ...prev,
+            odpData: freshOdp
+          }));
+        }
+      }).catch(err => console.warn('Background Supabase ODP fetch fail:', err));
+
       // 2. Finalisasi state murni dari Supabase secara instan
       setData(prev => {
         const currentPelanggan = (parsedPelanggan && parsedPelanggan.length > 0)
