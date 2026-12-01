@@ -802,8 +802,14 @@ export default function DataGangguanView({
       const custName = String(item.namaPelanggan || '').trim().toLowerCase();
       const customer = customerMap.get(custId) || customerMap.get(normCustId);
       const partnerTicket = partnerMap.get(custId) || partnerMap.get(normCustId) || partnerNameMap.get(custName);
+      const itemStatus = String(item.status || '').toUpperCase();
+      const isItemOpen = !['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(itemStatus);
+      const itemDate = standardizeDate(item.timestamp || '');
+      const partnerDate = partnerTicket ? (partnerTicket.dateFormatted || standardizeDate(partnerTicket.createdAt || '')) : '';
+      const isSamePartnerDay = Boolean(itemDate && partnerDate && itemDate === partnerDate);
+      const canAttachPartnerWo = Boolean(partnerTicket && !item.noWo && !item.no_wo && (isItemOpen || isSamePartnerDay));
 
-      const resolvedNoWo = item.noWo || item.no_wo || (partnerTicket ? partnerTicket.ticketNumber : '');
+      const resolvedNoWo = item.noWo || item.no_wo || (canAttachPartnerWo ? partnerTicket.ticketNumber : '');
       const rawTipe = item.tipeVisit || item.tipe_visit || '';
       const resolvedTipeVisit = (resolvedNoWo || String(rawTipe).toUpperCase().includes('WO')) ? 'WO_VISIT' : (rawTipe || 'PROAKTIF');
 
