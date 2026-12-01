@@ -51,6 +51,8 @@ const setCachedData = (key, data) => {
     try {
       localStorage.setItem(key, jsonStr);
     } catch (err) {
+      // Hapus cache lama agar data basi tidak tertinggal jika localStorage penuh (QuotaExceededError)
+      try { localStorage.removeItem(key); } catch (_e) { }
       // Hindari mencoba ulang sessionStorage jika payload > 4.5MB karena batasnya sama (~5MB) dan akan memblokir main thread dua kali
       if (jsonStr.length <= 4500000) {
         try {

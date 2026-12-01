@@ -1234,6 +1234,14 @@ function App({ currentUser: propCurrentUser, onLogout }) {
   };
 
   useEffect(() => {
+    try {
+      const APP_CACHE_VER = '2.14.6';
+      if (localStorage.getItem('otas_app_build_ver') !== APP_CACHE_VER) {
+        setCachedData('otas_visit_cache_v5', null);
+        setCachedData('otas_odp_cache_v5', null);
+        localStorage.setItem('otas_app_build_ver', APP_CACHE_VER);
+      }
+    } catch (_e) { }
     fetchData();
 
     // Flush batch event realtime data_pelanggan setiap 600ms (O(1) lookup, bebas freeze saat sync massal)
