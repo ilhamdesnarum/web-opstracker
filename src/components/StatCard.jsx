@@ -73,7 +73,7 @@ export function TrainChart({ data }) {
 
           return (
             <div key={i} className="flex items-center gap-2">
-              <span className="text-[8px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-widest w-24 shrink-0 truncate">
+              <span className="text-[8px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-wider w-28 sm:w-32 shrink-0 leading-tight">
                 {toProperCase(station.stasiun)}
               </span>
 
@@ -106,7 +106,7 @@ export function TrainChart({ data }) {
 
           return (
             <div key={i} className="flex items-center gap-4">
-              <div className="w-24 text-[10px] font-bold text-slate-500 uppercase truncate">{toProperCase(station.stasiun)}</div>
+              <div className="w-32 shrink-0 text-[10px] font-bold text-slate-500 uppercase whitespace-nowrap">{toProperCase(station.stasiun)}</div>
               <div className="flex-1 bg-slate-50 h-2 rounded-full relative overflow-visible border border-slate-100 flex items-center px-1">
                 <div className="absolute left-0 top-0 bottom-0 bg-emerald-500/10 rounded-full" style={{ width: `${Math.min(progress, 100)}%` }}></div>
                 <div className="absolute transition-all duration-1000 flex items-center justify-center" style={{ left: `${Math.min(progress, 100)}%`, transform: 'translateX(-50%)' }}>
