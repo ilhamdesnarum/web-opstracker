@@ -4,48 +4,65 @@ import MasterKmlModal from './MasterKmlModal';
 
 import Icon from './Icon';
 
-// --- ICON DARI SUPABASE STORAGE (PUBLIC BUCKET: kmz-viewer/icons/) ---
+// --- ICON RUMAH VEKTOR SVG SESUAI WARNA STATUS ---
+const makeHouseIconUrl = (fill, stroke = '#0f172a') => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32"><path d="M16 3L3 14h3.5v13a1.5 1.5 0 0 0 1.5 1.5h5.5V20h5v8.5H24a1.5 1.5 0 0 0 1.5-1.5V14H29L16 3z" fill="${fill}" stroke="${stroke}" stroke-width="2" stroke-linejoin="round"/></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+};
+
 const ICON_BASE_URL = 'https://jtmferyskpbnacluyafs.supabase.co/storage/v1/object/public/kmz-viewer/icons/';
 
 const STATUS_ICONS = {
   AKTIF: {
-    iconUrl: `${ICON_BASE_URL}c_active.png`,
-    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-    color: '#10b981',
+    iconUrl: makeHouseIconUrl('#2563eb'), // Biru
+    badgeClass: 'bg-blue-50 text-blue-700 border-blue-200',
+    color: '#2563eb',
     label: 'Aktif'
   },
   KENDALA: {
-    iconUrl: `${ICON_BASE_URL}c_kendala.png`,
-    badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
-    color: '#f43f5e',
+    iconUrl: makeHouseIconUrl('#ef4444'), // Merah
+    badgeClass: 'bg-red-50 text-red-700 border-red-200',
+    color: '#ef4444',
     label: 'Kendala'
   },
+  PENDING: {
+    iconUrl: makeHouseIconUrl('#ec4899'), // Pink
+    badgeClass: 'bg-pink-50 text-pink-700 border-pink-200',
+    color: '#ec4899',
+    label: 'Pending'
+  },
   WAITING: {
-    iconUrl: `${ICON_BASE_URL}c_waiting.png`,
-    badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
-    color: '#f59e0b',
+    iconUrl: makeHouseIconUrl('#facc15'), // Kuning (pre-regist belum tervalidasi/idle)
+    badgeClass: 'bg-yellow-50 text-yellow-700 border-yellow-300',
+    color: '#eab308',
     label: 'Waiting'
   },
+  'SUDAH IKR': {
+    iconUrl: makeHouseIconUrl('#16a34a'), // Hijau (IKR / suspend)
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    color: '#16a34a',
+    label: 'Sudah IKR'
+  },
   SUSPEND: {
-    iconUrl: `${ICON_BASE_URL}c_readytodismantle.png`,
-    badgeClass: 'bg-orange-50 text-orange-700 border-orange-200',
-    color: '#f97316',
+    iconUrl: makeHouseIconUrl('#16a34a'), // Hijau (IKR / suspend)
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    color: '#16a34a',
     label: 'Suspend'
   },
   'READY TO DISMANTLE': {
-    iconUrl: `${ICON_BASE_URL}c_readytodismantle.png`,
+    iconUrl: makeHouseIconUrl('#f97316'), // Oren
     badgeClass: 'bg-orange-50 text-orange-700 border-orange-200',
     color: '#f97316',
     label: 'Ready to Dismantle'
   },
   DISMANTLE: {
-    iconUrl: `${ICON_BASE_URL}c_dismantled.png`,
+    iconUrl: makeHouseIconUrl('#64748b'), // Abu-abu
     badgeClass: 'bg-slate-100 text-slate-600 border-slate-300',
     color: '#64748b',
     label: 'Dismantle'
   },
   DISMANTLED: {
-    iconUrl: `${ICON_BASE_URL}c_dismantled.png`,
+    iconUrl: makeHouseIconUrl('#64748b'), // Abu-abu
     badgeClass: 'bg-slate-100 text-slate-600 border-slate-300',
     color: '#64748b',
     label: 'Dismantled'
@@ -56,8 +73,164 @@ const STATUS_ICONS = {
 const ODP_FULL_ICON_URL = `${ICON_BASE_URL}iconODPFull.png`; // Icon oren dari Supabase untuk ODP Full
 const ODP_IDLE_ICON_URL = '/iconODPIdle.svg'; // Icon biru vektor untuk ODP Idle / Tersedia
 
-// Cache Singleton Leaflet Icons agar hemat memory
+// Cache Singleton Leaflet Icons & Preloaded Canvas House Images
 const leafletIconCache = new Map();
+const houseImageCache = new Map();
+
+const getHouseImage = (iconUrl, onLoadCb) => {
+  let entry = houseImageCache.get(iconUrl);
+  if (!entry) {
+    const img = new Image();
+    entry = { img, loaded: false };
+    img.onload = () => {
+      entry.loaded = true;
+      if (onLoadCb) onLoadCb();
+    };
+    img.src = iconUrl;
+    houseImageCache.set(iconUrl, entry);
+  }
+  return entry;
+};
+
+const createCustomerCanvasLayer = (points, odpLookupMap, getPopupHtml) => {
+  if (!window.L) return null;
+
+  const CanvasLayer = window.L.Layer.extend({
+    onAdd(map) {
+      this._map = map;
+      this._points = points;
+      this._visiblePoints = [];
+
+      const canvas = document.createElement('canvas');
+      canvas.style.position = 'absolute';
+      canvas.style.pointerEvents = 'none';
+      canvas.className = 'leaflet-zoom-hide';
+      this._canvas = canvas;
+      map.getPanes().overlayPane.appendChild(canvas);
+
+      this._redrawBound = () => this._redraw();
+      this._onClickBound = (e) => this._handleClick(e);
+      this._onMoveBound = (e) => this._handleMouseMove(e);
+
+      map.on('moveend zoomend viewreset resize', this._redrawBound);
+      map.on('click', this._onClickBound);
+      map.on('mousemove', this._onMoveBound);
+
+      // Preload seluruh varian icon rumah agar langsung tergambar di canvas
+      const uniqueUrls = new Set(points.map(p => p.conf.iconUrl));
+      uniqueUrls.forEach(url => getHouseImage(url, this._redrawBound));
+
+      this._redraw();
+    },
+
+    onRemove(map) {
+      map.off('moveend zoomend viewreset resize', this._redrawBound);
+      map.off('click', this._onClickBound);
+      map.off('mousemove', this._onMoveBound);
+      if (this._rafId) cancelAnimationFrame(this._rafId);
+      if (this._canvas && this._canvas.parentNode) {
+        this._canvas.parentNode.removeChild(this._canvas);
+      }
+      map.getContainer().style.cursor = '';
+      this._canvas = null;
+      this._visiblePoints = [];
+      this._points = [];
+    },
+
+    clearLayers() {
+      this._points = [];
+      this._visiblePoints = [];
+      if (this._canvas) {
+        const ctx = this._canvas.getContext('2d');
+        if (ctx) ctx.clearRect(0, 0, this._canvas.width, this._canvas.height);
+      }
+    },
+
+    _getIconSize(zoom) {
+      if (zoom >= 16) return 24;
+      if (zoom >= 14) return 20;
+      if (zoom >= 12) return 16;
+      return 13;
+    },
+
+    _redraw() {
+      if (!this._map || !this._canvas) return;
+      const map = this._map;
+      const size = map.getSize();
+      const dpr = window.devicePixelRatio || 1;
+      const topLeft = map.containerPointToLayerPoint([0, 0]);
+
+      window.L.DomUtil.setPosition(this._canvas, topLeft);
+      if (this._canvas.width !== size.x * dpr || this._canvas.height !== size.y * dpr) {
+        this._canvas.width = size.x * dpr;
+        this._canvas.height = size.y * dpr;
+        this._canvas.style.width = `${size.x}px`;
+        this._canvas.style.height = `${size.y}px`;
+      }
+
+      const ctx = this._canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, size.x, size.y);
+
+      const bounds = map.getBounds().pad(0.15);
+      const iconSize = this._getIconSize(map.getZoom());
+      const half = iconSize / 2;
+      const visible = [];
+
+      for (let i = 0; i < this._points.length; i++) {
+        const pt = this._points[i];
+        if (!bounds.contains([pt.lat, pt.lng])) continue;
+        const cp = map.latLngToContainerPoint([pt.lat, pt.lng]);
+        const entry = getHouseImage(pt.conf.iconUrl);
+        if (entry && entry.loaded) {
+          ctx.drawImage(entry.img, cp.x - half, cp.y - half, iconSize, iconSize);
+        } else {
+          ctx.beginPath();
+          ctx.arc(cp.x, cp.y, half * 0.65, 0, Math.PI * 2);
+          ctx.fillStyle = pt.conf.color;
+          ctx.fill();
+        }
+        visible.push({ x: cp.x, y: cp.y, pt });
+      }
+
+      this._visiblePoints = visible;
+    },
+
+    _findNearest(containerPt) {
+      const hitRadius = Math.max(12, this._getIconSize(this._map.getZoom()) * 0.6);
+      const hitSq = hitRadius * hitRadius;
+      for (let i = this._visiblePoints.length - 1; i >= 0; i--) {
+        const v = this._visiblePoints[i];
+        const dx = containerPt.x - v.x;
+        const dy = containerPt.y - v.y;
+        if (dx * dx + dy * dy <= hitSq) return v.pt;
+      }
+      return null;
+    },
+
+    _handleClick(e) {
+      if (!this._map) return;
+      const hit = this._findNearest(e.containerPoint);
+      if (!hit) return;
+      window.L.popup({ maxWidth: 310 })
+        .setLatLng([hit.lat, hit.lng])
+        .setContent(getPopupHtml(hit.raw, hit.lat, hit.lng, hit.conf, odpLookupMap))
+        .openOn(this._map);
+    },
+
+    _handleMouseMove(e) {
+      if (!this._map || this._rafId) return;
+      this._rafId = requestAnimationFrame(() => {
+        this._rafId = null;
+        if (!this._map) return;
+        const hit = this._findNearest(e.containerPoint);
+        this._map.getContainer().style.cursor = hit ? 'pointer' : '';
+      });
+    }
+  });
+
+  return new CanvasLayer();
+};
 
 const getCustomerLeafletIcon = (statusKey) => {
   if (!window.L) return null;
@@ -337,7 +510,7 @@ export default function CustomerMapView({ data, currentUser }) {
   // Status visualisasi: Default KOSONG (hemat memori & anti-lag)
   const [isLoaded, setIsLoaded] = useState(false);
   const [renderedCount, setRenderedCount] = useState(0);
-  const [renderedStats, setRenderedStats] = useState({ aktif: 0, kendala: 0, waiting: 0, suspend: 0, dismantle: 0 });
+  const [renderedStats, setRenderedStats] = useState({ aktif: 0, kendala: 0, pending: 0, waiting: 0, suspend: 0, ready: 0, dismantle: 0 });
   const [activeKmlInfo, setActiveKmlInfo] = useState(null); // { fileName, count }
   const kmlFolderLayersMapRef = useRef(new Map());
   const [kmlFolders, setKmlFolders] = useState([]);
@@ -566,8 +739,8 @@ export default function CustomerMapView({ data, currentUser }) {
 
       // Filter Status
       if (stusFilter) {
-        if (stusFilter === 'DISMANTLE') {
-          if (!p._status.includes('DISMANTLE')) return false;
+        if (stusFilter === 'DISMANTLED' || stusFilter === 'DISMANTLE') {
+          if (p._status !== 'DISMANTLED' && p._status !== 'DISMANTLE') return false;
         } else if (p._status !== stusFilter) {
           return false;
         }
@@ -685,15 +858,14 @@ export default function CustomerMapView({ data, currentUser }) {
     if (items.length === 0) {
       setIsLoaded(true);
       setRenderedCount(0);
-      setRenderedStats({ aktif: 0, kendala: 0, waiting: 0, suspend: 0, dismantle: 0 });
+      setRenderedStats({ aktif: 0, kendala: 0, pending: 0, waiting: 0, suspend: 0, ready: 0, dismantle: 0 });
       return;
     }
 
-    // Gunakan FeatureGroup langsung tanpa clusterisasi (Helicopter / Scatter View murni)
-    const groupLayer = window.L.featureGroup();
-
-    const stats = { aktif: 0, kendala: 0, waiting: 0, suspend: 0, dismantle: 0 };
+    // Render seluruh titik dalam 1 HTML5 Canvas Layer (viewport-culled, 60fps tanpa ribuan DOM nodes)
+    const stats = { aktif: 0, kendala: 0, pending: 0, waiting: 0, suspend: 0, ready: 0, dismantle: 0 };
     const bounds = [];
+    const canvasPoints = [];
 
     items.forEach(item => {
       const p = item.raw || item;
@@ -708,23 +880,20 @@ export default function CustomerMapView({ data, currentUser }) {
 
       if (statusKey === 'AKTIF') stats.aktif++;
       else if (statusKey === 'KENDALA') stats.kendala++;
+      else if (statusKey === 'PENDING') stats.pending++;
       else if (statusKey === 'WAITING') stats.waiting++;
-      else if (statusKey === 'SUSPEND') stats.suspend++;
+      else if (statusKey === 'SUSPEND' || statusKey === 'SUDAH IKR') stats.suspend++;
+      else if (statusKey === 'READY TO DISMANTLE') stats.ready++;
       else if (statusKey.includes('DISMANTLE')) stats.dismantle++;
 
-      const icon = getCustomerLeafletIcon(statusKey);
-      const marker = window.L.marker([lat, lng], {
-        icon: icon,
-        title: `${p.namaPelanggan || p.nama_pelanggan || ''} (${conf.label})`
-      });
-
-      // Lazy popup evaluation: kalkulasi jarak & HTML string hanya dieksekusi saat marker diklik!
-      marker.bindPopup(() => getCustomerPopupHtml(p, lat, lng, conf, odpLookupMap), { maxWidth: 310 });
-      groupLayer.addLayer(marker);
+      canvasPoints.push({ raw: p, lat, lng, conf });
     });
 
-    groupLayer.addTo(mapInstance.current);
-    clusterGroupRef.current = groupLayer;
+    const groupLayer = createCustomerCanvasLayer(canvasPoints, odpLookupMap, getCustomerPopupHtml);
+    if (groupLayer) {
+      groupLayer.addTo(mapInstance.current);
+      clusterGroupRef.current = groupLayer;
+    }
 
     // Auto-fit kamera peta ke sebaran titik yang dimuat
     if (bounds.length > 0) {
@@ -761,7 +930,7 @@ export default function CustomerMapView({ data, currentUser }) {
     }
     setIsLoaded(false);
     setRenderedCount(0);
-    setRenderedStats({ aktif: 0, kendala: 0, waiting: 0, suspend: 0, dismantle: 0 });
+    setRenderedStats({ aktif: 0, kendala: 0, pending: 0, waiting: 0, suspend: 0, ready: 0, dismantle: 0 });
     setActiveKmlInfo(null);
     setKmlFolders([]);
     setHiddenFolderIds(new Set());
@@ -1222,25 +1391,33 @@ export default function CustomerMapView({ data, currentUser }) {
                   <Icon name="users" size={12} className="text-slate-500" />
                   Tampil: <strong>{renderedCount.toLocaleString('id-ID')}</strong>
                 </span>
-                <span className="text-[10.5px] font-bold text-emerald-700 bg-emerald-50 px-2 py-1 rounded-lg border border-emerald-200 inline-flex items-center gap-1.5">
+                <span className="text-[10.5px] font-bold text-blue-700 bg-blue-50 px-2 py-1 rounded-lg border border-blue-200 inline-flex items-center gap-1.5">
                   <img src={STATUS_ICONS.AKTIF.iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
                   Aktif: {renderedStats.aktif.toLocaleString('id-ID')}
                 </span>
-                <span className="text-[10.5px] font-bold text-rose-700 bg-rose-50 px-2 py-1 rounded-lg border border-rose-200 inline-flex items-center gap-1.5">
+                <span className="text-[10.5px] font-bold text-red-700 bg-red-50 px-2 py-1 rounded-lg border border-red-200 inline-flex items-center gap-1.5">
                   <img src={STATUS_ICONS.KENDALA.iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
                   Kendala: {renderedStats.kendala.toLocaleString('id-ID')}
                 </span>
-                <span className="text-[10.5px] font-bold text-amber-700 bg-amber-50 px-2 py-1 rounded-lg border border-amber-200 inline-flex items-center gap-1.5">
+                <span className="text-[10.5px] font-bold text-pink-700 bg-pink-50 px-2 py-1 rounded-lg border border-pink-200 inline-flex items-center gap-1.5">
+                  <img src={STATUS_ICONS.PENDING.iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
+                  Pending: {(renderedStats.pending || 0).toLocaleString('id-ID')}
+                </span>
+                <span className="text-[10.5px] font-bold text-yellow-700 bg-yellow-50 px-2 py-1 rounded-lg border border-yellow-300 inline-flex items-center gap-1.5">
                   <img src={STATUS_ICONS.WAITING.iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
                   Waiting: {renderedStats.waiting.toLocaleString('id-ID')}
                 </span>
-                <span className="text-[10.5px] font-bold text-orange-700 bg-orange-50 px-2 py-1 rounded-lg border border-orange-200 inline-flex items-center gap-1.5">
+                <span className="text-[10.5px] font-bold text-emerald-700 bg-emerald-50 px-2 py-1 rounded-lg border border-emerald-200 inline-flex items-center gap-1.5">
                   <img src={STATUS_ICONS.SUSPEND.iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
-                  Suspend: {renderedStats.suspend.toLocaleString('id-ID')}
+                  IKR / Suspend: {renderedStats.suspend.toLocaleString('id-ID')}
+                </span>
+                <span className="text-[10.5px] font-bold text-orange-700 bg-orange-50 px-2 py-1 rounded-lg border border-orange-200 inline-flex items-center gap-1.5">
+                  <img src={STATUS_ICONS['READY TO DISMANTLE'].iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
+                  Ready Dismantle: {(renderedStats.ready || 0).toLocaleString('id-ID')}
                 </span>
                 <span className="text-[10.5px] font-bold text-slate-600 bg-slate-100 px-2 py-1 rounded-lg border border-slate-200 inline-flex items-center gap-1.5">
                   <img src={STATUS_ICONS.DISMANTLED.iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
-                  Dismantle: {renderedStats.dismantle.toLocaleString('id-ID')}
+                  Dismantled: {renderedStats.dismantle.toLocaleString('id-ID')}
                 </span>
               </>
             )}
@@ -1289,9 +1466,11 @@ export default function CustomerMapView({ data, currentUser }) {
               <option value="">Semua Status</option>
               <option value="AKTIF">Aktif</option>
               <option value="KENDALA">Kendala</option>
+              <option value="PENDING">Pending</option>
               <option value="WAITING">Waiting</option>
               <option value="SUSPEND">Suspend</option>
-              <option value="DISMANTLE">Dismantle / Dismantled</option>
+              <option value="READY TO DISMANTLE">Ready to Dismantle</option>
+              <option value="DISMANTLED">Dismantled</option>
             </select>
           </div>
 

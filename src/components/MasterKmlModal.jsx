@@ -127,7 +127,7 @@ export default function MasterKmlModal({ isOpen, onClose, onPlotToMap, currentUs
 
       // Filter agar folder atau file tersembunyi / metadata internal tidak masuk
       const fileList = (storageRes.data || []).filter(
-        item => item.name && !item.name.startsWith('.') && !item.name.startsWith('_')
+        item => item.id && item.name && !item.name.startsWith('.') && !item.name.startsWith('_') && /\.(kml|kmz)$/i.test(item.name)
       );
 
       // Gabungkan metadata dari file meta dan activity_logs

@@ -569,24 +569,24 @@ export default function DataGangguanView({
       String(now.getMinutes()).padStart(2, '0') + ':' +
       String(now.getSeconds()).padStart(2, '0');
 
-    // Upload foto evidence ke Supabase Storage (kmz-master/evidence) jika ada
+    // Upload foto evidence ke Supabase Storage (bucket evidence_laporan) jika ada
     let uploadedEvidence = '';
     if (newTicketEvidenceFile) {
       try {
         const ext = newTicketEvidenceFile.name ? (newTicketEvidenceFile.name.split('.').pop() || 'jpg').toLowerCase() : 'jpg';
         const cleanId = String(p.idPelanggan || 'cust').replace(/[^a-zA-Z0-9_-]/g, '_');
         const fileName = `${cleanId}_${Date.now()}.${ext}`;
-        const storagePath = `evidence/${fileName}`;
+        const storagePath = fileName;
 
         const { error: upErr } = await supabase.storage
-          .from('kmz-master')
+          .from('evidence_laporan')
           .upload(storagePath, newTicketEvidenceFile, {
             contentType: newTicketEvidenceFile.type || 'image/jpeg',
             upsert: true
           });
 
         if (!upErr) {
-          const { data: pubData } = supabase.storage.from('kmz-master').getPublicUrl(storagePath);
+          const { data: pubData } = supabase.storage.from('evidence_laporan').getPublicUrl(storagePath);
           uploadedEvidence = pubData?.publicUrl || '';
         }
       } catch (errUp) {

@@ -643,8 +643,8 @@ function QuickScanCoverageModal({
   onClose,
   onLocalPelangganUpdate
 }) {
-  const [optimalRadius, setOptimalRadius] = useState(300); // 300m standar drop core ideal
-  const [maxRadius, setMaxRadius] = useState(500); // 500m batas toleransi penarikan
+  const [optimalRadius, setOptimalRadius] = useState(150); // 150m standar drop core ideal
+  const [maxRadius, setMaxRadius] = useState(150); // 150m default ketat tercover
   const [activeTab, setActiveTab] = useState('ALL'); // 'ALL' | 'COVERED' | 'NEARING' | 'OUT_OF_RANGE' | 'PORT_FULL' | 'NO_COORDS'
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStation, setSelectedStation] = useState('');
@@ -1034,12 +1034,12 @@ function QuickScanCoverageModal({
             {/* Radius Selector */}
             <div className="flex items-center gap-1 bg-white border border-slate-200 px-2 py-1 rounded-xl shadow-sm text-xs">
               <span className="text-[11px] font-bold text-slate-400 mr-1 hidden sm:inline">Radius Max:</span>
-              {[300, 400, 500].map(r => (
+              {[150, 300, 500].map(r => (
                 <button
                   key={r}
                   type="button"
                   onClick={() => {
-                    setOptimalRadius(r <= 300 ? 300 : r - 100);
+                    setOptimalRadius(r === 150 ? 150 : r === 300 ? 150 : 300);
                     setMaxRadius(r);
                   }}
                   className={`px-2 py-0.5 rounded-lg font-bold transition-all text-xs cursor-pointer ${maxRadius === r ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}
@@ -1110,7 +1110,7 @@ function QuickScanCoverageModal({
                     {stats.coveredPct}%
                   </span>
                 </div>
-                <span className="text-[9px] text-emerald-600 mt-0.5">Jarak â‰¤ {optimalRadius}m & Ada Port</span>
+                <span className="text-[9px] text-emerald-600 mt-0.5">Jarak &le; {optimalRadius}m &amp; Ada Port</span>
               </div>
 
               {/* Card 3: Mendekati */}
@@ -1122,7 +1122,9 @@ function QuickScanCoverageModal({
                   <span className="text-xl font-black text-amber-700">{stats.nearing}</span>
                   <span className="text-[10px] text-amber-700 font-medium">Pelanggan</span>
                 </div>
-                <span className="text-[9px] text-amber-600 mt-0.5">Jarak {optimalRadius}m - {maxRadius}m</span>
+                <span className="text-[9px] text-amber-600 mt-0.5">
+                  {optimalRadius === maxRadius ? `Mode ketat (≤ ${maxRadius}m)` : `Jarak ${optimalRadius}m - ${maxRadius}m`}
+                </span>
               </div>
 
               {/* Card 4: Luar Jangkauan */}
