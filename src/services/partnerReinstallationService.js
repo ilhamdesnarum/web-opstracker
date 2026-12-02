@@ -44,7 +44,7 @@ export function formatWibDateTime(isoString) {
 /**
  * Fetch semua item untuk task tertentu secara aman dan terkontrol
  */
-async function fetchAllTaskItems(baseUrl, headers, taskName, onProgress = null) {
+async function fetchAllTaskItems(baseUrl, headers, taskName, onProgress = null, maxPages = null) {
   const firstUrl = `${baseUrl}?page=1&page_size=10&sort_order=DESC&task=${taskName}`;
   const firstRes = await fetch(firstUrl, { headers, signal: AbortSignal.timeout(25000) });
   if (!firstRes.ok) return [];
@@ -52,7 +52,8 @@ async function fetchAllTaskItems(baseUrl, headers, taskName, onProgress = null) 
   const firstJson = await firstRes.json();
   const totalCount = Number(firstJson?.count || 0);
   const items = Array.isArray(firstJson?.data) ? [...firstJson.data] : [];
-  const totalPages = Math.ceil(totalCount / 10) || 1;
+  const rawTotalPages = Math.ceil(totalCount / 10) || 1;
+  const totalPages = maxPages ? Math.min(rawTotalPages, maxPages) : rawTotalPages;
 
   if (onProgress) onProgress(`Mengunduh task=${taskName} (${totalCount} tiket, ${totalPages} hal)...`);
 
@@ -89,7 +90,7 @@ async function fetchAllTaskItems(baseUrl, headers, taskName, onProgress = null) 
  * @param {Function} [options.onProgress]
  * @param {Array} [options.pelangganList] - Data pelanggan lokal yang sedang di-cache di client (opsional)
  */
-export async function syncOntReplacements({ token = null, onProgress = null, pelangganList = [] } = {}) {
+export async function syncOntReplacements({ token = null, onProgress = null, pelangganList = [], maxPages = null } = {}) {
   const baseUrl = getPartnerBaseUrl();
   const partnerToken = token || (typeof import.meta !== 'undefined' && import.meta.env?.VITE_STARLITE_PARTNER_TOKEN) || DEFAULT_PARTNER_TOKEN;
   const headers = {
@@ -102,8 +103,8 @@ export async function syncOntReplacements({ token = null, onProgress = null, pel
 
     // 1. Tarik task=reinstallation dan task=visit secara paralel
     const [reinstallationRaw, visitRaw] = await Promise.all([
-      fetchAllTaskItems(baseUrl, headers, 'reinstallation', onProgress),
-      fetchAllTaskItems(baseUrl, headers, 'visit', onProgress)
+      fetchAllTaskItems(baseUrl, headers, 'reinstallation', onProgress, maxPages),
+      fetchAllTaskItems(baseUrl, headers, 'visit', onProgress, maxPages)
     ]);
 
     if (onProgress) onProgress(`Menganalisis pergantian ONT dari ${reinstallationRaw.length} WO reinstallation & ${visitRaw.length} WO visit...`);
@@ -219,7 +220,7 @@ export async function syncOntReplacements({ token = null, onProgress = null, pel
       const inClause = '(' + batchCids.map(id => `"${id}"`).join(',') + ')';
       const { data: dbRows } = await supabase
         .from('data_pelanggan')
-        .select('id_pelanggan, nama_pelanggan, sn_ont')
+        .select('id_pelanggan, nama_pelanggan, sn_ont, history_penggantian_ont')
         .filter('id_pelanggan', 'in', inClause);
 
       if (dbRows && Array.isArray(dbRows)) {
@@ -227,28 +228,47 @@ export async function syncOntReplacements({ token = null, onProgress = null, pel
       }
     }
 
-    // 3. Bangun payload pembaruan Supabase
+    // 3. Bangun payload pembaruan Supabase (merge dengan histori lama & hanya tulis jika ada perubahan)
     const updates = [];
     let snUpdatedCount = 0;
 
-    customerHistoryMap.forEach((historyList, cid) => {
+    customerHistoryMap.forEach((incomingHistory, cid) => {
       const existing = supaMap.get(cid) || {};
       const currentSn = existing.sn_ont || '';
+      const rawPrevHist = existing.history_penggantian_ont;
+      const prevHist = Array.isArray(rawPrevHist)
+        ? rawPrevHist
+        : (typeof rawPrevHist === 'string' && rawPrevHist.trim().startsWith('[')
+            ? (() => { try { return JSON.parse(rawPrevHist); } catch { return []; } })()
+            : []);
 
-      historyList.forEach(h => {
+      const mergedMap = new Map();
+      prevHist.forEach(h => {
+        if (h && h.id_wo) mergedMap.set(h.id_wo, h);
+      });
+      incomingHistory.forEach(h => {
         if (!h.sn_ont_lama && currentSn && h.sn_ont_baru && currentSn !== h.sn_ont_baru) {
           h.sn_ont_lama = currentSn;
         }
+        if (h && h.id_wo) {
+          const prevItem = mergedMap.get(h.id_wo);
+          mergedMap.set(h.id_wo, prevItem ? { ...prevItem, ...h, sn_ont_lama: h.sn_ont_lama || prevItem.sn_ont_lama || null } : h);
+        }
       });
 
+      const historyList = Array.from(mergedMap.values());
+
       // Urutkan riwayat dari yang paling baru ke terlama
-      historyList.sort((a, b) => new Date(b.iso_tanggal_selesai) - new Date(a.iso_tanggal_selesai));
+      historyList.sort((a, b) => new Date(b.iso_tanggal_selesai || 0) - new Date(a.iso_tanggal_selesai || 0));
 
       // Jika ada tiket Selesai terbaru dan SN baru valid, update kolom sn_ont bila sebelumnya beda
       const latestDone = historyList.find(h => h.status === 'Selesai' && h.sn_ont_baru);
       const latestNewSn = latestDone ? latestDone.sn_ont_baru : null;
 
       const shouldUpdateSn = Boolean(latestNewSn && latestNewSn !== currentSn);
+      const hasHistoryChange = JSON.stringify(historyList) !== JSON.stringify(prevHist);
+      if (!hasHistoryChange && !shouldUpdateSn) return;
+
       if (shouldUpdateSn) snUpdatedCount++;
 
       updates.push({
@@ -257,6 +277,16 @@ export async function syncOntReplacements({ token = null, onProgress = null, pel
         new_sn_ont: shouldUpdateSn ? latestNewSn : undefined
       });
     });
+
+    if (updates.length === 0) {
+      return {
+        success: true,
+        totalCustomers: 0,
+        snUpdatedCount: 0,
+        customerIds: [],
+        updatedMap: {}
+      };
+    }
 
     if (onProgress) onProgress(`Menyimpan riwayat ${updates.length} pelanggan ke Supabase...`);
 
@@ -293,14 +323,27 @@ export async function syncOntReplacements({ token = null, onProgress = null, pel
       });
     } catch (_logErr) {}
 
+    const updatedMap = {};
+    updates.forEach(u => {
+      updatedMap[u.id_pelanggan] = {
+        historyPenggantianOnt: u.history_penggantian_ont,
+        ...(u.new_sn_ont ? { snOnt: u.new_sn_ont } : {})
+      };
+    });
+
     return {
       success: true,
       totalCustomers: updates.length,
       snUpdatedCount,
-      customerIds: uniqueCustIds
+      customerIds: updates.map(u => u.id_pelanggan),
+      updatedMap
     };
   } catch (error) {
     console.error('[SYNC GANTI ONT ERROR]', error);
     throw error;
   }
+}
+
+export async function syncOntReplacementsFast(options = {}) {
+  return syncOntReplacements({ maxPages: 5, ...options });
 }

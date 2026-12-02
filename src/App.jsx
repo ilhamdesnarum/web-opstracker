@@ -13,6 +13,7 @@ import { syncNewCustomersFast } from './services/partnerNewCustomerService.js';
 import { syncDismantlingFast } from './services/partnerDismantleService.js';
 import { syncCanceledCustomersFast } from './services/partnerCancelService.js';
 import { syncSuspendCustomersFast } from './services/partnerSuspendService.js';
+import { syncOntReplacementsFast } from './services/partnerReinstallationService.js';
 import { fetchAllOspTickets } from './services/ospTicketService.js';
 
 // Modular Views & Modals
@@ -307,10 +308,39 @@ function App({ currentUser: propCurrentUser, onLogout }) {
     }).catch(() => { });
   };
 
+  // Auto-sync histori penggantian ONT (reinstallation & visit) di latar belakang
+  const syncOntReplacementsAuto = useCallback(async () => {
+    try {
+      const res = await syncOntReplacementsFast();
+      if (res && res.success && res.totalCustomers > 0 && res.updatedMap) {
+        setData(prev => {
+          const nextPelanggan = (prev.pelangganData || []).map(p => {
+            const cid = String(p.idPelanggan || '').trim().toUpperCase();
+            const upd = res.updatedMap[cid];
+            if (!upd) return p;
+            return {
+              ...p,
+              historyPenggantianOnt: upd.historyPenggantianOnt,
+              history_penggantian_ont: upd.historyPenggantianOnt,
+              ...(upd.snOnt ? { snOnt: upd.snOnt } : {})
+            };
+          });
+          setCachedData('otas_pelanggan_cache_v15', nextPelanggan);
+          return { ...prev, pelangganData: nextPelanggan };
+        });
+      }
+    } catch (err) {
+      console.warn('[AUTO SYNC ONT] Gagal sinkronisasi histori penggantian ONT:', err?.message || err);
+    }
+  }, []);
+
   useEffect(() => {
     let isMounted = true;
     refreshOpenPartnerVisits();
     refreshActiveGamasCount();
+    const initialOntTimer = setTimeout(() => {
+      if (isMounted && !document.hidden) syncOntReplacementsAuto();
+    }, 5000);
 
     const intervalVisits = setInterval(() => {
       if (!document.hidden) refreshOpenPartnerVisits();
@@ -318,13 +348,18 @@ function App({ currentUser: propCurrentUser, onLogout }) {
     const intervalGamas = setInterval(() => {
       if (!document.hidden) refreshActiveGamasCount();
     }, 60000);
+    const intervalOnt = setInterval(() => {
+      if (!document.hidden) syncOntReplacementsAuto();
+    }, 300000);
 
     return () => {
       isMounted = false;
+      clearTimeout(initialOntTimer);
       clearInterval(intervalVisits);
       clearInterval(intervalGamas);
+      clearInterval(intervalOnt);
     };
-  }, []);
+  }, [syncOntReplacementsAuto]);
 
   // SISTEM INFORMASI FITUR BARU (WHAT'S NEW)
   const CURRENT_APP_VERSION = 'v2.8.0';
@@ -955,12 +990,16 @@ function App({ currentUser: propCurrentUser, onLogout }) {
           syncCanceledCustomersFast({
             pelangganList: parsedPelanggan || data.pelangganData
           }),
+          syncOntReplacementsFast({
+            pelangganList: parsedPelanggan || data.pelangganData
+          }),
           loadPartnerBast(true)
-        ]).then(([newCustSettled, salesSettled, dismantleSettled, suspendSettled, bastSettled]) => {
+        ]).then(([newCustSettled, salesSettled, dismantleSettled, suspendSettled, _canceledSettled, ontSettled, bastSettled]) => {
           const newCustRes = newCustSettled.status === 'fulfilled' ? newCustSettled.value : null;
           const salesRes = salesSettled.status === 'fulfilled' ? salesSettled.value : null;
           const dismantleRes = dismantleSettled.status === 'fulfilled' ? dismantleSettled.value : null;
           const suspendRes = suspendSettled.status === 'fulfilled' ? suspendSettled.value : null;
+          const ontRes = ontSettled.status === 'fulfilled' ? ontSettled.value : null;
           const bastRes = bastSettled.status === 'fulfilled' ? bastSettled.value : null;
 
           const totalBaru = newCustRes?.newCount || 0;
@@ -970,10 +1009,12 @@ function App({ currentUser: propCurrentUser, onLogout }) {
           const dismantleUpdatedCount = dismantleRes?.updatedCount || 0;
           const suspendUpdatedCount = suspendRes?.updatedCount || 0;
           const suspendReactivatedCount = suspendRes?.reactivatedCount || 0;
+          const ontUpdatedCount = ontRes?.totalCustomers || 0;
+          const ontSnUpdatedCount = ontRes?.snUpdatedCount || 0;
           const bastCount = bastRes?.count || bastRes?.data?.length || 0;
 
-          // 1. Jika ada pelanggan baru yang ditarik, status aktif diperbarui, WO dismantle diperbarui, atau Isolir/Reaktivasi diperbarui, ambil ulang data_pelanggan dari Supabase
-          if (totalBaru > 0 || updatedActiveCount > 0 || dismantleUpdatedCount > 0 || suspendUpdatedCount > 0 || suspendReactivatedCount > 0) {
+          // 1. Jika ada pelanggan baru yang ditarik, status aktif diperbarui, WO dismantle, Isolir/Reaktivasi, atau Histori Ganti ONT diperbarui, ambil ulang data_pelanggan dari Supabase
+          if (totalBaru > 0 || updatedActiveCount > 0 || dismantleUpdatedCount > 0 || suspendUpdatedCount > 0 || suspendReactivatedCount > 0 || ontUpdatedCount > 0) {
             fetchAllSupabaseData('data_pelanggan', '*', 'id_pelanggan').then(freshRows => {
               if (freshRows && freshRows.length > 0) {
                 const parsed = freshRows.map(parseSupabaseDocument);
@@ -1086,6 +1127,10 @@ function App({ currentUser: propCurrentUser, onLogout }) {
           }
           if (dismantleUpdatedCount > 0) {
             messageParts.push(`${dismantleUpdatedCount} WO Dismantle (Sedang Diambil) diperbarui`);
+          }
+          if (ontUpdatedCount > 0) {
+            const snDetail = ontSnUpdatedCount > 0 ? ` (${ontSnUpdatedCount} SN ONT diperbarui)` : '';
+            messageParts.push(`${ontUpdatedCount} riwayat ganti ONT${snDetail}`);
           }
           if (bastCount > 0) {
             messageParts.push(`${bastCount} BAST Aktivasi`);
