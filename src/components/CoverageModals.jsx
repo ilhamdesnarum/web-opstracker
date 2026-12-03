@@ -18,7 +18,7 @@ function CustomerCoverageModal({ customer, odpData = [], onSelectOdp, onClose })
   const streetsLayerRef = useRef(null);
   const hybridLayerRef = useRef(null);
 
-  const [searchRadius, setSearchRadius] = useState(500);
+  const [searchRadius, setSearchRadius] = useState(150);
   const [selectedOdp, setSelectedOdp] = useState(null);
   const [realRouteDistance, setRealRouteDistance] = useState(null);
   const [isRouting, setIsRouting] = useState(false);

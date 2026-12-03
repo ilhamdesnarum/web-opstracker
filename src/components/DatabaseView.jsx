@@ -82,6 +82,29 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
   const [kendalaPartnerFilter, setKendalaPartnerFilter] = useState('ALL'); // 'ALL' | 'CANCELED' | 'NOT_CANCELED'
   const [suspendFollowUpFilter, setSuspendFollowUpFilter] = useState('ALL'); // 'ALL' | 'FOLLOWED_UP' | 'NOT_FOLLOWED_UP'
   const [copiedSuspendId, setCopiedSuspendId] = useState(null);
+  const [copiedFieldKey, setCopiedFieldKey] = useState(null);
+  const handleCopyCellValue = (text, key) => {
+    if (!text || text === '-') return;
+    try {
+      navigator.clipboard.writeText(String(text));
+      setCopiedFieldKey(key);
+      setTimeout(() => setCopiedFieldKey(prev => prev === key ? null : prev), 1500);
+    } catch (_e) {}
+  };
+  const renderCopyBtn = (text, key, label = 'Salin') => {
+    if (!text || text === '-') return null;
+    const isCopied = copiedFieldKey === key;
+    return (
+      <button
+        type="button"
+        onClick={(e) => { e.stopPropagation(); handleCopyCellValue(text, key); }}
+        className={`inline-flex items-center justify-center p-0.5 rounded transition-colors shrink-0 cursor-pointer ${isCopied ? 'text-emerald-600' : 'text-slate-300 hover:text-blue-600'}`}
+        title={isCopied ? 'Tersalin!' : `${label}: ${text}`}
+      >
+        <Icon name={isCopied ? 'check' : 'copy'} size={11} />
+      </button>
+    );
+  };
   const [copiedDismantleId, setCopiedDismantleId] = useState(null);
   const [selectedBroadcastItem, setSelectedBroadcastItem] = useState(null);
   const [suspendBroadcastFilter, setSuspendBroadcastFilter] = useState('ALL');
@@ -939,6 +962,118 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
   const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
   const endIndex = startIndex + ITEMS_PER_PAGE;
   const currentData = filteredData.slice(startIndex, endIndex);
+
+  // Pre-index ODP & port terpakai untuk indikator status coverage cepat (radius default 150m)
+  const parsedOdpsForCoverage = useMemo(() => {
+    if (!Array.isArray(odpData) || odpData.length === 0) return [];
+    const activeCustMap = {};
+    const odpWithCustSet = new Set();
+    (pelangganData || []).forEach(c => {
+      const ikr = String(c.ikr || c.statusIkr || '').toLowerCase();
+      const akt = String(c.aktivasi || c.statusAktivasi || '').toLowerCase();
+      if (ikr === 'sudah' || akt === 'sudah' || akt === 'aktif') {
+        const rawOdp = String(c.odpAktual || c.odp || '').trim();
+        if (!rawOdp || rawOdp === '-') return;
+        const kClean = cleanOdpStr(rawOdp);
+        if (kClean) odpWithCustSet.add(kClean);
+        const keys = new Set([kClean, cleanOdpStr(rawOdp.split(/\s+/)[0])].filter(Boolean));
+        keys.forEach(k => { activeCustMap[k] = (activeCustMap[k] || 0) + 1; });
+      }
+    });
+
+    const list = [];
+    for (let i = 0; i < odpData.length; i++) {
+      const o = odpData[i];
+      let lat = parseFloat(String(o.latitude || '').trim().replace(',', '.'));
+      let lng = parseFloat(String(o.longitude || '').trim().replace(',', '.'));
+      if (lat > 0 && lng < 0) { const t = lat; lat = lng; lng = t; }
+      if (isNaN(lat) || isNaN(lng) || (lat === 0 && lng === 0) || Math.abs(lat) > 90 || Math.abs(lng) > 180) continue;
+      const cap = Number(o.kapasitas) || 8;
+      const kodeOdp = o.kodeOdp || o.kode_odp || o['Kode ODP'] || o.label || '';
+      const kClean = cleanOdpStr(kodeOdp);
+      const used = odpWithCustSet.has(kClean) ? (activeCustMap[kClean] || 0) : (Number(o.portTerpakai ?? o.port_terpakai) || 0);
+      list.push({
+        kodeOdp,
+        lat,
+        lng,
+        cap,
+        used,
+        available: Math.max(0, cap - used),
+        isFull: cap > 0 && used >= cap
+      });
+    }
+    return list;
+  }, [odpData, pelangganData]);
+
+  // Hitung status coverage hanya untuk 15 baris yang sedang tampil (super cepat <1ms)
+  const coverageStatusById = useMemo(() => {
+    const map = new Map();
+    if (parsedOdpsForCoverage.length === 0 || currentData.length === 0) return map;
+    const R = 6371e3;
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const calcDist = (lat1, lon1, lat2, lon2) => {
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    };
+
+    for (let idx = 0; idx < currentData.length; idx++) {
+      const item = currentData[idx];
+      const key = item.idPelanggan || idx;
+      let lat = parseFloat(String(item.latitude || '').trim().replace(',', '.'));
+      let lng = parseFloat(String(item.longitude || '').trim().replace(',', '.'));
+      if (lat > 0 && lng < 0) { const t = lat; lat = lng; lng = t; }
+      if (isNaN(lat) || isNaN(lng) || (lat === 0 && lng === 0) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+        continue;
+      }
+
+      let minDist = Infinity;
+      let closestOdp = null;
+      let minAvailDist = Infinity;
+      let closestAvailOdp = null;
+
+      for (let i = 0; i < parsedOdpsForCoverage.length; i++) {
+        const odp = parsedOdpsForCoverage[i];
+        const dist = calcDist(lat, lng, odp.lat, odp.lng);
+        if (dist < minDist) {
+          minDist = dist;
+          closestOdp = { ...odp, distance: Math.round(dist) };
+        }
+        if (!odp.isFull && dist < minAvailDist) {
+          minAvailDist = dist;
+          closestAvailOdp = { ...odp, distance: Math.round(dist) };
+        }
+      }
+
+      const primary = (closestAvailOdp && closestAvailOdp.distance <= 150) ? closestAvailOdp : closestOdp;
+      if (primary && primary.distance <= 150) {
+        if (!primary.isFull) {
+          map.set(key, {
+            icon: 'check-circle',
+            colorClass: 'text-emerald-600',
+            bgClass: 'bg-emerald-50 border-emerald-200',
+            title: `Tercover (${primary.distance}m — ${primary.kodeOdp}, sisa ${primary.available}/${primary.cap} port)`
+          });
+        } else {
+          map.set(key, {
+            icon: 'alert-triangle',
+            colorClass: 'text-amber-500',
+            bgClass: 'bg-amber-50 border-amber-200',
+            title: `Port Penuh (${primary.distance}m — ${primary.kodeOdp}, ${primary.used}/${primary.cap})`
+          });
+        }
+      } else {
+        map.set(key, {
+          icon: 'x-circle',
+          colorClass: 'text-rose-500',
+          bgClass: 'bg-rose-50 border-rose-200',
+          title: primary ? `Luar Jangkauan (${primary.distance}m — terdekat ${primary.kodeOdp})` : 'Di Luar Jangkauan (> 150m)'
+        });
+      }
+    }
+    return map;
+  }, [currentData, parsedOdpsForCoverage]);
 
   const activeFilterCount = (filterStation ? 1 : 0) + (filterSales ? 1 : 0) + (filterStatus && filterStatus.length > 0 ? 1 : 0) + (filterStartDate || filterEndDate ? 1 : 0);
   const isWaitingFilterActive = Boolean(
@@ -2659,18 +2794,29 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                       const normStatus = String(displayStatusStr || '').toUpperCase();
                       const isEligible = normStatus.includes('WAITING') || normStatus.includes('PENDING') || normStatus.includes('KENDALA');
                       if (!isEligible) return null;
+                      const covBadge = coverageStatusById.get(item.idPelanggan || idx);
                       return (
-                        <button
-                          type="button"
-                          onClick={() => setSelectedCustomerForCoverage(item)}
-                          className={`flex items-center text-[10px] font-semibold px-1.5 py-1 rounded transition-colors cursor-pointer ${item.latitude && item.longitude
-                            ? 'text-blue-600 bg-blue-50 hover:bg-blue-100'
-                            : 'text-slate-400 bg-slate-50 hover:bg-slate-100'
-                            }`}
-                          title={item.latitude && item.longitude ? 'Cek Coverage ODP Terdekat' : 'Koordinat belum diisi'}
-                        >
-                          <Icon name="radar" size={10} className="mr-1" /> Coverage
-                        </button>
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedCustomerForCoverage(item)}
+                            className={`flex items-center text-[10px] font-semibold px-1.5 py-1 rounded transition-colors cursor-pointer ${item.latitude && item.longitude
+                              ? 'text-blue-600 bg-blue-50 hover:bg-blue-100'
+                              : 'text-slate-400 bg-slate-50 hover:bg-slate-100'
+                              }`}
+                            title={item.latitude && item.longitude ? 'Cek Coverage ODP Terdekat' : 'Koordinat belum diisi'}
+                          >
+                            <Icon name="radar" size={10} className="mr-1" /> Coverage
+                          </button>
+                          {covBadge && (
+                            <span
+                              className={`inline-flex items-center justify-center p-1 rounded border ${covBadge.bgClass} ${covBadge.colorClass}`}
+                              title={covBadge.title}
+                            >
+                              <Icon name={covBadge.icon} size={10} />
+                            </span>
+                          )}
+                        </div>
                       );
                     })()}
                   </div>
@@ -2730,10 +2876,10 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                     />
                   </div>
                 </th>
-                <th className="px-3 py-3.5 w-28 text-left text-xs uppercase tracking-wider font-bold whitespace-nowrap">ID PEL</th>
-                <th className="px-4 py-3.5 text-left text-xs uppercase tracking-wider font-bold min-w-[200px] max-w-[340px] whitespace-nowrap">NAMA & ALAMAT</th>
-                <th className="px-4 py-3.5 w-40 text-left text-xs uppercase tracking-wider font-bold whitespace-nowrap">KONTAK & LOKASI</th>
-                <th className="px-4 py-3.5 w-40 text-left text-xs uppercase tracking-wider font-bold whitespace-nowrap">STASIUN & SALES</th>
+                <th className="px-3 py-3.5 min-w-[185px] max-w-[230px] text-left text-xs uppercase tracking-wider font-bold whitespace-nowrap">Informasi Pelanggan</th>
+                <th className="px-4 py-3.5 min-w-[200px] max-w-[270px] text-left text-xs uppercase tracking-wider font-bold whitespace-nowrap">Alamat Pelanggan</th>
+                <th className="px-4 py-3.5 min-w-[175px] max-w-[220px] text-left text-xs uppercase tracking-wider font-bold whitespace-nowrap">Tagihan &amp; Paket</th>
+                <th className="px-4 py-3.5 min-w-[145px] max-w-[190px] text-left text-xs uppercase tracking-wider font-bold whitespace-nowrap">Sales &amp; IKR</th>
                 <th className="px-4 py-3.5 text-left text-xs uppercase tracking-wider font-bold min-w-[200px] max-w-[260px] cursor-pointer hover:bg-slate-100 transition-colors select-none whitespace-nowrap" onClick={() => setSortAgeOrder(prev => prev === 'asc' ? 'desc' : (prev === 'desc' ? null : 'asc'))}>
                   <div className="flex items-center whitespace-nowrap">
                     STATUS
@@ -2755,29 +2901,33 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                         <div className="w-4 h-4 rounded bg-slate-200"></div>
                       </div>
                     </td>
-                    {/* ID Pelanggan Skeleton */}
-                    <td className="px-3 py-3 w-28">
-                      <div className="h-4 w-20 bg-slate-200 rounded"></div>
-                    </td>
-                    {/* Nama & Alamat Skeleton */}
-                    <td className="px-4 py-3 min-w-[200px] max-w-[340px]">
+                    {/* Informasi Pelanggan Skeleton */}
+                    <td className="px-3 py-3 min-w-[185px]">
                       <div className="space-y-1.5">
-                        <div className="h-4 w-36 bg-slate-200 rounded"></div>
-                        <div className="h-3 w-48 bg-slate-100 rounded"></div>
+                        <div className="h-3.5 w-16 bg-slate-200 rounded"></div>
+                        <div className="h-4 w-32 bg-slate-200 rounded"></div>
+                        <div className="h-3 w-24 bg-slate-100 rounded"></div>
                       </div>
                     </td>
-                    {/* Kontak & Lokasi Skeleton */}
-                    <td className="px-4 py-3 w-40">
+                    {/* Alamat Pelanggan Skeleton */}
+                    <td className="px-4 py-3 min-w-[200px] max-w-[270px]">
                       <div className="space-y-1.5">
-                        <div className="h-3.5 w-24 bg-slate-100 rounded"></div>
-                        <div className="h-3.5 w-20 bg-slate-100 rounded"></div>
+                        <div className="h-3.5 w-48 bg-slate-200 rounded"></div>
+                        <div className="h-3 w-36 bg-slate-100 rounded"></div>
                       </div>
                     </td>
-                    {/* Stasiun & Sales Skeleton */}
-                    <td className="px-4 py-3 w-40">
+                    {/* Tagihan & Paket Skeleton */}
+                    <td className="px-4 py-3 min-w-[175px]">
                       <div className="space-y-1.5">
-                        <div className="h-4 w-20 bg-slate-200 rounded"></div>
-                        <div className="h-3.5 w-24 bg-slate-100 rounded"></div>
+                        <div className="h-3.5 w-28 bg-slate-200 rounded"></div>
+                        <div className="h-3 w-24 bg-slate-100 rounded"></div>
+                      </div>
+                    </td>
+                    {/* Sales & IKR Skeleton */}
+                    <td className="px-4 py-3 min-w-[145px]">
+                      <div className="space-y-1.5">
+                        <div className="h-3.5 w-20 bg-slate-200 rounded"></div>
+                        <div className="h-3 w-24 bg-slate-100 rounded"></div>
                       </div>
                     </td>
                     {/* Status Skeleton */}
@@ -2917,97 +3067,207 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                       </div>
                     </td>
 
-                    <td className="px-3 py-3 font-semibold text-slate-700 font-mono text-xs w-28 whitespace-nowrap">
-                      <div className="flex flex-col items-start gap-1">
-                        {(String(item.statusPartner || '').toLowerCase() === 'cancel' || String(item.statusPartner || '').toLowerCase() === 'dibatalkan') && (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-bold bg-[#e02424] text-white shadow-2xs tracking-wide">
-                            Dibatalkan
-                          </span>
-                        )}
-                        {(() => {
-                          const woDismantle = getWoDismantleInfo(item);
-                          if (woDismantle?.hasWo) {
-                            return (
+                    {/* 2. INFORMASI PELANGGAN */}
+                    <td className="px-3 py-3 min-w-[185px] max-w-[230px] align-top">
+                      <div className="flex flex-col gap-0.5">
+                        {((String(item.statusPartner || '').toLowerCase() === 'cancel' || String(item.statusPartner || '').toLowerCase() === 'dibatalkan') || getWoDismantleInfo(item)?.hasWo) && (
+                          <div className="flex items-center gap-1 flex-wrap mb-0.5">
+                            {(String(item.statusPartner || '').toLowerCase() === 'cancel' || String(item.statusPartner || '').toLowerCase() === 'dibatalkan') && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-bold bg-[#e02424] text-white shadow-2xs tracking-wide">
+                                Dibatalkan
+                              </span>
+                            )}
+                            {getWoDismantleInfo(item)?.hasWo && (
                               <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-bold bg-[#8657f1] text-white shadow-2xs tracking-wide">
                                 Sedang Diambil
                               </span>
-                            );
-                          }
-                          return null;
-                        })()}
-                        <span className="truncate" title={item.idPelanggan}>{item.idPelanggan || '-'}</span>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 min-w-[200px] max-w-[340px]">
-                      <div className="font-bold text-slate-800 text-xs sm:text-sm truncate" title={item.namaPelanggan}>{item.namaPelanggan || 'Tanpa Nama'}</div>
-                      <div className="text-[11px] text-slate-500 leading-snug line-clamp-2 break-words mt-0.5" title={item.alamat}>{item.alamat || '-'}</div>
-                    </td>
-                    <td className="px-4 py-3 w-40 whitespace-nowrap">
-                      <div className="flex flex-col gap-1">
-                        {waLink ? (
-                          <a href={waLink} target="_blank" rel="noreferrer" className="flex items-center text-xs text-emerald-600 hover:text-emerald-700 font-semibold transition-colors truncate">
-                            <Icon name="phone" size={11} className="mr-1 shrink-0" />
-                            <span className="truncate">{item.nomorHp}</span>
-                          </a>
-                        ) : (
-                          <span className="text-xs text-slate-400 flex items-center"><Icon name="phone" size={11} className="mr-1 shrink-0" /> -</span>
+                            )}
+                          </div>
                         )}
-
-                        {item.latitude && item.longitude ? (
-                          <a href={`https://maps.google.com/?q=${item.latitude},${item.longitude}`} target="_blank" rel="noreferrer" className="flex items-center text-xs text-blue-600 hover:text-blue-700 font-semibold transition-colors">
-                            <Icon name="map-pin" size={11} className="mr-1 shrink-0" /> Lokasi
-                          </a>
-                        ) : (
-                          <span className="text-xs text-slate-400 flex items-center"><Icon name="map-pin" size={11} className="mr-1 shrink-0" /> -</span>
-                        )}
-
-                        {/* Cek Coverage HANYA untuk status WAITING, PENDING, KENDALA */}
+                        <div className="flex items-center gap-1">
+                          <span className="font-mono font-bold text-slate-700 text-xs" title={item.idPelanggan}>{item.idPelanggan || '-'}</span>
+                          {renderCopyBtn(item.idPelanggan, `id-${item.idPelanggan || idx}`, 'Salin ID')}
+                        </div>
+                        <div className="flex items-center gap-1 min-w-0">
+                          <span className="font-bold text-slate-800 text-xs sm:text-[13px] truncate" title={item.namaPelanggan}>{item.namaPelanggan || 'Tanpa Nama'}</span>
+                          {renderCopyBtn(item.namaPelanggan, `nama-${item.idPelanggan || idx}`, 'Salin Nama')}
+                        </div>
+                        <div className="flex items-center gap-1 min-w-0">
+                          {waLink ? (
+                            <a href={waLink} target="_blank" rel="noreferrer" className="text-[11px] text-emerald-700 hover:text-emerald-800 hover:underline font-medium truncate">
+                              {item.nomorHp}
+                            </a>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">-</span>
+                          )}
+                          {renderCopyBtn(item.nomorHp, `hp-${item.idPelanggan || idx}`, 'Salin No. HP')}
+                        </div>
                         {(() => {
-                          const normStatus = String(displayStatusStr || '').toUpperCase();
-                          const isEligible = normStatus.includes('WAITING') || normStatus.includes('PENDING') || normStatus.includes('KENDALA');
-                          if (!isEligible) return null;
+                          const tglAktifVal = (displayStatusStr === 'AKTIF' || displayStatusStr === 'DONE' || displayStatusStr === 'SUSPEND' || displayStatusStr === 'READY TO DISMANTLE' || displayStatusStr === 'DISMANTLED')
+                            ? (item.tglAktivasi || item.timestampAktivasi || item.tglIkr)
+                            : null;
+                          const labelTgl = tglAktifVal ? 'Tgl Aktif' : 'Tgl Reg';
+                          const rawTgl = tglAktifVal || item.tanggalRegistrasi || item.createdAt;
+                          const formattedTgl = formatDateDisplay(rawTgl);
                           return (
-                            <button
-                              type="button"
-                              onClick={() => setSelectedCustomerForCoverage(item)}
-                              className={`flex items-center text-xs font-semibold transition-colors cursor-pointer w-fit ${item.latitude && item.longitude
-                                ? 'text-blue-600 hover:text-blue-800'
-                                : 'text-slate-400 hover:text-slate-600'
-                                }`}
-                              title={item.latitude && item.longitude ? 'Cek Coverage ODP Terdekat' : 'Koordinat belum diisi'}
-                            >
-                              <Icon name="radar" size={11} className={`mr-1 shrink-0 ${item.latitude && item.longitude ? 'text-blue-500' : 'text-slate-400'}`} />
-                              <span>Cek Coverage</span>
-                            </button>
+                            <div className="text-[10px] text-slate-400 mt-0.5 leading-tight">
+                              <span>{labelTgl}: </span>
+                              <span className="text-slate-600 font-medium">{formattedTgl || '-'}</span>
+                            </div>
                           );
                         })()}
                       </div>
                     </td>
-                    <td className="px-4 py-3 w-40 whitespace-nowrap">
-                      <div className="flex flex-col items-start gap-1">
-                        <span className="font-semibold text-slate-800 text-xs truncate max-w-[130px]" title={item.stasiun}>
-                          {toProperCase(item.stasiun) || '-'}
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          <Icon name="user" size={10} className="text-slate-400 shrink-0" />
-                          <span className={`text-[10px] font-medium leading-none px-1.5 py-0.5 rounded truncate max-w-[120px] ${item.namaSales === 'Daftar Mandiri' || item.namaSales === '-' || !item.namaSales
-                            ? 'text-slate-500 bg-slate-100 border border-slate-200 italic'
-                            : 'text-blue-700 bg-blue-50 border border-blue-200 font-semibold'
-                            }`} title={item.namaSales || 'Daftar Mandiri'}>
-                            {(item.namaSales === '-' || item.namaSales === 'Daftar Mandiri') ? 'Daftar Mandiri' : (item.namaSales || '-')}
+
+                    {/* 3. ALAMAT PELANGGAN */}
+                    <td className="px-4 py-3 min-w-[200px] max-w-[270px] align-top">
+                      <div className="flex flex-col gap-1">
+                        <div className="flex items-start gap-1">
+                          <span className="text-[11px] text-slate-600 leading-snug line-clamp-2 break-words flex-1" title={item.alamat}>
+                            {item.alamat || '-'}
                           </span>
+                          {renderCopyBtn(item.alamat, `alamat-${item.idPelanggan || idx}`, 'Salin Alamat')}
+                        </div>
+                        {(() => {
+                          const hasCoords = Boolean(item.latitude && item.longitude);
+                          const latLongStr = hasCoords ? `${String(item.latitude).trim()}, ${String(item.longitude).trim()}` : '';
+                          return (
+                            <div className="flex items-center gap-1 min-w-0 text-[10.5px] leading-tight">
+                              {hasCoords ? (
+                                <>
+                                  <span className="font-mono text-slate-600 truncate" title={latLongStr}>{latLongStr}</span>
+                                  {renderCopyBtn(latLongStr, `latlng-${item.idPelanggan || idx}`, 'Salin Koordinat')}
+                                </>
+                              ) : (
+                                <span className="text-slate-400">-</span>
+                              )}
+                            </div>
+                          );
+                        })()}
+                        <div className="flex items-center flex-wrap gap-x-3 gap-y-1 mt-0.5">
+                          {item.latitude && item.longitude ? (
+                            <a href={`https://maps.google.com/?q=${item.latitude},${item.longitude}`} target="_blank" rel="noreferrer" className="inline-flex items-center text-[11px] text-blue-600 hover:text-blue-700 font-semibold transition-colors">
+                              <Icon name="map-pin" size={11} className="mr-1 shrink-0" /> Maps
+                            </a>
+                          ) : (
+                            <span className="inline-flex items-center text-[11px] text-slate-400">
+                              <Icon name="map-pin" size={11} className="mr-1 shrink-0" /> Maps: -
+                            </span>
+                          )}
+
+                          {/* Cek Coverage HANYA untuk status WAITING, PENDING, KENDALA */}
+                          {(() => {
+                            const normStatus = String(displayStatusStr || '').toUpperCase();
+                            const isEligible = normStatus.includes('WAITING') || normStatus.includes('PENDING') || normStatus.includes('KENDALA');
+                            if (!isEligible) return null;
+                            const covBadge = coverageStatusById.get(item.idPelanggan || idx);
+                            return (
+                              <div className="inline-flex items-center gap-1.5 w-fit">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedCustomerForCoverage(item)}
+                                  className={`flex items-center text-[11px] font-semibold transition-colors cursor-pointer w-fit ${item.latitude && item.longitude
+                                    ? 'text-blue-600 hover:text-blue-800'
+                                    : 'text-slate-400 hover:text-slate-600'
+                                    }`}
+                                  title={item.latitude && item.longitude ? 'Cek Coverage ODP Terdekat' : 'Koordinat belum diisi'}
+                                >
+                                  <Icon name="radar" size={11} className={`mr-1 shrink-0 ${item.latitude && item.longitude ? 'text-blue-500' : 'text-slate-400'}`} />
+                                  <span>Cek Coverage</span>
+                                </button>
+                                {covBadge && (
+                                  <span
+                                    className={`inline-flex items-center justify-center w-4 h-4 rounded-full border ${covBadge.bgClass} ${covBadge.colorClass} cursor-help`}
+                                    title={covBadge.title}
+                                  >
+                                    <Icon name={covBadge.icon} size={10} />
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3 min-w-[220px] max-w-[290px]">
-                      <div className="flex flex-col items-start gap-1">
-                        {/* BARIS 1: BADGES STATUS & WO DISPATCH */}
+
+                    {/* 4. TAGIHAN & PAKET */}
+                    <td className="px-4 py-3 min-w-[175px] max-w-[220px] align-top">
+                      <div className="flex flex-col gap-0.5 text-[11px] leading-snug">
+                        <div className="truncate" title={item.namaPaket || '-'}>
+                          <span className="text-slate-400">Paket: </span>
+                          <span className="font-semibold text-slate-700">{item.namaPaket || '-'}</span>
+                        </div>
+                        {(item.hargaPaket !== null && item.hargaPaket !== undefined) && (
+                          <div>
+                            <span className="text-slate-400">Harga: </span>
+                            <span className="font-medium text-slate-700">Rp {Number(item.hargaPaket).toLocaleString('id-ID')}</span>
+                            {item.masaBerlaku ? <span className="text-slate-400"> / {item.masaBerlaku}h</span> : null}
+                          </div>
+                        )}
+                        {item.tglBayar && (
+                          <div>
+                            <span className="text-slate-400">Tgl Bayar: </span>
+                            <span className="text-slate-700 font-medium">{formatDateDisplay(item.tglBayar)}</span>
+                          </div>
+                        )}
+                        <div>
+                          <span className="text-slate-400">Berakhir: </span>
+                          <span className={`font-medium ${Number(item.telatBayarHari) > 0 ? 'text-rose-600 font-semibold' : 'text-slate-700'}`}>
+                            {getExpDateDisplay(item) || formatDateDisplay(item.tanggalBerakhir) || '-'}
+                          </span>
+                        </div>
+                        {(item.pembayaranKe || item.statusPembayaran || Number(item.telatBayarHari) > 0) && (
+                          <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                            {item.statusPembayaran && (
+                              <span className={`text-[10px] font-semibold ${String(item.statusPembayaran).toLowerCase() === 'settle' ? 'text-emerald-600' : 'text-amber-600'}`}>
+                                {String(item.statusPembayaran).toLowerCase() === 'settle' ? 'Lunas' : toProperCase(item.statusPembayaran)}
+                              </span>
+                            )}
+                            {item.pembayaranKe ? (
+                              <span className="text-[10px] text-slate-400">• Ke-{item.pembayaranKe}</span>
+                            ) : null}
+                            {Number(item.telatBayarHari) > 0 && (
+                              <span className="text-[10px] font-bold text-rose-600">• Telat {item.telatBayarHari}h</span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </td>
+
+                    {/* 5. SALES & IKR */}
+                    <td className="px-4 py-3 min-w-[145px] max-w-[190px] align-top">
+                      <div className="flex flex-col gap-0.5 text-[11px] leading-snug">
+                        <div className="truncate" title={item.stasiun}>
+                          <span className="text-slate-400">Stasiun: </span>
+                          <span className="font-semibold text-slate-800">{toProperCase(item.stasiun) || '-'}</span>
+                        </div>
+                        <div className="truncate" title={item.namaSales || 'Daftar Mandiri'}>
+                          <span className="text-slate-400">Sales: </span>
+                          <span className={item.namaSales === 'Daftar Mandiri' || item.namaSales === '-' || !item.namaSales ? 'text-slate-500 italic' : 'text-slate-700 font-medium'}>
+                            {(item.namaSales === '-' || item.namaSales === 'Daftar Mandiri') ? 'Daftar Mandiri' : (item.namaSales || '-')}
+                          </span>
+                        </div>
+                        <div className="truncate" title={item.ikrPartner || '-'}>
+                          <span className="text-slate-400">IKR: </span>
+                          <span className="text-slate-700 font-medium">{item.ikrPartner || '-'}</span>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 min-w-[210px] max-w-[270px] align-top">
+                      <div className="flex flex-col items-start gap-1.5">
+                        {/* BARIS 1: PILL STATUS & AKSI CEPAT */}
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border ${statusColor}`}>
+                          <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${statusColor}`}>
                             {displayStatusStr === 'READY TO DISMANTLE' ? 'DISMANTLE' : displayStatusStr}
                           </span>
 
-                          {/* BADGE BROADCAST CS PUSAT (Untuk Suspend & Ready to Dismantle) */}
+                          {(displayStatusStr === 'WAITING' || displayStatusStr === 'PENDING') && umurWoStr && (
+                            <span className={`text-[10px] font-semibold ${isWoLama ? 'text-rose-600' : 'text-slate-500'}`} title={`Umur WO: ${umurWoStr}`}>
+                              {umurWoStr}
+                            </span>
+                          )}
+
+                          {/* TOMBOL BROADCAST CS PUSAT (Untuk Suspend & Ready to Dismantle) */}
                           {(() => {
                             if (displayStatusStr !== 'SUSPEND' && displayStatusStr !== 'READY TO DISMANTLE') return null;
                             const custPhone = item.nomorHp || item.telepon || item.nomor_hp || item.kontak || item.noHp;
@@ -3020,7 +3280,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                                   e.stopPropagation();
                                   setSelectedBroadcastItem({ customer: item, broadcast: bc });
                                 }}
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold transition-all border shadow-2xs cursor-pointer select-none hover:opacity-90 hover:scale-105 active:scale-95 ${bc.badgeClass}`}
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold transition-all border cursor-pointer select-none hover:opacity-90 ${bc.badgeClass}`}
                                 title={`Broadcast CS Pusat: ${bc.outcomeLabel} (${bc.agent || 'CS Pusat'}) - Klik untuk lihat detail riwayat`}
                               >
                                 <Icon name={bc.icon || 'message-square'} size={9} />
@@ -3037,7 +3297,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                                 e.stopPropagation();
                                 handleCopySuspendReminder(item);
                               }}
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold transition-all border shadow-2xs cursor-pointer select-none ${copiedSuspendId === item.idPelanggan
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold transition-all border cursor-pointer select-none ${copiedSuspendId === item.idPelanggan
                                 ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
                                 : 'bg-white hover:bg-orange-50 text-orange-800 border-orange-300 hover:border-orange-400'
                                 }`}
@@ -3060,7 +3320,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                                 e.stopPropagation();
                                 handleCopyDismantleReminder(item);
                               }}
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold transition-all border shadow-2xs cursor-pointer select-none ${copiedDismantleId === item.idPelanggan
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold transition-all border cursor-pointer select-none ${copiedDismantleId === item.idPelanggan
                                 ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
                                 : 'bg-white hover:bg-amber-50 text-amber-900 border-amber-300 hover:border-amber-400'
                                 }`}
@@ -3075,7 +3335,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                             </button>
                           )}
 
-                          {/* ACTIVE WO DISPATCH BADGE (Jika ada WO aktif yang sedang berjalan) */}
+                          {/* ACTIVE WO DISPATCH */}
                           {(() => {
                             const activeDispatch = item.activeWo || (activeWoMap && activeWoMap.get(String(item.idPelanggan || '').trim().toUpperCase()));
                             if (!activeDispatch) return null;
@@ -3083,269 +3343,96 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                             const badgeProps = getWoDispatchBadgeProps(activeDispatch, item);
                             if (!badgeProps) return null;
                             return (
-                              <div className={`flex items-center gap-1 px-1.5 py-0.5 rounded text-[8.5px] font-bold border shadow-2xs ${badgeProps.badgeClass}`} title={badgeProps.title}>
+                              <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-semibold border ${badgeProps.badgeClass}`} title={badgeProps.title}>
                                 <Icon name={badgeProps.icon} size={9} className={`${badgeProps.iconClass} shrink-0`} />
-                                <span className="truncate max-w-[110px]">WO: {techUsername}</span>
-                              </div>
+                                <span className="truncate max-w-[100px]">WO: {techUsername}</span>
+                              </span>
                             );
                           })()}
                         </div>
 
-                        {/* BARIS 2: UNIFIED STATUS CARD (SERAGAM UNTUK SEMUA STATUS) */}
+                        {/* BARIS 2: KETERANGAN BERSIH (TANPA KOTAK CARD & TANPA ODP) */}
                         {(() => {
-                          // 1. PENDING
+                          if (displayStatusStr === 'AKTIF' || displayStatusStr.includes('AKTIF') || displayStatusStr === 'DONE') {
+                            const repAkt = item.petugasAktivasi || item.petugasIkr || (item.namaSales && item.namaSales !== '-' ? item.namaSales : '-');
+                            return (
+                              <div className="text-[11px] leading-snug text-slate-600">
+                                <span className="text-slate-400">Petugas: </span>
+                                <span className="font-medium text-slate-700">{repAkt}</span>
+                              </div>
+                            );
+                          }
+
+                          let label = 'Catatan';
+                          let noteText = '-';
+                          let metaUser = '';
+                          let metaDateLabel = 'Tgl';
+                          let metaDate = '';
+
                           if (displayStatusStr === 'PENDING') {
                             const notePending = pendingNote || item.catatanPending || (item.issueKendala && item.issueKendala !== item.alamat ? item.issueKendala : '');
-                            const cleanNotePending = (notePending || '').replace(/^pending\s*[:\-]\s*/i, '').trim();
-                            const repPending = pendingRep || item.reporterPending || item.reporter_pending || '';
-                            const tglPendingRaw = pendingDate || item.tanggalPending || item.tanggal_pending || '';
-                            const tglPendingFormatted = formatDateDisplay(tglPendingRaw);
-
-                            return (
-                              <div className="col-span-full mt-1 flex flex-col gap-1 max-w-[280px] w-full">
-                                <div className="flex flex-col gap-1 text-[10px] font-medium text-blue-900 bg-blue-50/90 border border-blue-200/80 p-2 rounded-lg shadow-2xs" title={cleanNotePending || 'Pending'}>
-                                  <div className="flex items-start justify-between gap-1.5">
-                                    <div className="flex items-start gap-1.5 min-w-0 flex-1">
-                                      <Icon name="hourglass" size={12} className="text-blue-600 shrink-0 mt-0.5" />
-                                      <span className="flex-1 min-w-0 leading-snug font-medium italic line-clamp-2 break-words text-blue-950">
-                                        {cleanNotePending || 'Menunggu jadwal pasang'}
-                                      </span>
-                                    </div>
-                                    {umurWoStr && (
-                                      <span className={`shrink-0 px-1.5 py-0.5 rounded-md text-[9px] font-bold flex items-center gap-1 shadow-2xs ${isWoLama ? 'bg-rose-100/80 text-rose-700 border border-rose-200/80' : 'bg-blue-100/80 text-blue-700 border border-blue-200/80'}`} title="Umur WO dari Tanggal Registrasi">
-                                        <Icon name="clock" size={9} />
-                                        {umurWoStr}
-                                      </span>
-                                    )}
-                                  </div>
-                                  <div className="flex items-center justify-between gap-2 pt-1 mt-0.5 border-t border-blue-200/70 text-[9px] text-blue-700 font-semibold not-italic">
-                                    <span className="flex items-center gap-1 truncate max-w-[140px]" title={`Pelapor: ${repPending || '-'}`}>
-                                      <Icon name="user" size={10} className="text-blue-500 shrink-0" />
-                                      <span className="truncate">{repPending || '-'}</span>
-                                    </span>
-                                    <span className="flex items-center gap-1 shrink-0 text-blue-600 font-bold" title={`Tanggal: ${tglPendingFormatted || '-'}`}>
-                                      <Icon name="calendar" size={10} className="text-blue-500 shrink-0" />
-                                      <span>{tglPendingFormatted || '-'}</span>
-                                    </span>
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          }
-
-                          // 2. KENDALA
-                          if (displayStatusStr === 'KENDALA') {
-                            const repKendala = reporter || item.reporterKendala || item.reporter_kendala || '';
-                            const tglKendalaRaw = date || item.tanggalKendala || item.tanggal_kendala || '';
-                            const tglKendalaFormatted = formatDateDisplay(tglKendalaRaw);
+                            noteText = (notePending || '').replace(/^pending\s*[:\-]\s*/i, '').trim() || 'Menunggu jadwal pasang';
+                            metaUser = pendingRep || item.reporterPending || item.reporter_pending || '-';
+                            metaDate = formatDateDisplay(pendingDate || item.tanggalPending || item.tanggal_pending || '');
+                            label = 'Pending';
+                          } else if (displayStatusStr === 'KENDALA') {
                             const displayKendalaText = item.issueKendala || issue || 'Terkendala di lapangan';
-                            const cleanKendalaText = (displayKendalaText || '').replace(/^kendala\s*[:\-]\s*/i, '').trim();
-
-                            return (
-                              <div className="col-span-full mt-1 flex flex-col gap-1 max-w-[280px] w-full">
-                                <div className="flex flex-col gap-1 text-[10px] font-medium text-rose-900 bg-rose-50/90 border border-rose-200/80 p-2 rounded-lg" title={cleanKendalaText || 'Terkendala'}>
-                                  <div className="flex items-start gap-1.5">
-                                    <Icon name="alert-circle" size={12} className="text-rose-600 shrink-0 mt-0.5" />
-                                    <span className="flex-1 min-w-0 leading-snug font-medium italic line-clamp-2 break-words pr-2 text-rose-950">
-                                      {cleanKendalaText || 'Terkendala di lapangan'}
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center justify-between gap-2 pt-1 mt-0.5 border-t border-rose-200/70 text-[9px] text-rose-700 font-semibold not-italic">
-                                    <span className="flex items-center gap-1 truncate max-w-[140px]" title={`Pelapor: ${repKendala || '-'}`}>
-                                      <Icon name="user" size={10} className="text-rose-500 shrink-0" />
-                                      <span className="truncate">{repKendala || '-'}</span>
-                                    </span>
-                                    <span className="flex items-center gap-1 shrink-0 text-rose-600 font-bold" title={`Tanggal: ${tglKendalaFormatted || '-'}`}>
-                                      <Icon name="calendar" size={10} className="text-rose-500 shrink-0" />
-                                      <span>{tglKendalaFormatted || '-'}</span>
-                                    </span>
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          }
-
-                          // 3. DISMANTLED
-                          if (displayStatusStr === 'DISMANTLED' || displayStatusStr === 'DISMANTLE') {
-                            const tglDismantleFormatted = formatDateDisplay(dismantleDate);
-
-                            return (
-                              <div className="col-span-full mt-1 flex flex-col gap-1 max-w-[280px] w-full">
-                                <div className="flex flex-col gap-1 text-[10px] font-medium text-slate-800 bg-slate-50/90 border border-slate-200/80 p-2 rounded-lg" title={dismantleReason || 'Dismantled'}>
-                                  <div className="flex items-start gap-1.5">
-                                    <Icon name="x-circle" size={12} className="text-slate-500 shrink-0 mt-0.5" />
-                                    <span className="flex-1 min-w-0 leading-snug font-medium italic line-clamp-2 break-words pr-2 text-slate-800">
-                                      {dismantleReason || 'Perangkat dismantled'}
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center justify-between gap-2 pt-1 mt-0.5 border-t border-slate-200/70 text-[9px] text-slate-600 font-semibold not-italic">
-                                    <span className="flex items-center gap-1 truncate max-w-[140px]" title={`Petugas / Teknisi: ${dismantleRep || '-'}`}>
-                                      <Icon name="user" size={10} className="text-slate-400 shrink-0" />
-                                      <span className="truncate">{dismantleRep || '-'}</span>
-                                    </span>
-                                    <span className="flex items-center gap-1 shrink-0 text-slate-600 font-bold" title={`Tanggal Dismantle: ${tglDismantleFormatted || '-'}`}>
-                                      <Icon name="calendar" size={10} className="text-slate-400 shrink-0" />
-                                      <span>{tglDismantleFormatted || '-'}</span>
-                                    </span>
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          }
-
-                          // 4. AKTIF
-                          if (displayStatusStr === 'AKTIF' || displayStatusStr.includes('AKTIF') || displayStatusStr === 'DONE') {
-                            const rawAkt = item.tglAktivasi || item.timestampAktivasi || item.tglIkr;
-                            const tglAkt = formatDateDisplay(rawAkt);
-                            const repAkt = item.petugasAktivasi || item.petugasIkr || (item.namaSales && item.namaSales !== '-' ? item.namaSales : '-');
-                            const rawOdp = (item.odpAktual || item.odp || item.kodeOdp || '').trim();
-                            const portOdp = String(item.portOdp || item.port || '').trim();
-                            let noteAkt = 'ODP: -';
-                            if (rawOdp && rawOdp !== '-') {
-                              const odpLabel = rawOdp.toUpperCase().startsWith('ODP') ? rawOdp : `ODP: ${rawOdp}`;
-                              noteAkt = portOdp && portOdp !== '-' ? `${odpLabel} (Port ${portOdp})` : odpLabel;
-                            } else if (item.catatan && item.catatan !== item.alamat) {
-                              noteAkt = `ODP: - • ${item.catatan}`;
-                            }
-
-                            return (
-                              <div className="col-span-full mt-1 flex flex-col gap-1 max-w-[280px] w-full">
-                                <div className="flex flex-col gap-1 text-[10px] font-medium text-emerald-950 bg-emerald-50/90 border border-emerald-200/80 p-2 rounded-lg" title={noteAkt}>
-                                  <div className="flex items-start gap-1.5">
-                                    <Icon name="check-circle" size={12} className="text-emerald-600 shrink-0 mt-0.5" />
-                                    <span className="flex-1 min-w-0 leading-snug font-medium italic line-clamp-2 break-words pr-2 text-emerald-950">
-                                      {noteAkt}
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center justify-between gap-2 pt-1 mt-0.5 border-t border-emerald-200/70 text-[9px] text-emerald-700 font-semibold not-italic">
-                                    <span className="flex items-center gap-1 truncate max-w-[140px]" title={`Petugas: ${repAkt}`}>
-                                      <Icon name="user" size={10} className="text-emerald-500 shrink-0" />
-                                      <span className="truncate">{repAkt}</span>
-                                    </span>
-                                    <span className="flex items-center gap-1 shrink-0 text-emerald-600 font-bold" title={`Tanggal Aktivasi: ${tglAkt || '-'}`}>
-                                      <Icon name="calendar" size={10} className="text-emerald-500 shrink-0" />
-                                      <span>{tglAkt ? `Akt: ${tglAkt}` : '-'}</span>
-                                    </span>
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          }
-
-                          // 5. SUSPEND
-                          if (displayStatusStr === 'SUSPEND') {
+                            noteText = (displayKendalaText || '').replace(/^kendala\s*[:\-]\s*/i, '').trim() || 'Terkendala di lapangan';
+                            metaUser = reporter || item.reporterKendala || item.reporter_kendala || '-';
+                            metaDate = formatDateDisplay(date || item.tanggalKendala || item.tanggal_kendala || '');
+                            label = 'Kendala';
+                          } else if (displayStatusStr === 'DISMANTLED' || displayStatusStr === 'DISMANTLE') {
+                            noteText = dismantleReason || 'Perangkat dismantled';
+                            metaUser = dismantleRep || '-';
+                            metaDate = formatDateDisplay(dismantleDate);
+                            label = 'Alasan';
+                          } else if (displayStatusStr === 'SUSPEND') {
                             const { note: suspendReminderNote, reporter: repSuspendRaw, date: suspendReminderDate } = extractSuspendData(item);
                             const hasReminder = Boolean(suspendReminderNote) && suspendReminderNote !== 'Belum ada catatan reminder';
-                            const noteSuspend = hasReminder ? suspendReminderNote : 'Belum ada catatan reminder';
-                            const repSuspend = (hasReminder && repSuspendRaw) ? repSuspendRaw : '-';
-                            const tglRemindFormatted = (hasReminder && suspendReminderDate) ? formatDateDisplay(suspendReminderDate) : '';
-
-                            return (
-                              <div className="col-span-full mt-1 flex flex-col gap-1 max-w-[280px] w-full">
-                                <div className="flex flex-col gap-1 text-[10px] font-medium text-orange-950 bg-orange-50/90 border border-orange-200/80 p-2 rounded-lg shadow-2xs" title={noteSuspend}>
-                                  <div className="flex items-start justify-between gap-1.5">
-                                    <div className="flex items-start gap-1.5 min-w-0 flex-1">
-                                      <Icon name="pause-circle" size={12} className="text-orange-600 shrink-0 mt-0.5" />
-                                      <span className={`flex-1 min-w-0 leading-snug break-words ${hasReminder ? 'font-medium text-orange-950 not-italic' : 'italic text-orange-900/60 font-normal'}`}>
-                                        {noteSuspend}
-                                      </span>
-                                    </div>
-                                    {Number(item.telatBayarHari) > 0 && (
-                                      <span className="shrink-0 px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-rose-100/80 text-rose-700 border border-rose-200/80 flex items-center gap-1 shadow-2xs" title={`Telat bayar ${item.telatBayarHari} hari`}>
-                                        <Icon name="clock" size={9} className="text-rose-600" />
-                                        Telat {item.telatBayarHari}h
-                                      </span>
-                                    )}
-                                  </div>
-                                  <div className="flex items-center justify-between gap-2 pt-1 mt-0.5 border-t border-orange-200/70 text-[9px] text-orange-800 font-semibold not-italic">
-                                    <span className="flex items-center gap-1 truncate max-w-[140px]" title={`Petugas Follow Up: ${repSuspend}`}>
-                                      <Icon name="user" size={10} className="text-orange-500 shrink-0" />
-                                      <span className="truncate">{repSuspend}</span>
-                                    </span>
-                                    <span className="flex items-center gap-1 shrink-0 text-orange-700 font-bold" title={`Tanggal Remind: ${tglRemindFormatted || '-'}`}>
-                                      <Icon name="calendar" size={10} className="text-orange-500 shrink-0" />
-                                      <span>{tglRemindFormatted ? `Remind: ${tglRemindFormatted}` : '-'}</span>
-                                    </span>
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          }
-
-                          // 6. READY TO DISMANTLE
-                          if (displayStatusStr === 'READY TO DISMANTLE') {
+                            noteText = hasReminder ? suspendReminderNote : 'Belum ada catatan reminder';
+                            metaUser = (hasReminder && repSuspendRaw) ? repSuspendRaw : '-';
+                            metaDate = (hasReminder && suspendReminderDate) ? formatDateDisplay(suspendReminderDate) : '';
+                            label = 'Follow Up';
+                          } else if (displayStatusStr === 'READY TO DISMANTLE') {
                             const woDismantle = getWoDismantleInfo(item);
-                            const tglExp = getExpDateDisplay(item);
                             const isSudahRilisWo = Boolean(woDismantle?.hasWo);
-                            const noteRtd = isSudahRilisWo ? 'Sudah Rilis WO' : 'Belum Rilis WO';
-                            const repRtd = isSudahRilisWo ? (woDismantle.teknisi || '-') : '-';
-
-                            return (
-                              <div className="col-span-full mt-1 flex flex-col gap-1 max-w-[280px] w-full">
-                                <div className="flex flex-col gap-1 text-[10px] font-medium text-amber-950 bg-amber-50/90 border border-amber-200/80 p-2 rounded-lg shadow-2xs" title={noteRtd}>
-                                  <div className="flex items-start justify-between gap-1.5">
-                                    <div className="flex items-start gap-1.5 min-w-0 flex-1">
-                                      <Icon name="package-minus" size={12} className="text-amber-700 shrink-0 mt-0.5" />
-                                      <span className="flex-1 min-w-0 leading-snug font-medium italic line-clamp-2 break-words text-amber-950">
-                                        {noteRtd}
-                                      </span>
-                                    </div>
-                                    {Number(item.telatBayarHari) > 0 && (
-                                      <span className="shrink-0 px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-rose-100/90 text-rose-700 border border-rose-200/90 flex items-center gap-1 shadow-2xs" title={`Telat bayar ${item.telatBayarHari} hari`}>
-                                        <Icon name="clock" size={9} className="text-rose-600" />
-                                        Telat {item.telatBayarHari}h
-                                      </span>
-                                    )}
-                                  </div>
-                                  <div className="flex items-center justify-between gap-2 pt-1 mt-0.5 border-t border-amber-200/70 text-[9px] text-amber-800 font-semibold not-italic">
-                                    <span className="flex items-center gap-1 truncate max-w-[140px]" title={`Petugas / Teknisi: ${repRtd}`}>
-                                      <Icon name="user" size={10} className="text-amber-600 shrink-0" />
-                                      <span className="truncate">{repRtd}</span>
-                                    </span>
-                                    <span className="flex items-center gap-1 shrink-0 text-amber-800 font-bold" title={`Tanggal Jatuh Tempo: ${tglExp || '-'}`}>
-                                      <Icon name="calendar" size={10} className="text-amber-600 shrink-0" />
-                                      <span>{tglExp ? `Exp: ${tglExp}` : '-'}</span>
-                                    </span>
-                                  </div>
-                                </div>
-                              </div>
-                            );
+                            noteText = isSudahRilisWo ? `Sudah Rilis WO${woDismantle.teknisi ? ` (${woDismantle.teknisi})` : ''}` : 'Belum Rilis WO';
+                            metaUser = isSudahRilisWo ? (woDismantle.teknisi || '-') : '';
+                            metaDateLabel = 'Exp';
+                            metaDate = getExpDateDisplay(item) || '';
+                            label = 'WO';
+                          } else {
+                            metaUser = item.petugasIkr || item.petugasAktivasi || '';
+                            metaDate = '';
+                            const rawNoteWaiting = item.catatanWaiting || (item.catatan && item.catatan !== item.alamat ? item.catatan : '');
+                            noteText = rawNoteWaiting ? String(rawNoteWaiting).trim() : '';
+                            label = 'Catatan';
                           }
-
-                          // 7. WAITING (Default / Fallback)
-                          const rawReg = item.tanggalRegistrasi || item.createdAt;
-                          const tglReg = formatDateDisplay(rawReg);
-                          const repWaiting = item.petugasIkr || item.petugasAktivasi || (item.namaSales && item.namaSales !== '-' ? item.namaSales : 'Daftar Mandiri');
-                          const noteWaiting = item.catatanWaiting || (item.catatan && item.catatan !== item.alamat ? item.catatan : '') || 'Menunggu jadwal pasang';
 
                           return (
-                            <div className="col-span-full mt-1 flex flex-col gap-1 max-w-[280px] w-full">
-                              <div className="flex flex-col gap-1 text-[10px] font-medium text-amber-950 bg-amber-50/90 border border-amber-200/80 p-2 rounded-lg shadow-2xs" title={noteWaiting}>
-                                <div className="flex items-start justify-between gap-1.5">
-                                  <div className="flex items-start gap-1.5 min-w-0 flex-1">
-                                    <Icon name="clock" size={12} className="text-amber-600 shrink-0 mt-0.5" />
-                                    <span className="flex-1 min-w-0 leading-snug font-medium italic line-clamp-2 break-words text-amber-950">
-                                      {noteWaiting}
+                            <div className="flex flex-col gap-0.5 text-[11px] leading-snug w-full">
+                              {noteText && (
+                                <div className="line-clamp-2 break-words text-slate-700" title={noteText}>
+                                  <span className="text-slate-400">{label}: </span>
+                                  <span className="font-medium">{noteText}</span>
+                                </div>
+                              )}
+                              {(metaUser || metaDate) && (
+                                <div className="flex items-center flex-wrap gap-x-3 gap-y-0.5 text-[11px] leading-snug">
+                                  {metaUser && (
+                                    <span className="truncate max-w-[140px]" title={`Updated: ${metaUser}`}>
+                                      <span className="text-slate-400">Updated: </span>
+                                      <span className="text-slate-600 font-medium">{metaUser}</span>
                                     </span>
-                                  </div>
-                                  {umurWoStr && (
-                                    <span className={`shrink-0 px-1.5 py-0.5 rounded-md text-[9px] font-bold flex items-center gap-1 shadow-2xs border ${waitingBadgeClass}`} title={`Umur WO: ${umurWoStr}`}>
-                                      <Icon name="clock" size={9} />
-                                      {umurWoStr}
+                                  )}
+                                  {metaDate && (
+                                    <span className="shrink-0" title={`${metaDateLabel}: ${metaDate}`}>
+                                      <span className="text-slate-400">{metaDateLabel}: </span>
+                                      <span className="text-slate-600 font-medium">{metaDate}</span>
                                     </span>
                                   )}
                                 </div>
-                                <div className="flex items-center justify-between gap-2 pt-1 mt-0.5 border-t border-amber-200/70 text-[9px] text-amber-800 font-semibold not-italic">
-                                  <span className="flex items-center gap-1 truncate max-w-[140px]" title={`Petugas / Sales: ${repWaiting}`}>
-                                    <Icon name="user" size={10} className="text-amber-600 shrink-0" />
-                                    <span className="truncate">{repWaiting}</span>
-                                  </span>
-                                  <span className="flex items-center gap-1 shrink-0 text-amber-800 font-bold" title={`Tanggal Registrasi: ${tglReg || '-'}`}>
-                                    <Icon name="calendar" size={10} className="text-amber-600 shrink-0" />
-                                    <span>{tglReg ? `Reg: ${tglReg}` : '-'}</span>
-                                  </span>
-                                </div>
-                              </div>
+                              )}
                             </div>
                           );
                         })()}

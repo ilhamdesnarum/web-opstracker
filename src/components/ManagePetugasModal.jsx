@@ -335,11 +335,11 @@ export default function ManagePetugasModal({
 
       {/* Toast */}
       {toast && (
-        <div className={`fixed top-5 right-5 z-[10001] px-4 py-2.5 rounded-xl shadow-lg border text-xs font-bold flex items-center gap-2 animate-in fade-in slide-in-from-top duration-200 ${toast.type === 'error'
-          ? 'bg-rose-50 text-rose-700 border-rose-200 shadow-rose-100'
-          : 'bg-emerald-50 text-emerald-700 border-emerald-200 shadow-emerald-100'
+        <div className={`fixed top-5 right-5 z-[10001] px-4 py-2.5 rounded-xl shadow-md border text-xs font-bold flex items-center gap-2 ${toast.type === 'error'
+          ? 'bg-rose-600 text-white border-rose-700'
+          : 'bg-emerald-600 text-white border-emerald-700'
           }`}>
-          <Icon name={toast.type === 'error' ? 'alert-triangle' : 'check-circle-2'} size={15} />
+          <Icon name={toast.type === 'error' ? 'alert-triangle' : 'check-circle-2'} size={15} className="shrink-0" />
           <span>{toast.message}</span>
         </div>
       )}
@@ -432,7 +432,6 @@ export default function ManagePetugasModal({
                   type="text"
                   value={formData.full_name}
                   onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
-                  placeholder="Contoh: Dimas Andika Putra"
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg outline-none focus:border-blue-500 font-semibold"
                   required
                 />
@@ -447,7 +446,6 @@ export default function ManagePetugasModal({
                   type="text"
                   value={formData.nick_name}
                   onChange={(e) => setFormData({ ...formData, nick_name: e.target.value })}
-                  placeholder="Contoh: Dimas"
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg outline-none focus:border-blue-500 font-semibold"
                   required
                 />
@@ -508,7 +506,6 @@ export default function ManagePetugasModal({
                   type="text"
                   value={formData.kontak_hp}
                   onChange={(e) => setFormData({ ...formData, kontak_hp: e.target.value })}
-                  placeholder="085600195787"
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg outline-none focus:border-blue-500 font-mono"
                 />
               </div>
@@ -520,7 +517,6 @@ export default function ManagePetugasModal({
                   type="email"
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  placeholder="petugas@desnarum.com"
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg outline-none focus:border-blue-500 font-mono"
                 />
               </div>
@@ -532,7 +528,6 @@ export default function ManagePetugasModal({
                   type="text"
                   value={formData.akun_ikr}
                   onChange={(e) => setFormData({ ...formData, akun_ikr: e.target.value })}
-                  placeholder="dimas_andika"
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg outline-none focus:border-blue-500 font-mono"
                 />
               </div>

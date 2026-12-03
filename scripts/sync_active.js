@@ -83,6 +83,55 @@ function extractInitialActivationDate(customer) {
 }
 
 
+/**
+ * Ekstrak informasi Tagihan terbaru, Paket, Lead Sales, dan Perangkat (ONT/PPPoE)
+ * dari objek customer API Partner Starlite.
+ */
+function extractPartnerBillingAndDevice(customer) {
+  let latestBill = null;
+  if (Array.isArray(customer?.billing_id) && customer.billing_id.length > 0) {
+    const validBills = customer.billing_id.filter(Boolean);
+    validBills.sort((a, b) => {
+      const numDiff = Number(b.billing_number || 0) - Number(a.billing_number || 0);
+      if (numDiff !== 0) return numDiff;
+      return String(b.billing_date || b.expire_date || '').localeCompare(String(a.billing_date || a.expire_date || ''));
+    });
+    latestBill = validBills[0] || null;
+  }
+
+  const pkg = latestBill?.package_id || latestBill?.regional_package_id?.package_id || null;
+  const regPkg = latestBill?.regional_package_id || null;
+
+  const rawHarga = regPkg?.price ?? latestBill?.amount;
+  const rawTotal = latestBill?.grand_total ?? latestBill?.amount;
+  const rawDuration = regPkg?.duration;
+  const rawBillingNum = latestBill?.billing_number;
+
+  const ontFirst = Array.isArray(customer?.ont_id) && customer.ont_id.length > 0 ? customer.ont_id[0] : null;
+  const leadSales = customer?.sales_id && typeof customer.sales_id === 'object' && customer.sales_id.parent_id && typeof customer.sales_id.parent_id === 'object'
+    ? String(customer.sales_id.parent_id.name || '').trim() || null
+    : null;
+
+  return {
+    nama_paket: pkg?.name ? String(pkg.name).trim() : null,
+    harga_paket: rawHarga !== undefined && rawHarga !== null && rawHarga !== '' ? Number(rawHarga) : null,
+    kecepatan_paket: regPkg?.speed_up_to ? String(regPkg.speed_up_to).trim() : null,
+    masa_berlaku: rawDuration !== undefined && rawDuration !== null && rawDuration !== '' ? Number(rawDuration) : null,
+    tgl_bayar: latestBill?.payment_date ? String(latestBill.payment_date).slice(0, 10) : null,
+    tgl_terbit: latestBill?.billing_date ? String(latestBill.billing_date).slice(0, 10) : null,
+    tgl_jatuh_tempo: latestBill?.due_date ? String(latestBill.due_date).slice(0, 10) : null,
+    expire_date_bill: latestBill?.expire_date ? String(latestBill.expire_date).slice(0, 10) : null,
+    pembayaran_ke: rawBillingNum !== undefined && rawBillingNum !== null && rawBillingNum !== '' ? Number(rawBillingNum) : null,
+    status_pembayaran: latestBill?.payment_status ? String(latestBill.payment_status).trim() : null,
+    no_invoice: latestBill?.billing_invoice ? String(latestBill.billing_invoice).trim() : null,
+    total_tagihan: rawTotal !== undefined && rawTotal !== null && rawTotal !== '' ? Number(rawTotal) : null,
+    lead_sales: leadSales,
+    brand_ont: ontFirst?.brand ? String(ontFirst.brand).trim() : null,
+    sn_ont: ontFirst?.serial_number ? String(ontFirst.serial_number).trim() : null,
+    pppoe_username: customer?.user_ppoe_id?.username ? String(customer.user_ppoe_id.username).trim() : null
+  };
+}
+
 async function checkExistingInSupabase(customerIds) {
   const map = new Map();
   if (!customerIds || customerIds.length === 0) return map;
@@ -103,7 +152,7 @@ async function checkExistingInSupabase(customerIds) {
   for (let i = 0; i < allIdsToSearch.length; i += 50) {
     const chunk = allIdsToSearch.slice(i, i + 50);
     const formattedIn = chunk.map(id => `"${id.replace(/"/g, '')}"`).join(',');
-    const url = `${SUPABASE_URL}/rest/v1/data_pelanggan?id_pelanggan=in.(${encodeURIComponent(formattedIn)})&select=id_pelanggan,odp,port_odp,nama_sales,tanggal_registrasi,tgl_aktivasi,tgl_ikr,status_aktivasi`;
+    const url = `${SUPABASE_URL}/rest/v1/data_pelanggan?id_pelanggan=in.(${encodeURIComponent(formattedIn)})&select=id_pelanggan,odp,port_odp,nama_sales,tanggal_registrasi,tgl_aktivasi,tgl_ikr,status_aktivasi,sn_ont`;
 
     let retries = 2;
     while (retries >= 0) {
@@ -331,6 +380,11 @@ async function main() {
             } catch (_e) {}
           }
 
+          const extraInfo = extractPartnerBillingAndDevice(customer);
+          if (!tanggalBerakhir && extraInfo.expire_date_bill) {
+            tanggalBerakhir = extraInfo.expire_date_bill;
+          }
+
           const rowPayload = {
             id_pelanggan: idPelanggan,
             nama_pelanggan: nama,
@@ -344,6 +398,21 @@ async function main() {
             tgl_aktivasi: tglAktivasi || tglRegistrasi || null,
             tanggal_berakhir: tanggalBerakhir || null,
             telat_bayar_hari: telatBayarHari,
+            nama_paket: extraInfo.nama_paket,
+            harga_paket: extraInfo.harga_paket,
+            kecepatan_paket: extraInfo.kecepatan_paket,
+            masa_berlaku: extraInfo.masa_berlaku,
+            tgl_bayar: extraInfo.tgl_bayar,
+            tgl_terbit: extraInfo.tgl_terbit,
+            tgl_jatuh_tempo: extraInfo.tgl_jatuh_tempo,
+            pembayaran_ke: extraInfo.pembayaran_ke,
+            status_pembayaran: extraInfo.status_pembayaran,
+            no_invoice: extraInfo.no_invoice,
+            total_tagihan: extraInfo.total_tagihan,
+            lead_sales: extraInfo.lead_sales,
+            brand_ont: extraInfo.brand_ont,
+            sn_ont: extraInfo.sn_ont,
+            pppoe_username: extraInfo.pppoe_username,
             stasiun: stationName,
             odp: odp,
             port_odp: portOdp,
@@ -407,6 +476,21 @@ async function main() {
               tgl_ikr: hasExistingIkr ? ex.tgl_ikr : safeBackfillDate,
               tanggal_berakhir: row.tanggal_berakhir || null,
               telat_bayar_hari: (row.telat_bayar_hari !== undefined && row.telat_bayar_hari !== null) ? row.telat_bayar_hari : null,
+              nama_paket: row.nama_paket || null,
+              harga_paket: row.harga_paket ?? null,
+              kecepatan_paket: row.kecepatan_paket || null,
+              masa_berlaku: row.masa_berlaku ?? null,
+              tgl_bayar: row.tgl_bayar || null,
+              tgl_terbit: row.tgl_terbit || null,
+              tgl_jatuh_tempo: row.tgl_jatuh_tempo || null,
+              pembayaran_ke: row.pembayaran_ke ?? null,
+              status_pembayaran: row.status_pembayaran || null,
+              no_invoice: row.no_invoice || null,
+              total_tagihan: row.total_tagihan ?? null,
+              lead_sales: row.lead_sales || null,
+              brand_ont: row.brand_ont || null,
+              sn_ont: (ex.sn_ont && String(ex.sn_ont).trim() !== "") ? ex.sn_ont : (row.sn_ont || null),
+              pppoe_username: row.pppoe_username || null,
               nama_sales: (row.nama_sales && row.nama_sales !== "-" && row.nama_sales !== "Daftar Mandiri") ? row.nama_sales : (ex.nama_sales || null),
               tanggal_registrasi: (!ex.tanggal_registrasi && row.tanggal_registrasi) ? row.tanggal_registrasi : (ex.tanggal_registrasi || null),
               updated_at: new Date().toISOString()

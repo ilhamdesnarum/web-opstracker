@@ -7,6 +7,7 @@
 
 import { toProperCase, formatDateDisplay } from '../utils.js';
 import { getCachedData, setCachedData } from '../utils/cacheManager.js';
+import { supabase } from '../supabaseClient.js';
 
 const DEFAULT_PARTNER_TOKEN = "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjA2ODA4N2Q5LTQ3MjItNDMxMi05OTAzLTg0YzJhYTViYmU0NiIsIm5hbWUiOiJBREkgUFJBU0VUWU8iLCJwaG9uZV9udW1iZXIiOiI2MjgxMjM0NTY5NSIsImVtYWlsIjoic3VwcG9ydEByYW5ldC5pZCIsInBhcnRuZXJfbWFzdGVyX2lkIjpbImZjN2E0YTFkLWY2ZDMtNGQxNi05MDBkLTFhYTk3MTU0OGFkMSJdLCJwYXJ0bmVyX25hbWUiOlsiREVTTkFSVU0gSkFZQSBBS0FTSEEiXSwibGFzdF9wYXNzd29yZF91cGRhdGUiOm51bGwsImlhdCI6MTc5MjA0MjM4MCwiZXhwIjoxODIzNTc4MzgwfQ.gwPy7CC5ct1I_vCp1-74DUrNgrAI8B9FsUR3EkPh_-c";
 
@@ -387,6 +388,9 @@ export async function fetchAllOspTickets(forceRefresh = false) {
       setCachedData('otas_osp_tickets_cache_v2', ospTicketsCache);
     } catch (_e) {}
 
+    // Sinkronisasi non-blocking ke tabel Supabase public.log_gamas untuk arsip & sumber data Agentic AI
+    syncGamasToSupabase(normalized, forceRefresh).catch(() => {});
+
     return {
       success: true,
       count: totalCount || normalized.length,
@@ -413,6 +417,92 @@ export async function fetchAllOspTickets(forceRefresh = false) {
       data: [],
       error: error.message
     };
+  }
+}
+
+let lastGamasSupabaseSyncAt = 0;
+
+/**
+ * Sinkronisasi non-blocking daftar tiket OSP/Gamas ke tabel Supabase `public.log_gamas`
+ * (menggunakan upsert on_conflict `ticket_number`, maksimal tiap 2 menit kecuali force).
+ */
+export async function syncGamasToSupabase(tickets, force = false) {
+  if (!Array.isArray(tickets) || tickets.length === 0) return { success: true, count: 0 };
+  const now = Date.now();
+  if (!force && now - lastGamasSupabaseSyncAt < 120000) {
+    return { success: true, skipped: true };
+  }
+  lastGamasSupabaseSyncAt = now;
+
+  try {
+    const uniqMap = new Map();
+    tickets.forEach(t => {
+      const ticketNo = String(t?.ticketNumber || '').trim();
+      if (!ticketNo) return;
+      const affectedList = Array.isArray(t.affectedCustomers) ? t.affectedCustomers : [];
+      const affectedIds = Array.from(new Set(
+        affectedList.map(c => String(c?.id || '').trim().toUpperCase()).filter(id => id && id !== '-')
+      ));
+      const finishAt = t.visit?.done_at || (t.status === 'Selesai' ? t.updatedAt : null);
+
+      uniqMap.set(ticketNo, {
+        ticket_number: ticketNo,
+        partner_ticket_id: t.id ? String(t.id) : null,
+        status: t.status || null,
+        raw_status: t.rawStatus || null,
+        last_status: t.lastStatus || null,
+        priority: t.priority || null,
+        task: t.task || null,
+        station_name: t.stationName || null,
+        station_code: t.stationCode || null,
+        partner_name: t.partnerName || null,
+        province: t.province || null,
+        city: t.city || null,
+        olt_name: t.oltName || null,
+        olt_brand: t.oltBrand || null,
+        ip_olt: t.ipOlt || null,
+        vlan_inet: t.vlanInet || null,
+        vlan_mgnt: t.vlanMgnt || null,
+        notes: t.notes || null,
+        customer_impacted: Number(t.customerImpacted || 0),
+        affected_customers: affectedList,
+        affected_customer_ids: affectedIds,
+        pic_noc: t.picNoc || null,
+        lead_name: t.leadName || null,
+        lead_phone: t.leadPhone || null,
+        teknisi_name: t.teknisiName || null,
+        teknisi_phone: t.teknisiPhone || null,
+        canceled_by_user: t.canceledByUser || null,
+        check_damage: t.checkDamage || null,
+        action: t.action || null,
+        created_at: t.createdAt || null,
+        updated_at: t.updatedAt || null,
+        finish_at: finishAt || null,
+        duration_hours: Number.isFinite(Number(t.durationHours)) ? Number(t.durationHours) : null,
+        is_sla_breached: Boolean(t.isSlaBreached),
+        synced_at: new Date().toISOString()
+      });
+    });
+
+    const rows = Array.from(uniqMap.values());
+    if (rows.length === 0) return { success: true, count: 0 };
+
+    const BATCH_SIZE = 100;
+    for (let i = 0; i < rows.length; i += BATCH_SIZE) {
+      const chunk = rows.slice(i, i + BATCH_SIZE);
+      const { error } = await supabase
+        .from('log_gamas')
+        .upsert(chunk, { onConflict: 'ticket_number' });
+      if (error) {
+        console.warn('[SYNC GAMAS SUPABASE] Gagal upsert:', error.message || error);
+        return { success: false, error: error.message };
+      }
+    }
+
+    return { success: true, count: rows.length };
+  } catch (err) {
+    console.warn('[SYNC GAMAS SUPABASE] Error:', err?.message || err);
+    return { success: false, error: err?.message || String(err) };
   }
 }
 

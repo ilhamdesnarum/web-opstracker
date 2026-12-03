@@ -198,6 +198,69 @@ function extractActiveDates(c) {
   return { tglAktivasi, tanggalBerakhir, telatBayarHari };
 }
 
+function extractPartnerBillingAndDevice(item) {
+  if (!item) return {};
+  const c = (item.customer_id && typeof item.customer_id === 'object') ? item.customer_id : item;
+
+  let latestBill = null;
+  if (Array.isArray(c.billing_id) && c.billing_id.length > 0) {
+    const validBills = c.billing_id.filter(Boolean);
+    validBills.sort((a, b) => {
+      const numDiff = Number(b.billing_number || 0) - Number(a.billing_number || 0);
+      if (numDiff !== 0) return numDiff;
+      return String(b.billing_date || b.expire_date || '').localeCompare(String(a.billing_date || a.expire_date || ''));
+    });
+    latestBill = validBills[0] || null;
+  }
+
+  // Untuk pelanggan baru (/customer/new), bila billing_id ke-2 adalah type='initial' (amount 0),
+  // cari billing reguler (amount > 0) untuk info harga & transaksi QRIS jika billing terbaru amount-nya 0.
+  const settledBill = Array.isArray(c.billing_id)
+    ? (c.billing_id.find(b => b && Number(b.amount) > 0) || latestBill)
+    : latestBill;
+
+  const regPkg = c.regional_package_id || latestBill?.regional_package_id || settledBill?.regional_package_id || null;
+  const pkg = latestBill?.package_id || regPkg?.package_id || null;
+  const tx = Array.isArray(settledBill?.transaction_id) && settledBill.transaction_id.length > 0
+    ? settledBill.transaction_id[0]
+    : (Array.isArray(latestBill?.transaction_id) && latestBill.transaction_id.length > 0 ? latestBill.transaction_id[0] : null);
+
+  const rawHarga = regPkg?.price ?? settledBill?.amount ?? latestBill?.amount;
+  const rawTotal = latestBill?.grand_total ?? settledBill?.grand_total ?? tx?.grand_total ?? rawHarga;
+  const rawDuration = regPkg?.duration;
+  const rawBillingNum = latestBill?.billing_number;
+
+  const ontFirst = Array.isArray(c.ont_id) && c.ont_id.length > 0 ? c.ont_id[0] : null;
+  const ikrVisitFirst = Array.isArray(item.submit_request_ikr_id) && item.submit_request_ikr_id[0]?.ikr_visit_id?.[0]
+    ? item.submit_request_ikr_id[0].ikr_visit_id[0]
+    : null;
+  const leadSales = c.sales_id && typeof c.sales_id === 'object' && c.sales_id.parent_id && typeof c.sales_id.parent_id === 'object'
+    ? String(c.sales_id.parent_id.name || '').trim() || null
+    : null;
+
+  const rawBayarDate = latestBill?.payment_date || tx?.settlement_date || null;
+  const rawPayStatus = latestBill?.payment_status || tx?.payment_status || (c.first_payment_status === 'Sudah bayar' ? 'settle' : null);
+
+  const out = {};
+  if (pkg?.name) out.nama_paket = String(pkg.name).trim();
+  if (rawHarga !== undefined && rawHarga !== null && rawHarga !== '') out.harga_paket = Number(rawHarga);
+  if (regPkg?.speed_up_to) out.kecepatan_paket = String(regPkg.speed_up_to).trim();
+  if (rawDuration !== undefined && rawDuration !== null && rawDuration !== '') out.masa_berlaku = Number(rawDuration);
+  if (rawBayarDate) out.tgl_bayar = String(rawBayarDate).slice(0, 10);
+  if (latestBill?.billing_date) out.tgl_terbit = String(latestBill.billing_date).slice(0, 10);
+  if (latestBill?.due_date) out.tgl_jatuh_tempo = String(latestBill.due_date).slice(0, 10);
+  if (latestBill?.expire_date) out.expire_date_bill = String(latestBill.expire_date).slice(0, 10);
+  if (rawBillingNum !== undefined && rawBillingNum !== null && rawBillingNum !== '') out.pembayaran_ke = Number(rawBillingNum);
+  if (rawPayStatus) out.status_pembayaran = String(rawPayStatus).trim();
+  if (settledBill?.billing_invoice || latestBill?.billing_invoice) out.no_invoice = String(settledBill?.billing_invoice || latestBill?.billing_invoice).trim();
+  if (rawTotal !== undefined && rawTotal !== null && rawTotal !== '') out.total_tagihan = Number(rawTotal);
+  if (leadSales) out.lead_sales = leadSales;
+  if (ontFirst?.brand || ikrVisitFirst?.brand_ont) out.brand_ont = String(ontFirst?.brand || ikrVisitFirst?.brand_ont).trim();
+  if (ontFirst?.serial_number || ikrVisitFirst?.sn_ont) out.sn_ont_extra = String(ontFirst?.serial_number || ikrVisitFirst?.sn_ont).trim();
+  if (c.user_ppoe_id?.username) out.pppoe_username = String(c.user_ppoe_id.username).trim();
+  return out;
+}
+
 function extractSalesName(c) {
   if (!c) return "Daftar Mandiri";
   let s = null;
@@ -338,6 +401,7 @@ export async function syncNewCustomersFast({
               const { odp, portOdp } = extractOdpInfo(item);
               const tglRegistrasi = extractRegDate(item);
               const namaSales = extractSalesName(item);
+              const { expire_date_bill: _expBillNew, sn_ont_extra: snOntExtraNew, ...billingDeviceNew } = extractPartnerBillingAndDevice(item);
 
               const newRow = {
                 id_pelanggan: idPelanggan,
@@ -352,6 +416,8 @@ export async function syncNewCustomersFast({
                 port_odp: portOdp,
                 nama_sales: namaSales,
                 tanggal_registrasi: tglRegistrasi,
+                ...billingDeviceNew,
+                ...(snOntExtraNew ? { sn_ont: snOntExtraNew } : {}),
                 ...(lat ? { latitude: lat } : {}),
                 ...(lng ? { longitude: lng } : {}),
                 created_at: new Date().toISOString(),
@@ -424,6 +490,7 @@ export async function syncNewCustomersFast({
               const namaSales = extractSalesName(item);
               const { tglAktivasi, tanggalBerakhir, telatBayarHari } = extractActiveDates(item);
               const snOnt = extractSnOnt(item);
+              const { expire_date_bill: expBillAkt, sn_ont_extra: snOntExtraAkt, ...billingDeviceAkt } = extractPartnerBillingAndDevice(item);
 
               const newRow = {
                 id_pelanggan: idPelanggan,
@@ -440,9 +507,10 @@ export async function syncNewCustomersFast({
                 tanggal_registrasi: tglRegistrasi,
                 tgl_ikr: tglAktivasi || tglRegistrasi || null,
                 tgl_aktivasi: tglAktivasi || tglRegistrasi || null,
-                tanggal_berakhir: tanggalBerakhir || null,
+                tanggal_berakhir: tanggalBerakhir || expBillAkt || null,
                 telat_bayar_hari: telatBayarHari,
-                sn_ont: snOnt,
+                sn_ont: snOnt || snOntExtraAkt || null,
+                ...billingDeviceAkt,
                 ...(lat ? { latitude: lat } : {}),
                 ...(lng ? { longitude: lng } : {}),
                 created_at: new Date().toISOString(),
@@ -466,15 +534,17 @@ export async function syncNewCustomersFast({
                 allOnPageAlreadyActive = false;
                 const { tglAktivasi, tanggalBerakhir, telatBayarHari } = extractActiveDates(item);
                 const snOnt = extractSnOnt(item);
+                const { expire_date_bill: expBillUpd, sn_ont_extra: snOntExtraUpd, ...billingDeviceUpd } = extractPartnerBillingAndDevice(item);
 
                 customersToUpdateStatus.push({
                   id_pelanggan: idPelanggan,
                   status_ikr: 'Sudah',
                   status_aktivasi: 'Sudah',
                   tgl_aktivasi: tglAktivasi,
-                  tanggal_berakhir: tanggalBerakhir,
+                  tanggal_berakhir: tanggalBerakhir || expBillUpd || null,
                   telat_bayar_hari: telatBayarHari,
-                  sn_ont: snOnt
+                  sn_ont: snOnt || snOntExtraUpd || null,
+                  billingDevice: billingDeviceUpd
                 });
                 existingStatusMap.set(idUpper, { status_aktivasi: 'SUDAH', status_ikr: 'SUDAH' });
               }
@@ -563,6 +633,9 @@ export async function syncNewCustomersFast({
           if (u.tanggal_berakhir) patchPayload.tanggal_berakhir = u.tanggal_berakhir;
           if (u.telat_bayar_hari !== null && u.telat_bayar_hari !== undefined) patchPayload.telat_bayar_hari = u.telat_bayar_hari;
           if (u.sn_ont) patchPayload.sn_ont = u.sn_ont;
+          if (u.billingDevice && typeof u.billingDevice === 'object') {
+            Object.assign(patchPayload, u.billingDevice);
+          }
 
           await fetch(`${SUPABASE_URL}/rest/v1/data_pelanggan?id_pelanggan=eq.${encodeURIComponent(u.id_pelanggan)}`, {
             method: 'PATCH',

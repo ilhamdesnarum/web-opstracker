@@ -818,8 +818,8 @@ function App({ currentUser: propCurrentUser, onLogout }) {
 
       // 1. Cek Data Lokal (Supabase & GAS Cache)
       let parsedPelanggan = getCachedData('otas_pelanggan_cache_v15');
-      // Validasi cache pelanggan: total pelanggan riil > 5.000 dan harus memiliki updatedAt. Jika cache stale/tanpa updatedAt, refresh dari Supabase.
-      if (parsedPelanggan && (parsedPelanggan.length < 5000 || !parsedPelanggan.some(p => p.updatedAt))) {
+      // Validasi cache pelanggan: total pelanggan riil > 5.000, memiliki updatedAt, dan sudah menyertakan kolom Tagihan/Paket (namaPaket).
+      if (parsedPelanggan && (parsedPelanggan.length < 5000 || !parsedPelanggan.some(p => p.updatedAt) || !parsedPelanggan.some(p => p.namaPaket))) {
         parsedPelanggan = null;
         setCachedData('otas_pelanggan_cache_v15', null);
       }
@@ -871,6 +871,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
 
       if (!parsedPelanggan || !parsedOdp || !cachedVisit || !cachedDetailPo || !cachedTeknisi || !cachedStation || !cachedWoDispatch || !cachedWoDispatch.length) {
         // Ambil data langsung dari tabel Supabase
+        const pelangganColumnsWithBilling = 'id_pelanggan,nama_pelanggan,nomor_hp,alamat,stasiun,odp,port_odp,latitude,longitude,status_ikr,status_aktivasi,tanggal_registrasi,tgl_ikr,tgl_aktivasi,tanggal_kendala,petugas_aktivasi,petugas_ikr,reporter_kendala,issue_kendala,catatan,kabel_precon,sn_ont,foto_rumah_pelanggan,foto_ont_terpasang,tanggal_berakhir,telat_bayar_hari,nama_paket,harga_paket,kecepatan_paket,masa_berlaku,tgl_bayar,tgl_terbit,tgl_jatuh_tempo,pembayaran_ke,status_pembayaran,no_invoice,total_tagihan,lead_sales,brand_ont,pppoe_username,nama_sales,ikr_partner,tahap_pembangunan,tanggal_dismantle,reason_dismantle,foto_dismantle,created_at,updated_at,catatan_pending,reporter_pending,tanggal_pending,catatan_suspend,reporter_suspend,tanggal_suspend,wo_dismantle,status_partner,history_penggantian_ont';
         const pelangganColumnsWithSuspend = 'id_pelanggan,nama_pelanggan,nomor_hp,alamat,stasiun,odp,port_odp,latitude,longitude,status_ikr,status_aktivasi,tanggal_registrasi,tgl_ikr,tgl_aktivasi,tanggal_kendala,petugas_aktivasi,petugas_ikr,reporter_kendala,issue_kendala,catatan,kabel_precon,sn_ont,foto_rumah_pelanggan,foto_ont_terpasang,tanggal_berakhir,telat_bayar_hari,nama_sales,ikr_partner,tahap_pembangunan,tanggal_dismantle,reason_dismantle,foto_dismantle,created_at,updated_at,catatan_pending,reporter_pending,tanggal_pending,catatan_suspend,reporter_suspend,tanggal_suspend,wo_dismantle,status_partner,history_penggantian_ont';
         const pelangganColumnsWithIkrPartner = 'id_pelanggan,nama_pelanggan,nomor_hp,alamat,stasiun,odp,port_odp,latitude,longitude,status_ikr,status_aktivasi,tanggal_registrasi,tgl_ikr,tgl_aktivasi,tanggal_kendala,petugas_aktivasi,petugas_ikr,reporter_kendala,issue_kendala,catatan,kabel_precon,sn_ont,foto_rumah_pelanggan,foto_ont_terpasang,tanggal_berakhir,telat_bayar_hari,nama_sales,ikr_partner,tahap_pembangunan,tanggal_dismantle,reason_dismantle,foto_dismantle,created_at,updated_at,catatan_pending,reporter_pending,tanggal_pending,wo_dismantle,status_partner';
         const pelangganColumnsWithDismantle = 'id_pelanggan,nama_pelanggan,nomor_hp,alamat,stasiun,odp,port_odp,latitude,longitude,status_ikr,status_aktivasi,tanggal_registrasi,tgl_ikr,tgl_aktivasi,tanggal_kendala,petugas_aktivasi,petugas_ikr,reporter_kendala,issue_kendala,catatan,kabel_precon,sn_ont,foto_rumah_pelanggan,foto_ont_terpasang,tanggal_berakhir,telat_bayar_hari,nama_sales,tahap_pembangunan,tanggal_dismantle,reason_dismantle,foto_dismantle,created_at,updated_at,catatan_pending,reporter_pending,tanggal_pending,wo_dismantle,status_partner';
@@ -879,8 +880,11 @@ function App({ currentUser: propCurrentUser, onLogout }) {
 
         const fetchPelangganSafe = async () => {
           try {
-            return await fetchAllSupabaseData('data_pelanggan', pelangganColumnsWithSuspend, 'id_pelanggan');
-          } catch (_errSuspend) {
+            return await fetchAllSupabaseData('data_pelanggan', pelangganColumnsWithBilling, 'id_pelanggan');
+          } catch (_errBilling) {
+            try {
+              return await fetchAllSupabaseData('data_pelanggan', pelangganColumnsWithSuspend, 'id_pelanggan');
+            } catch (_errSuspend) {
             try {
               return await fetchAllSupabaseData('data_pelanggan', pelangganColumnsWithIkrPartner, 'id_pelanggan');
             } catch (_errIkr) {
@@ -893,6 +897,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
                   return await fetchAllSupabaseData('data_pelanggan', pelangganColumnsBase, 'id_pelanggan');
                 }
               }
+            }
             }
           }
         };
