@@ -239,9 +239,27 @@ function extractPartnerBillingAndDevice(item) {
     : null;
 
   const rawBayarDate = latestBill?.payment_date || tx?.settlement_date || null;
-  const rawPayStatus = latestBill?.payment_status || tx?.payment_status || (c.first_payment_status === 'Sudah bayar' ? 'settle' : null);
+  const isWaitingFirstPay = item.ikr_status === 'waiting-first-payment' || String(c.first_payment_status || '').toLowerCase() === 'belum bayar';
+  const rawPayStatus = latestBill?.payment_status || tx?.payment_status || (c.first_payment_status === 'Sudah bayar' ? 'settle' : (isWaitingFirstPay ? 'Menunggu Pembayaran Pertama' : null));
+
+  const ikrStat = String(item.ikr_status || '').toLowerCase();
+  const subReq = Array.isArray(item.submit_request_ikr_id) && item.submit_request_ikr_id.length > 0 ? item.submit_request_ikr_id[0] : null;
+  const subStat = String(subReq?.status || '').toLowerCase();
+  let partnerStage = null;
+  if (isWaitingFirstPay) {
+    partnerStage = 'Menunggu Pembayaran Pertama';
+  } else if (ikrStat === 'process-activate-internet' || subStat === 'on-progress' || subStat === 'assigned') {
+    partnerStage = 'Proses WO IKR';
+  } else if (ikrStat === 'process-installation' && (subStat === 'pending' || subReq)) {
+    partnerStage = 'Penugasan IKR';
+  } else if (ikrStat.includes('waiting') || String(c.status || '').toLowerCase().includes('waiting')) {
+    partnerStage = 'Menunggu Jadwal Pemasangan';
+  }
+  const ikrPartnerName = c.ikr_partner_id?.name || subReq?.ikr_lead_id?.ikr_partner_id?.name || null;
 
   const out = {};
+  if (partnerStage) out.status_partner = partnerStage;
+  if (ikrPartnerName) out.ikr_partner = String(ikrPartnerName).trim();
   if (pkg?.name) out.nama_paket = String(pkg.name).trim();
   if (rawHarga !== undefined && rawHarga !== null && rawHarga !== '') out.harga_paket = Number(rawHarga);
   if (regPkg?.speed_up_to) out.kecepatan_paket = String(regPkg.speed_up_to).trim();
@@ -339,13 +357,16 @@ export async function syncNewCustomersFast({
     if (id) {
       existingStatusMap.set(id, {
         status_aktivasi: String(p.status_aktivasi || p.aktivasi || '').trim().toUpperCase(),
-        status_ikr: String(p.status_ikr || p.ikr || '').trim().toUpperCase()
+        status_ikr: String(p.status_ikr || p.ikr || '').trim().toUpperCase(),
+        status_partner: String(p.statusPartner || p.status_partner || '').trim(),
+        nama_paket: String(p.namaPaket || p.nama_paket || '').trim()
       });
     }
   });
 
   const newCustomersToInsert = [];
   const customersToUpdateStatus = [];
+  const waitingStageUpdates = [];
   let newActiveCount = 0;
   const pageSize = 10;
 
@@ -392,6 +413,29 @@ export async function syncNewCustomersFast({
 
             if (existingSet.has(idUpper)) {
               encounteredExistingOnThisPage = true;
+              if (newPage <= 2) {
+                const prev = existingStatusMap.get(idUpper);
+                const isPreAct = prev && (prev.status_aktivasi === 'BELUM' || prev.status_aktivasi === 'WAITING' || prev.status_aktivasi === 'PENDING' || prev.status_aktivasi === '');
+                if (isPreAct) {
+                  const { expire_date_bill: _expW, sn_ont_extra: snOntW, ...billingDeviceW } = extractPartnerBillingAndDevice(item);
+                  const newStage = String(billingDeviceW.status_partner || '').trim();
+                  const prevIsCancel = prev.status_partner.toLowerCase() === 'cancel' || prev.status_partner.toLowerCase() === 'dibatalkan';
+                  const stageChanged = newStage && !prevIsCancel && newStage !== prev.status_partner;
+                  const pkgNewlyFilled = Boolean(billingDeviceW.nama_paket) && !prev.nama_paket;
+                  if (stageChanged || pkgNewlyFilled) {
+                    waitingStageUpdates.push({
+                      id_pelanggan: idPelanggan,
+                      ...billingDeviceW,
+                      ...(snOntW ? { sn_ont: snOntW } : {})
+                    });
+                    existingStatusMap.set(idUpper, {
+                      ...prev,
+                      status_partner: newStage || prev.status_partner,
+                      nama_paket: billingDeviceW.nama_paket || prev.nama_paket
+                    });
+                  }
+                }
+              }
             } else {
               const nama = item.name || (item.customer_id ? item.customer_id.name : "");
               const telepon = item.phone_number || (item.customer_id ? item.customer_id.phone_number : "");
@@ -429,7 +473,9 @@ export async function syncNewCustomersFast({
             }
           }
 
-          if (encounteredExistingOnThisPage || items.length < pageSize) {
+          if (encounteredExistingOnThisPage && newPage >= 2) {
+            stopNewPaging = true;
+          } else if (items.length < pageSize) {
             stopNewPaging = true;
           } else {
             newPage++;
@@ -616,6 +662,28 @@ export async function syncNewCustomersFast({
     }
 
     // 2. Perbarui pelanggan lama yang statusnya berubah menjadi aktif
+    if (waitingStageUpdates.length > 0) {
+      const PATCH_BATCH = 20;
+      for (let i = 0; i < waitingStageUpdates.length; i += PATCH_BATCH) {
+        const batch = waitingStageUpdates.slice(i, i + PATCH_BATCH);
+        await Promise.all(batch.map(async (w) => {
+          const { id_pelanggan, ...fields } = w;
+          try {
+            await fetch(`${SUPABASE_URL}/rest/v1/data_pelanggan?id_pelanggan=eq.${encodeURIComponent(id_pelanggan)}`, {
+              method: 'PATCH',
+              headers: {
+                'apikey': SUPABASE_KEY,
+                'Authorization': `Bearer ${SUPABASE_KEY}`,
+                'Content-Type': 'application/json',
+                'Prefer': 'return=minimal'
+              },
+              body: JSON.stringify({ ...fields, updated_at: new Date().toISOString() })
+            });
+          } catch (_e) {}
+        }));
+      }
+    }
+
     if (customersToUpdateStatus.length > 0) {
       if (onProgress) onProgress(`Memperbarui status ${customersToUpdateStatus.length} pelanggan yang baru aktif...`);
 

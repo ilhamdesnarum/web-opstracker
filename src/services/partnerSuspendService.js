@@ -137,14 +137,11 @@ export async function syncSuspendCustomersFast({
   };
 
   try {
-    if (onProgress) onProgress('Menghubungi API Starlite & Vendor Management...');
+    if (onProgress) onProgress('Menghubungi API Starlite (Pelanggan Isolir)...');
 
-    // 1. Tarik halaman pertama Starlite API dan data Vendor Management secara paralel
+    // 1. Tarik halaman pertama Starlite API
     const firstUrl = `${partnerBaseUrl}/customer/suspend?page=1&page_size=10&sort_order=DESC&status=suspend`;
-    const [firstRes, fuMap] = await Promise.all([
-      fetch(firstUrl, { headers, signal: AbortSignal.timeout(25000) }),
-      fetchVendorManagementFollowUps()
-    ]);
+    const firstRes = await fetch(firstUrl, { headers, signal: AbortSignal.timeout(25000) });
 
     if (!firstRes.ok) {
       throw new Error(`API Partner mengembalikan status HTTP ${firstRes.status}`);
@@ -217,9 +214,42 @@ export async function syncSuspendCustomersFast({
         ? Number(item.count_late_payment_days)
         : null;
 
+      const c = (item?.customer_id && typeof item.customer_id === 'object') ? item.customer_id : item;
+      let latestBill = null;
+      if (Array.isArray(c?.billing_id) && c.billing_id.length > 0) {
+        const validBills = c.billing_id.filter(Boolean);
+        validBills.sort((a, b) => {
+          const numDiff = Number(b.billing_number || 0) - Number(a.billing_number || 0);
+          if (numDiff !== 0) return numDiff;
+          return String(b.billing_date || b.expire_date || '').localeCompare(String(a.billing_date || a.expire_date || ''));
+        });
+        latestBill = validBills[0] || null;
+      }
+      const regPkg = c?.regional_package_id || latestBill?.regional_package_id || null;
+      const pkg = latestBill?.package_id || regPkg?.package_id || null;
+      const rawHarga = regPkg?.price ?? latestBill?.amount;
+      const rawTotal = latestBill?.grand_total ?? rawHarga;
+      const ontFirst = Array.isArray(c?.ont_id) && c.ont_id.length > 0 ? c.ont_id[0] : null;
+      const billingExtra = {};
+      if (pkg?.name) billingExtra.nama_paket = String(pkg.name).trim();
+      if (rawHarga !== undefined && rawHarga !== null && rawHarga !== '') billingExtra.harga_paket = Number(rawHarga);
+      if (regPkg?.speed_up_to) billingExtra.kecepatan_paket = String(regPkg.speed_up_to).trim();
+      if (regPkg?.duration !== undefined && regPkg?.duration !== null && regPkg?.duration !== '') billingExtra.masa_berlaku = Number(regPkg.duration);
+      if (latestBill?.payment_date) billingExtra.tgl_bayar = String(latestBill.payment_date).slice(0, 10);
+      if (latestBill?.billing_date) billingExtra.tgl_terbit = String(latestBill.billing_date).slice(0, 10);
+      if (latestBill?.due_date) billingExtra.tgl_jatuh_tempo = String(latestBill.due_date).slice(0, 10);
+      if (latestBill?.expire_date) billingExtra.tanggal_berakhir = String(latestBill.expire_date).slice(0, 10);
+      if (latestBill?.billing_number !== undefined && latestBill?.billing_number !== null && latestBill?.billing_number !== '') billingExtra.pembayaran_ke = Number(latestBill.billing_number);
+      if (latestBill?.billing_invoice) billingExtra.no_invoice = String(latestBill.billing_invoice).trim();
+      if (rawTotal !== undefined && rawTotal !== null && rawTotal !== '') billingExtra.total_tagihan = Number(rawTotal);
+      if (c?.sales_id?.parent_id?.name) billingExtra.lead_sales = String(c.sales_id.parent_id.name).trim();
+      if (ontFirst?.brand) billingExtra.brand_ont = String(ontFirst.brand).trim();
+      if (c?.user_ppoe_id?.username) billingExtra.pppoe_username = String(c.user_ppoe_id.username).trim();
+
       activeIsolirMap.set(idUpper, {
         idPelanggan: String(rawId).trim(),
-        lateDays: lateDays
+        lateDays: lateDays,
+        billingExtra
       });
     });
 
@@ -253,54 +283,39 @@ export async function syncSuspendCustomersFast({
 
         let hasChange = (curAktivasi !== 'SUSPEND' || curLate !== apiData.lateDays);
 
-        // Cek apakah ada catatan follow-up di Vendor Management untuk pelanggan ini
-        const fu = fuMap.get(idUpper);
-        if (fu) {
-          const newNote = formatFuNote(fu);
-          const newRep = fu.pic || '';
-          const newDate = formatWibDate(fu.ts);
+        const ex = apiData.billingExtra || {};
+        if (Object.keys(ex).length > 0 && (
+          (!local.namaPaket && ex.nama_paket) ||
+          (!local.tglBayar && ex.tgl_bayar) ||
+          (!local.pembayaranKe && ex.pembayaran_ke) ||
+          (!local.tanggalBerakhir && ex.tanggal_berakhir)
+        )) {
+          updatePayload.billingExtra = ex;
+          hasChange = true;
+        }
 
-          const curNote = String(local.catatanSuspend || local.catatan_suspend || '').trim();
-          const curRep = String(local.reporterSuspend || local.reporter_suspend || '').trim();
+        // Pertahankan catatan follow-up dari database OpsTracker; bersihkan jika reporter_suspend keliru menyimpan nama sales/stasiun
+        const curNote = String(local.catatanSuspend || local.catatan_suspend || '').trim();
+        const curRep = String(local.reporterSuspend || local.reporter_suspend || '').trim();
+        const salesName = String(local.namaSales || local.nama_sales || '').trim();
+        const isSalesName = curRep && (
+          curRep.toLowerCase() === salesName.toLowerCase() ||
+          curRep.toLowerCase() === `cs ${salesName.toLowerCase()}` ||
+          curRep.toLowerCase().startsWith('cs ') ||
+          curRep.toLowerCase().startsWith('desa ') ||
+          curRep.toLowerCase().startsWith('bumdes ')
+        );
 
-          // Jika catatan atau reporter berbeda, perbarui
-          if (curNote !== newNote || curRep !== newRep) {
-            updatePayload.catatan_suspend = newNote;
-            updatePayload.reporter_suspend = newRep;
-            updatePayload.tanggal_suspend = newDate;
-            hasChange = true;
-            followUpCount++;
-          } else {
-            // Sertakan data lama agar state lokal tetap lengkap
-            updatePayload.catatan_suspend = curNote;
-            updatePayload.reporter_suspend = curRep;
-            updatePayload.tanggal_suspend = local.tanggalSuspend || local.tanggal_suspend || newDate;
-          }
-        } else {
-          // Jika belum ada di Vendor Management:
-          // Bersihkan jika reporter_suspend keliru menyimpan nama sales/stasiun
-          const curNote = String(local.catatanSuspend || local.catatan_suspend || '').trim();
-          const curRep = String(local.reporterSuspend || local.reporter_suspend || '').trim();
-          const salesName = String(local.namaSales || local.nama_sales || '').trim();
-          const isSalesName = curRep && (
-            curRep.toLowerCase() === salesName.toLowerCase() ||
-            curRep.toLowerCase() === `cs ${salesName.toLowerCase()}` ||
-            curRep.toLowerCase().startsWith('cs ') ||
-            curRep.toLowerCase().startsWith('desa ') ||
-            curRep.toLowerCase().startsWith('bumdes ')
-          );
+        if (isSalesName) {
+          updatePayload.reporter_suspend = null;
+          hasChange = true;
+        } else if (curRep) {
+          updatePayload.reporter_suspend = curRep;
+        }
 
-          if (isSalesName) {
-            updatePayload.reporter_suspend = null;
-            hasChange = true;
-          } else if (curRep) {
-            updatePayload.reporter_suspend = curRep;
-          }
-
-          if (curNote) {
-            updatePayload.catatan_suspend = curNote;
-            updatePayload.tanggal_suspend = local.tanggalSuspend || local.tanggal_suspend;
-          }
+        if (curNote) {
+          updatePayload.catatan_suspend = curNote;
+          updatePayload.tanggal_suspend = local.tanggalSuspend || local.tanggal_suspend;
         }
 
         if (hasChange) {
@@ -347,6 +362,9 @@ export async function syncSuspendCustomersFast({
             if (item.catatan_suspend !== undefined) updateFields.catatan_suspend = item.catatan_suspend;
             if (item.reporter_suspend !== undefined) updateFields.reporter_suspend = item.reporter_suspend;
             if (item.tanggal_suspend !== undefined) updateFields.tanggal_suspend = cleanDbDate(item.tanggal_suspend);
+            if (item.billingExtra && typeof item.billingExtra === 'object') {
+              Object.assign(updateFields, item.billingExtra);
+            }
 
             return supabase.from('data_pelanggan').update(updateFields).eq('id_pelanggan', item.id_pelanggan);
           })

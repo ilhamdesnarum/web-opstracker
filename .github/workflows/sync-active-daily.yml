@@ -1,0 +1,36 @@
+name: Sinkronisasi Harian Pelanggan Aktif (Tagihan & Paket)
+
+on:
+  schedule:
+    # Jalan otomatis setiap hari pukul 02:00 WIB (19:00 UTC)
+    - cron: '0 19 * * *'
+  workflow_dispatch:
+    inputs:
+      stations:
+        description: 'Daftar stasiun dipisah koma (atau ALL)'
+        required: false
+        default: 'ALL'
+
+jobs:
+  sync-active-customers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Jalankan sync_active.js
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          STARLITE_PARTNER_TOKEN: ${{ secrets.STARLITE_PARTNER_TOKEN }}
+          STARLITE_PARTNER_COOKIE: ${{ secrets.STARLITE_PARTNER_COOKIE }}
+          SYNC_STATIONS: ${{ github.event.inputs.stations || 'ALL' }}
+        run: node scripts/sync_active.js
+

@@ -112,6 +112,34 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
   const [isSyncingBroadcast, setIsSyncingBroadcast] = useState(false);
   const [broadcastSyncTime, setBroadcastSyncTime] = useState(null);
   const [broadcastVersion, setBroadcastVersion] = useState(0);
+  const [waitingActivityMap, setWaitingActivityMap] = useState(() => new Map());
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadWaitingActivity = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('activity_logs')
+          .select('created_at,username,user_name,action,metadata')
+          .in('action', ['UPDATE_PELANGGAN', 'TAMBAH_PELANGGAN'])
+          .order('created_at', { ascending: false })
+          .limit(500);
+        if (cancelled || error || !Array.isArray(data)) return;
+        const map = new Map();
+        for (const row of data) {
+          const idPel = String(row?.metadata?.idPelanggan || '').trim().toUpperCase();
+          if (!idPel || map.has(idPel)) continue;
+          const actorName = String(row.user_name || row.username || '').trim();
+          if (actorName || row.created_at) {
+            map.set(idPel, { user: actorName || '-', date: row.created_at || '' });
+          }
+        }
+        setWaitingActivityMap(map);
+      } catch (_e) {}
+    };
+    loadWaitingActivity();
+    return () => { cancelled = true; };
+  }, [pelangganData]);
 
   const triggerBroadcastSync = async (force = false) => {
     setIsSyncingBroadcast(true);
@@ -1579,18 +1607,12 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                 ) : (
                   <span className="inline-flex items-center gap-1.5 text-[10px] font-bold text-orange-900 bg-orange-100/90 px-2 py-0.5 rounded-md border border-orange-300/80">
                     <span className="w-1.5 h-1.5 rounded-full bg-orange-600"></span>
-                    <span>Tersinkron: {suspendCounts.followedUp} Follow Up</span>
-                    {suspendBroadcastCounts.broadcasted > 0 && (
-                      <>
-                        <span className="text-orange-400">•</span>
-                        <span>{suspendBroadcastCounts.broadcasted} Broadcast CS</span>
-                      </>
-                    )}
+                    <span>Sudah Follow Up: {suspendCounts.followedUp}</span>
                   </span>
                 )}
               </div>
               <p className="text-[10px] sm:text-xs text-orange-800/80 mt-0.5">
-                Monitoring pelanggan isolir yang sudah di-follow up atau belum di Vendor Management.
+                Monitoring pelanggan isolir berdasarkan status follow up di database OpsTracker.
               </p>
             </div>
           </div>
@@ -1634,33 +1656,16 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                 {suspendCounts.notFollowedUp}
               </span>
             </button>
-            <button
-              type="button"
-              onClick={() => setSuspendFollowUpFilter('WITH_BROADCAST')}
-              className={`h-8 px-3 rounded-lg text-xs font-bold transition-all inline-flex items-center gap-1.5 cursor-pointer ${suspendFollowUpFilter === 'WITH_BROADCAST'
-                ? 'bg-orange-600 text-white shadow-xs'
-                : 'bg-white text-blue-900 border border-blue-200 hover:bg-blue-50'}`}
-              title="Filter pelanggan isolir (suspend) yang memiliki riwayat broadcast CS Starlite Pusat"
-            >
-              <Icon name="send" size={11} className={suspendFollowUpFilter === 'WITH_BROADCAST' ? 'text-white' : 'text-blue-600'} />
-              <span>Broadcast CS</span>
-              <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold leading-none ${suspendFollowUpFilter === 'WITH_BROADCAST' ? 'bg-orange-700 text-white' : 'bg-blue-100 text-blue-800'}`}>
-                {suspendBroadcastCounts.broadcasted}
-              </span>
-            </button>
 
-            {/* Tombol sinkron cepat status isolir & riwayat broadcast CS Pusat */}
+            {/* Tombol sinkron cepat status isolir */}
             <button
               type="button"
-              onClick={() => {
-                triggerSuspendSync(true);
-                triggerBroadcastSync(true);
-              }}
-              disabled={isSyncingSuspend || isSyncingBroadcast}
+              onClick={() => triggerSuspendSync(true)}
+              disabled={isSyncingSuspend}
               className="h-8 w-8 inline-flex items-center justify-center rounded-lg bg-white hover:bg-orange-100/80 text-orange-900 border border-orange-300 transition-all cursor-pointer disabled:opacity-50 shrink-0 shadow-2xs"
-              title="Sinkronkan ulang status Isolir & riwayat broadcast CS Pusat sekarang"
+              title="Sinkronkan ulang status Isolir sekarang"
             >
-              <Icon name="refresh-cw" size={13} className={(isSyncingSuspend || isSyncingBroadcast) ? 'animate-spin text-orange-700' : 'text-orange-700'} />
+              <Icon name="refresh-cw" size={13} className={isSyncingSuspend ? 'animate-spin text-orange-700' : 'text-orange-700'} />
             </button>
           </div>
         </div>
@@ -1687,12 +1692,6 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                   <span className="inline-flex items-center gap-1.5 text-[10px] font-bold text-amber-900 bg-amber-100/90 px-2 py-0.5 rounded-md border border-amber-300/80">
                     <span className="w-1.5 h-1.5 rounded-full bg-amber-600"></span>
                     <span>Tersinkron: {dismantleCounts.withWo} WO Aktif</span>
-                    {dismantleBroadcastCounts.broadcasted > 0 && (
-                      <>
-                        <span className="text-amber-500">•</span>
-                        <span>{dismantleBroadcastCounts.broadcasted} Broadcast CS</span>
-                      </>
-                    )}
                   </span>
                 ) : null}
               </div>
@@ -1741,33 +1740,16 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                 {dismantleCounts.withoutWo}
               </span>
             </button>
-            <button
-              type="button"
-              onClick={() => setDismantleWoFilter('WITH_BROADCAST')}
-              className={`h-8 px-3 rounded-lg text-xs font-bold transition-all inline-flex items-center gap-1.5 cursor-pointer ${dismantleWoFilter === 'WITH_BROADCAST'
-                ? 'bg-amber-600 text-white shadow-xs'
-                : 'bg-white text-blue-900 border border-blue-200 hover:bg-blue-50'}`}
-              title="Filter pelanggan Ready To Dismantle yang memiliki riwayat broadcast CS Starlite Pusat"
-            >
-              <Icon name="send" size={11} className={dismantleWoFilter === 'WITH_BROADCAST' ? 'text-white' : 'text-blue-600'} />
-              <span>Broadcast CS</span>
-              <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold leading-none ${dismantleWoFilter === 'WITH_BROADCAST' ? 'bg-amber-700 text-white' : 'bg-blue-100 text-blue-800'}`}>
-                {dismantleBroadcastCounts.broadcasted}
-              </span>
-            </button>
 
-            {/* Tombol sinkron cepat WO Dismantle & riwayat broadcast CS Pusat */}
+            {/* Tombol sinkron cepat WO Dismantle */}
             <button
               type="button"
-              onClick={() => {
-                triggerDismantleSync(true);
-                triggerBroadcastSync(true);
-              }}
-              disabled={isSyncingDismantle || isSyncingBroadcast}
+              onClick={() => triggerDismantleSync(true)}
+              disabled={isSyncingDismantle}
               className="h-8 w-8 inline-flex items-center justify-center rounded-lg bg-white hover:bg-amber-100/80 text-amber-800 border border-amber-300 transition-all cursor-pointer disabled:opacity-50 shrink-0 shadow-2xs"
-              title="Sinkronkan ulang WO Dismantle & riwayat broadcast CS Pusat sekarang"
+              title="Sinkronkan ulang WO Dismantle sekarang"
             >
-              <Icon name="refresh-cw" size={13} className={(isSyncingDismantle || isSyncingBroadcast) ? 'animate-spin text-amber-700' : ''} />
+              <Icon name="refresh-cw" size={13} className={isSyncingDismantle ? 'animate-spin text-amber-700' : ''} />
             </button>
           </div>
         </div>
@@ -2483,26 +2465,6 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                     <span className={`px-2 py-0.5 rounded-full text-[8px] font-bold uppercase tracking-wider border ${statusColor}`}>
                       {displayStatusStr === 'READY TO DISMANTLE' ? 'DISMANTLE' : displayStatusStr}
                     </span>
-                    {(() => {
-                      if (displayStatusStr !== 'SUSPEND' && displayStatusStr !== 'READY TO DISMANTLE') return null;
-                      const custPhone = item.nomorHp || item.telepon || item.nomor_hp || item.kontak || item.noHp;
-                      const bc = getCustomerBroadcastSummary(custPhone);
-                      if (!bc) return null;
-                      return (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedBroadcastItem({ customer: item, broadcast: bc });
-                          }}
-                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[8px] font-bold transition-all border shadow-2xs cursor-pointer select-none ${bc.badgeClass}`}
-                          title={`Broadcast CS Pusat: ${bc.outcomeLabel} (${bc.agent || 'CS Pusat'}) - Klik untuk lihat detail riwayat`}
-                        >
-                          <Icon name={bc.icon || 'message-square'} size={8} />
-                          <span>{bc.shortLabel || bc.outcomeLabel}</span>
-                        </button>
-                      );
-                    })()}
                   </div>
                 </div>
 
@@ -3070,20 +3032,6 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                     {/* 2. INFORMASI PELANGGAN */}
                     <td className="px-3 py-3 min-w-[185px] max-w-[230px] align-top">
                       <div className="flex flex-col gap-0.5">
-                        {((String(item.statusPartner || '').toLowerCase() === 'cancel' || String(item.statusPartner || '').toLowerCase() === 'dibatalkan') || getWoDismantleInfo(item)?.hasWo) && (
-                          <div className="flex items-center gap-1 flex-wrap mb-0.5">
-                            {(String(item.statusPartner || '').toLowerCase() === 'cancel' || String(item.statusPartner || '').toLowerCase() === 'dibatalkan') && (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-bold bg-[#e02424] text-white shadow-2xs tracking-wide">
-                                Dibatalkan
-                              </span>
-                            )}
-                            {getWoDismantleInfo(item)?.hasWo && (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-bold bg-[#8657f1] text-white shadow-2xs tracking-wide">
-                                Sedang Diambil
-                              </span>
-                            )}
-                          </div>
-                        )}
                         <div className="flex items-center gap-1">
                           <span className="font-mono font-bold text-slate-700 text-xs" title={item.idPelanggan}>{item.idPelanggan || '-'}</span>
                           {renderCopyBtn(item.idPelanggan, `id-${item.idPelanggan || idx}`, 'Salin ID')}
@@ -3206,7 +3154,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                         )}
                         {item.tglBayar && (
                           <div>
-                            <span className="text-slate-400">Tgl Bayar: </span>
+                            <span className="text-slate-400">{(displayStatusStr.includes('AKTIF') || displayStatusStr === 'DONE') ? 'Tgl Bayar: ' : 'Bayar Terakhir: '}</span>
                             <span className="text-slate-700 font-medium">{formatDateDisplay(item.tglBayar)}</span>
                           </div>
                         )}
@@ -3216,21 +3164,110 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                             {getExpDateDisplay(item) || formatDateDisplay(item.tanggalBerakhir) || '-'}
                           </span>
                         </div>
-                        {(item.pembayaranKe || item.statusPembayaran || Number(item.telatBayarHari) > 0) && (
-                          <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                            {item.statusPembayaran && (
-                              <span className={`text-[10px] font-semibold ${String(item.statusPembayaran).toLowerCase() === 'settle' ? 'text-emerald-600' : 'text-amber-600'}`}>
-                                {String(item.statusPembayaran).toLowerCase() === 'settle' ? 'Lunas' : toProperCase(item.statusPembayaran)}
-                              </span>
-                            )}
-                            {item.pembayaranKe ? (
-                              <span className="text-[10px] text-slate-400">• Ke-{item.pembayaranKe}</span>
-                            ) : null}
-                            {Number(item.telatBayarHari) > 0 && (
-                              <span className="text-[10px] font-bold text-rose-600">• Telat {item.telatBayarHari}h</span>
-                            )}
-                          </div>
-                        )}
+                        {(() => {
+                          const sp = String(item.statusPartner || '').trim();
+                          const spLower = sp.toLowerCase();
+                          const isDibatalkan = spLower === 'cancel' || spLower === 'dibatalkan';
+                          const isPreActivationStage = displayStatusStr === 'WAITING' || displayStatusStr === 'PENDING' || displayStatusStr === 'KENDALA';
+                          const isWaitingStage = sp && !isDibatalkan && !spLower.includes('menunggu pembayaran') && !displayStatusStr.includes('AKTIF') && displayStatusStr !== 'DONE';
+
+                          if (isDibatalkan) {
+                            return (
+                              <div className="mt-1">
+                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold border bg-[#e02424] text-white border-transparent">
+                                  Dibatalkan
+                                </span>
+                              </div>
+                            );
+                          }
+
+                          if (isPreActivationStage) {
+                            const payStatLower = String(item.statusPembayaran || '').toLowerCase();
+                            const waitingLabel = isWaitingStage
+                              ? sp
+                              : ((payStatLower.includes('menunggu pembayaran') || payStatLower === 'waiting-first-payment')
+                                  ? 'Menunggu Pembayaran Pertama'
+                                  : '');
+                            if (!waitingLabel) return null;
+                            const waitingBadgeClass = spLower.includes('proses wo')
+                              ? 'bg-[#158028] text-white border-transparent'
+                              : (spLower.includes('penugasan')
+                                  ? 'bg-[#8657f1] text-white border-transparent'
+                                  : 'bg-[#0070d2] text-white border-transparent');
+                            return (
+                              <div className="mt-1">
+                                <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold border ${waitingBadgeClass}`}>
+                                  {waitingLabel}
+                                </span>
+                              </div>
+                            );
+                          }
+
+                          const isSedangDiambil = Boolean(getWoDismantleInfo(item)?.hasWo);
+                          const isSudahDiambil = displayStatusStr === 'DISMANTLED';
+                          const isSuspendMenungguBayar = displayStatusStr === 'SUSPEND';
+                          const hasPayRow = Boolean(item.pembayaranKe || (item.statusPembayaran && (displayStatusStr.includes('AKTIF') || displayStatusStr === 'DONE')) || (Number(item.telatBayarHari) > 0 && displayStatusStr !== 'SUSPEND'));
+                          if (!hasPayRow && !isWaitingStage && !isSedangDiambil && !isSudahDiambil && !isSuspendMenungguBayar) return null;
+                          return (
+                            <div className="flex flex-col gap-0.5 mt-0.5">
+                              {hasPayRow && (
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  {item.statusPembayaran && (displayStatusStr.includes('AKTIF') || displayStatusStr === 'DONE') && (
+                                    <span className={`text-[10px] font-semibold ${
+                                      String(item.statusPembayaran).toLowerCase() === 'settle'
+                                        ? 'text-emerald-600'
+                                        : (String(item.statusPembayaran).toLowerCase().includes('menunggu pembayaran') || String(item.statusPembayaran).toLowerCase() === 'waiting-first-payment'
+                                            ? 'text-blue-600'
+                                            : 'text-amber-600')
+                                    }`}>
+                                      {String(item.statusPembayaran).toLowerCase() === 'settle'
+                                        ? 'Lunas'
+                                        : (String(item.statusPembayaran).toLowerCase() === 'waiting-first-payment'
+                                            ? 'Menunggu Pembayaran Pertama'
+                                            : toProperCase(item.statusPembayaran))}
+                                    </span>
+                                  )}
+                                  {item.pembayaranKe && (displayStatusStr.includes('AKTIF') || displayStatusStr === 'DONE' || displayStatusStr === 'SUSPEND' || displayStatusStr.includes('DISMANTLE')) && !String(item.statusPembayaran || '').toLowerCase().includes('menunggu pembayaran') && String(item.statusPembayaran || '').toLowerCase() !== 'waiting-first-payment' ? (
+                                    <span className="text-[10.5px] text-slate-400">Pembayaran ke: <span className="text-slate-700 font-medium">{item.pembayaranKe}</span></span>
+                                  ) : null}
+                                  {Number(item.telatBayarHari) > 0 && displayStatusStr !== 'SUSPEND' && (
+                                    <span className="text-[10.5px] font-bold text-rose-600">Telat {item.telatBayarHari} Hari</span>
+                                  )}
+                                </div>
+                              )}
+                              {isSedangDiambil && (
+                                <div className="mt-1">
+                                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold border bg-[#8657f1] text-white border-transparent">
+                                    Perangkat Sedang Diambil
+                                  </span>
+                                </div>
+                              )}
+                              {isSudahDiambil && (
+                                <div className="mt-1">
+                                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold border bg-[#0070d2] text-white border-transparent">
+                                    Perangkat Sudah Diambil
+                                  </span>
+                                </div>
+                              )}
+                              {isSuspendMenungguBayar && (
+                                <div className="mt-1">
+                                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold border bg-[#c2670a] text-white border-transparent">
+                                    Menunggu Pembayaran
+                                  </span>
+                                </div>
+                              )}
+                              {isWaitingStage && (
+                                <div className="text-[10.5px] leading-tight">
+                                  <span className={`font-semibold ${
+                                    spLower.includes('proses wo') ? 'text-emerald-600' : (spLower.includes('penugasan') ? 'text-violet-600' : 'text-blue-600')
+                                  }`}>
+                                    {sp}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     </td>
 
@@ -3267,72 +3304,10 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                             </span>
                           )}
 
-                          {/* TOMBOL BROADCAST CS PUSAT (Untuk Suspend & Ready to Dismantle) */}
-                          {(() => {
-                            if (displayStatusStr !== 'SUSPEND' && displayStatusStr !== 'READY TO DISMANTLE') return null;
-                            const custPhone = item.nomorHp || item.telepon || item.nomor_hp || item.kontak || item.noHp;
-                            const bc = getCustomerBroadcastSummary(custPhone);
-                            if (!bc) return null;
-                            return (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setSelectedBroadcastItem({ customer: item, broadcast: bc });
-                                }}
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold transition-all border cursor-pointer select-none hover:opacity-90 ${bc.badgeClass}`}
-                                title={`Broadcast CS Pusat: ${bc.outcomeLabel} (${bc.agent || 'CS Pusat'}) - Klik untuk lihat detail riwayat`}
-                              >
-                                <Icon name={bc.icon || 'message-square'} size={9} />
-                                <span>{bc.shortLabel || bc.outcomeLabel}</span>
-                              </button>
-                            );
-                          })()}
-
-                          {/* TOMBOL COPY REMINDER UNTUK PELANGGAN SUSPEND */}
-                          {displayStatusStr === 'SUSPEND' && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleCopySuspendReminder(item);
-                              }}
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold transition-all border cursor-pointer select-none ${copiedSuspendId === item.idPelanggan
-                                ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                                : 'bg-white hover:bg-orange-50 text-orange-800 border-orange-300 hover:border-orange-400'
-                                }`}
-                              title="Salin kalimat reminder follow up isolir untuk WhatsApp"
-                            >
-                              <Icon
-                                name={copiedSuspendId === item.idPelanggan ? 'check' : 'copy'}
-                                size={9}
-                                className={copiedSuspendId === item.idPelanggan ? 'text-emerald-700' : 'text-orange-600'}
-                              />
-                              <span>{copiedSuspendId === item.idPelanggan ? 'Tersalin!' : 'Reminder'}</span>
-                            </button>
-                          )}
-
-                          {/* TOMBOL COPY REMINDER UNTUK PELANGGAN READY TO DISMANTLE */}
-                          {displayStatusStr === 'READY TO DISMANTLE' && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleCopyDismantleReminder(item);
-                              }}
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold transition-all border cursor-pointer select-none ${copiedDismantleId === item.idPelanggan
-                                ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                                : 'bg-white hover:bg-amber-50 text-amber-900 border-amber-300 hover:border-amber-400'
-                                }`}
-                              title="Salin kalimat konfirmasi penarikan perangkat dismantle untuk WhatsApp"
-                            >
-                              <Icon
-                                name={copiedDismantleId === item.idPelanggan ? 'check' : 'copy'}
-                                size={9}
-                                className={copiedDismantleId === item.idPelanggan ? 'text-emerald-700' : 'text-amber-700'}
-                              />
-                              <span>{copiedDismantleId === item.idPelanggan ? 'Tersalin!' : 'Reminder'}</span>
-                            </button>
+                          {displayStatusStr === 'SUSPEND' && Number(item.telatBayarHari) > 0 && (
+                            <span className="text-[10px] font-semibold text-rose-600" title={`Telat bayar ${item.telatBayarHari} hari`}>
+                              {item.telatBayarHari} Hari
+                            </span>
                           )}
 
                           {/* ACTIVE WO DISPATCH */}
@@ -3386,27 +3361,27 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                             metaUser = dismantleRep || '-';
                             metaDate = formatDateDisplay(dismantleDate);
                             label = 'Alasan';
-                          } else if (displayStatusStr === 'SUSPEND') {
+                          } else if (displayStatusStr === 'SUSPEND' || displayStatusStr === 'READY TO DISMANTLE') {
                             const { note: suspendReminderNote, reporter: repSuspendRaw, date: suspendReminderDate } = extractSuspendData(item);
                             const hasReminder = Boolean(suspendReminderNote) && suspendReminderNote !== 'Belum ada catatan reminder';
                             noteText = hasReminder ? suspendReminderNote : 'Belum ada catatan reminder';
                             metaUser = (hasReminder && repSuspendRaw) ? repSuspendRaw : '-';
                             metaDate = (hasReminder && suspendReminderDate) ? formatDateDisplay(suspendReminderDate) : '';
                             label = 'Follow Up';
-                          } else if (displayStatusStr === 'READY TO DISMANTLE') {
-                            const woDismantle = getWoDismantleInfo(item);
-                            const isSudahRilisWo = Boolean(woDismantle?.hasWo);
-                            noteText = isSudahRilisWo ? `Sudah Rilis WO${woDismantle.teknisi ? ` (${woDismantle.teknisi})` : ''}` : 'Belum Rilis WO';
-                            metaUser = isSudahRilisWo ? (woDismantle.teknisi || '-') : '';
-                            metaDateLabel = 'Exp';
-                            metaDate = getExpDateDisplay(item) || '';
-                            label = 'WO';
                           } else {
-                            metaUser = item.petugasIkr || item.petugasAktivasi || '';
-                            metaDate = '';
                             const rawNoteWaiting = item.catatanWaiting || (item.catatan && item.catatan !== item.alamat ? item.catatan : '');
                             noteText = rawNoteWaiting ? String(rawNoteWaiting).trim() : '';
                             label = 'Catatan';
+                            const actLog = waitingActivityMap.get(String(item.idPelanggan || '').trim().toUpperCase());
+                            const waitingUser = actLog?.user || item.petugasIkr || item.petugasAktivasi || item.reporterPending || item.reporterKendala || '';
+                            if (noteText || waitingUser) {
+                              metaUser = waitingUser || '-';
+                              metaDateLabel = 'Tgl';
+                              metaDate = formatDateDisplay(actLog?.date || item.updatedAt || item.createdAt || '');
+                            } else {
+                              metaUser = '';
+                              metaDate = '';
+                            }
                           }
 
                           return (
