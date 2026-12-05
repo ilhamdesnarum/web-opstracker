@@ -145,6 +145,19 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
   const initialKendalaInfo = useMemo(() => extractKendalaData(data), [data]);
   const initialSuspendInfo = useMemo(() => extractSuspendData(data), [data]);
 
+  const resolveInitialAktivasi = () => {
+    if (type === 'add') return data?.aktivasi || '';
+    const globalStat = String(getGlobalStatusStr(data || {})).trim().toUpperCase();
+    if (globalStat === 'PENDING') return 'Pending';
+    if (globalStat.includes('KENDALA')) return 'Kendala';
+    if (globalStat === 'SUSPEND') return 'Suspend';
+    if (globalStat === 'READY TO DISMANTLE' || globalStat === 'DISMANTLING') return 'Ready To Dismantle';
+    if (globalStat === 'DISMANTLED' || globalStat === 'DISMANTLE') return 'Dismantled';
+    if (globalStat === 'AKTIF' || globalStat === 'DONE') return 'Sudah';
+    if (globalStat.includes('WAITING')) return 'Belum';
+    return data?.aktivasi || '';
+  };
+
   const [formData, setFormData] = useState({
     idPelanggan: data?.idPelanggan || '',
     namaPelanggan: data?.namaPelanggan || '',
@@ -159,7 +172,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
     snOnt: data?.snOnt || '',
     latitude: data?.latitude || '',
     longitude: data?.longitude || '',
-    aktivasi: data?.aktivasi || '',
+    aktivasi: resolveInitialAktivasi(),
     catatan: data?.catatan || '', // Field Catatan Pelanggan Baru
     catatanPending: data?.catatanPending || (String(getGlobalStatusStr(data || {})).toUpperCase() === 'PENDING' ? (data?.issueKendala || initialPendingInfo.note || '') : ''),
     catatanWaiting: data?.catatanWaiting || (String(getGlobalStatusStr(data || {})).toUpperCase() === 'WAITING' ? (data?.catatan || '') : ''),
@@ -633,8 +646,8 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
   }, [isStatusOpen, updateStatusDropdownPos]);
 
   const statusOptions = [
-    { value: 'Sudah', label: 'Aktif (Sudah)', bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-200', icon: 'check-circle' },
-    { value: 'Belum', label: 'Waiting (Belum Aktif)', bg: 'bg-amber-50', text: 'text-amber-700', border: 'border-amber-200', icon: 'clock' },
+    { value: 'Sudah', label: 'Aktif', bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-200', icon: 'check-circle' },
+    { value: 'Belum', label: 'Waiting', bg: 'bg-amber-50', text: 'text-amber-700', border: 'border-amber-200', icon: 'clock' },
     { value: 'Pending', label: 'Pending', bg: 'bg-blue-50', text: 'text-blue-700', border: 'border-blue-200', icon: 'hourglass' },
     { value: 'Suspend', label: 'Suspend', bg: 'bg-orange-50', text: 'text-orange-600', border: 'border-orange-200', icon: 'pause-circle' },
     { value: 'Ready To Dismantle', label: 'Ready To Dismantle', bg: 'bg-orange-50', text: 'text-orange-800', border: 'border-orange-200', icon: 'alert-triangle' },
@@ -918,6 +931,12 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
         )}
       </div>
     );
+  };
+
+  const autoResizeTextarea = (el) => {
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
   };
 
   const handleInputChange = (e) => {
@@ -2108,8 +2127,8 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                   <textarea rows="2" name="alamat" value={formData.alamat} onChange={handleInputChange} disabled={isSaving} className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50 resize-y"></textarea>
                 </div>
 
-                {/* 6. ODP & Port (DISEMBUNYIKAN SAAT TAMBAH BARU) */}
-                {type !== 'add' && (
+                {/* 6. ODP & Port (DISEMBUNYIKAN SAAT TAMBAH BARU ATAU STATUS WAITING / PENDING) */}
+                {type !== 'add' && !['WAITING', 'PENDING'].includes(currentNormStatus) && (
                   <>
                     <div>
                       <div className="flex items-center justify-between mb-1.5">
@@ -2174,102 +2193,137 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                   <textarea rows="2" name="catatan" value={formData.catatan} onChange={handleInputChange} disabled={isSaving} placeholder="Opsional: Tulis catatan administratif..." className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50 resize-y"></textarea>
                 </div>
 
-                {/* 8B. CATATAN KHUSUS STATUS (WAITING, PENDING, ATAU KENDALA) */}
-                {type !== 'add' && (
+                {/* 8C. FIELD OPERASIONAL DINAMIS UNTUK STATUS AKTIF/LAINNYA */}
+                {type !== 'add' && !['WAITING', 'PENDING', 'KENDALA'].includes(currentNormStatus) && (
                   <>
-                    {/* HANYA MUNCUL JIKA STATUS WAITING */}
-                    {currentNormStatus === 'WAITING' && (
-                      <div className="md:col-span-2 animate-fade">
-                        <label className="text-[11px] font-bold text-amber-700 mb-1.5 flex items-center gap-1.5 uppercase tracking-wider">
-                          <Icon name="clock" size={13} className="text-amber-600" /> Catatan Update Waiting
-                        </label>
-                        <textarea
-                          rows="2"
-                          name="catatanWaiting"
-                          value={formData.catatanWaiting || ''}
-                          onChange={handleInputChange}
-                          disabled={isSaving}
-                          placeholder="Cth: Aktivasi sore nnti jam 4 sore, dsb..."
-                          className="w-full p-2.5 bg-amber-50/70 border border-amber-200 rounded-lg text-sm font-medium text-amber-900 placeholder:text-amber-400 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-colors disabled:opacity-50 resize-y"
-                        ></textarea>
-                      </div>
-                    )}
-
-                    {/* HANYA MUNCUL JIKA STATUS PENDING */}
-                    {currentNormStatus === 'PENDING' && (
-                      <div className="md:col-span-2 animate-fade">
-                        <label className="text-[11px] font-bold text-blue-600 mb-1.5 flex items-center gap-1.5 uppercase tracking-wider">
-                          <Icon name="hourglass" size={13} className="text-blue-500" /> Catatan Update Pending
-                        </label>
-                        <textarea
-                          rows="2"
-                          name="catatanPending"
-                          value={formData.catatanPending || ''}
-                          onChange={handleInputChange}
-                          disabled={isSaving}
-                          placeholder="Cth: Pelanggan sedang di luar kota, reschedule instalasi minggu depan..."
-                          className="w-full p-2.5 bg-blue-50/70 border border-blue-200 rounded-lg text-sm font-medium text-blue-900 placeholder:text-blue-300 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50 resize-y"
-                        ></textarea>
-                      </div>
-                    )}
-
-                    {/* HANYA MUNCUL JIKA STATUS SUSPEND */}
-                    {currentNormStatus === 'SUSPEND' && (
-                      <div className="md:col-span-2 animate-fade">
-                        <label className="text-[11px] font-bold text-orange-600 mb-1.5 flex items-center gap-1.5 uppercase tracking-wider">
-                          <Icon name="pause-circle" size={13} className="text-orange-500" /> Catatan Reminder Suspend (Helpdesk)
-                        </label>
-                        <textarea
-                          rows="2"
-                          name="catatanSuspend"
-                          value={formData.catatanSuspend || ''}
-                          onChange={handleInputChange}
-                          disabled={isSaving}
-                          placeholder="Cth: Sudah di-remind tgl 16-11 via WA, pelanggan janji bayar tanggal 20..."
-                          className="w-full p-2.5 bg-orange-50/70 border border-orange-200 rounded-lg text-sm font-medium text-orange-950 placeholder:text-orange-400 focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 transition-colors disabled:opacity-50 resize-y"
-                        ></textarea>
-                      </div>
-                    )}
-
-                    {/* HANYA MUNCUL JIKA STATUS KENDALA */}
-                    {currentNormStatus === 'KENDALA' && (
-                      <div className="md:col-span-2 animate-fade">
-                        <label className="text-[11px] font-bold text-rose-500 mb-1.5 flex items-center gap-1.5 uppercase tracking-wider">
-                          <Icon name="alert-circle" size={13} className="text-rose-500" /> Issue / Kendala
-                        </label>
-                        <textarea
-                          rows="2"
-                          name="issueKendala"
-                          value={formData.issueKendala || ''}
-                          onChange={handleInputChange}
-                          disabled={isSaving}
-                          placeholder="Opsional: Tulis kendala yang dialami di lapangan..."
-                          className="w-full p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-sm font-medium text-rose-900 placeholder:text-rose-300 focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-colors disabled:opacity-50 resize-y"
-                        ></textarea>
-                      </div>
-                    )}
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">Petugas IKR</label>
+                      <input type="text" name="petugasIkr" value={formData.petugasIkr || ''} onChange={handleInputChange} disabled={isSaving} placeholder="Ketik nama petugas IKR..." className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50" />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">Petugas Aktivasi</label>
+                      <input type="text" name="petugasAktivasi" value={formData.petugasAktivasi || ''} onChange={handleInputChange} disabled={isSaving} placeholder="Ketik nama petugas aktivasi..." className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50" />
+                    </div>
+                    <div className="md:col-span-2">
+                      <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">IKR Partner</label>
+                      <input type="text" name="ikrPartner" value={formData.ikrPartner || ''} onChange={handleInputChange} disabled={isSaving} placeholder="Ketik nama IKR partner..." className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50" />
+                    </div>
                   </>
                 )}
 
-                {/* 8C. FIELD OPERASIONAL DINAMIS SESUAI STATUS (PENDING, KENDALA, ATAU AKTIF/WAITING) */}
-                {type !== 'add' && (
-                  <>
-                    {currentNormStatus === 'PENDING' ? (
-                      <>
-                        <div className="animate-fade">
-                          <label className="text-[11px] font-bold text-blue-600 mb-1.5 flex items-center gap-1.5 uppercase tracking-wider">
-                            <Icon name="user" size={13} className="text-blue-500" /> Reporter Pending
-                          </label>
-                          <input
-                            type="text"
-                            name="reporterPending"
-                            value={formData.reporterPending || ''}
-                            onChange={handleInputChange}
-                            disabled={isSaving}
-                            placeholder="Ketik nama reporter pending..."
-                            className="w-full p-2.5 bg-blue-50/70 border border-blue-200 rounded-lg text-sm font-medium text-slate-800 placeholder:text-blue-300 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50"
-                          />
+                {/* 9. CUSTOM DROPDOWN STATUS PELANGGAN + CATATAN STATUS BERDAMPINGAN */}
+                {(() => {
+                  const hasStatusNote = type !== 'add' && ['WAITING', 'PENDING', 'SUSPEND', 'KENDALA'].includes(currentNormStatus);
+                  return (
+                    <div className={`md:col-span-2 pt-3 border-t border-slate-100 mt-1 grid grid-cols-1 ${hasStatusNote ? 'md:grid-cols-2' : ''} gap-4 items-start relative z-[80]`}>
+                      <div className="relative">
+                        <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">
+                          Status Pelanggan <span className="text-slate-400 font-medium normal-case ml-1">({type === 'add' ? 'Aktivasi' : 'Update Status'})</span>
+                        </label>
+
+                        <div
+                          ref={statusTriggerRef}
+                          onClick={() => {
+                            if (isSaving) return;
+                            if (!isStatusOpen) updateStatusDropdownPos();
+                            setIsStatusOpen(!isStatusOpen);
+                          }}
+                          className={`w-full p-2.5 rounded-lg border flex items-center justify-between transition-all cursor-pointer select-none ${currentStatusOption.bg} ${currentStatusOption.border} ${isSaving ? 'opacity-50 cursor-not-allowed' : 'hover:ring-2 hover:ring-offset-1 hover:ring-blue-500/20'}`}
+                        >
+                          <div className={`flex items-center gap-2 text-sm font-bold min-w-0 truncate ${currentStatusOption.text}`}>
+                            <Icon name={currentStatusOption.icon} size={16} className="shrink-0" />
+                            <span className="truncate">{currentStatusOption.label}</span>
+                          </div>
+                          <Icon name={isStatusOpen ? "chevron-up" : "chevron-down"} size={16} className={`opacity-70 shrink-0 ${currentStatusOption.text}`} />
                         </div>
+
+                        {isStatusOpen && !isSaving && ReactDOM.createPortal(
+                          <>
+                            {/* Backdrop transparan untuk menutup saat klik di luar dropdown */}
+                            <div
+                              className="fixed inset-0 z-[10005]"
+                              onClick={() => setIsStatusOpen(false)}
+                            />
+                            <div
+                              style={{
+                                position: 'fixed',
+                                top: statusDropdownPos.openUp ? 'auto' : `${statusDropdownPos.top}px`,
+                                bottom: statusDropdownPos.openUp ? `${statusDropdownPos.bottom}px` : 'auto',
+                                left: `${statusDropdownPos.left}px`,
+                                width: statusDropdownPos.width ? `${statusDropdownPos.width}px` : 'auto',
+                                maxHeight: `${Math.min(statusDropdownPos.maxHeight || 240, 240)}px`,
+                                zIndex: 10006
+                              }}
+                              className="bg-white border border-slate-200 shadow-2xl rounded-xl p-1.5 overflow-y-auto overscroll-contain animate-fade custom-scrollbar"
+                            >
+                              <div className="flex flex-col gap-0.5">
+                                {statusOptions.map((opt, i) => {
+                                  const isSelected = formData.aktivasi === opt.value;
+                                  return (
+                                    <button
+                                      type="button"
+                                      key={i}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setFormData(prev => {
+                                          const updated = { ...prev, aktivasi: opt.value };
+                                          if (opt.value === 'Pending') {
+                                            updated.reporterPending = activeReporter || updated.reporterPending;
+                                            updated.tanggalPending = todayDateStr;
+                                          } else if (opt.value === 'Kendala') {
+                                            updated.reporterKendala = activeReporter || updated.reporterKendala;
+                                            updated.tanggalKendala = todayDateStr;
+                                          }
+                                          return updated;
+                                        });
+                                        setIsStatusOpen(false);
+                                      }}
+                                      className={`w-full text-left px-2.5 py-1.5 rounded-lg border cursor-pointer transition-colors flex items-center justify-between gap-2 group/opt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                                        isSelected
+                                          ? `${opt.bg} ${opt.border}`
+                                          : 'border-transparent hover:bg-slate-50 hover:border-slate-200/80'
+                                      }`}
+                                    >
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <div className={`p-1 rounded-md border shrink-0 ${isSelected ? `bg-white/80 border-transparent ${opt.text}` : `${opt.bg} ${opt.border} ${opt.text}`}`}>
+                                          <Icon name={opt.icon} size={13} />
+                                        </div>
+                                        <span className={`text-xs sm:text-sm font-semibold truncate ${isSelected ? opt.text : 'text-slate-700 group-hover/opt:text-slate-900'}`}>
+                                          {opt.label}
+                                        </span>
+                                      </div>
+                                      {isSelected && <Icon name="check" size={14} className={`shrink-0 ${opt.text}`} />}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </>,
+                          document.body
+                        )}
+                      </div>
+
+                      {/* KOLOM KANAN: TANGGAL (PENDING/KENDALA) ATAU CATATAN (WAITING/SUSPEND) */}
+                      {hasStatusNote && currentNormStatus === 'WAITING' && (
+                        <div className="animate-fade">
+                          <label className="text-[11px] font-bold text-amber-700 mb-1.5 flex items-center gap-1.5 uppercase tracking-wider">
+                            <Icon name="clock" size={13} className="text-amber-600" /> Catatan Update Waiting
+                          </label>
+                          <textarea
+                            ref={autoResizeTextarea}
+                            rows="1"
+                            name="catatanWaiting"
+                            value={formData.catatanWaiting || ''}
+                            onChange={handleInputChange}
+                            onInput={(e) => autoResizeTextarea(e.target)}
+                            disabled={isSaving}
+                            placeholder="Cth: Aktivasi sore nnti jam 4 sore, dsb..."
+                            className="w-full p-2.5 bg-amber-50/70 border border-amber-200 rounded-lg text-sm leading-5 font-medium text-amber-900 placeholder:text-amber-400 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-colors disabled:opacity-50 max-h-40 overflow-y-auto resize-none"
+                          ></textarea>
+                        </div>
+                      )}
+
+                      {hasStatusNote && currentNormStatus === 'PENDING' && (
                         <div className="animate-fade">
                           <label className="text-[11px] font-bold text-blue-600 mb-1.5 flex items-center gap-1.5 uppercase tracking-wider">
                             <Icon name="calendar" size={13} className="text-blue-500" /> Tanggal Pending
@@ -2283,23 +2337,9 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                             className="w-full p-2.5 bg-blue-50/70 border border-blue-200 rounded-lg text-sm font-bold text-blue-900 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50 cursor-pointer"
                           />
                         </div>
-                      </>
-                    ) : currentNormStatus === 'KENDALA' ? (
-                      <>
-                        <div className="animate-fade">
-                          <label className="text-[11px] font-bold text-rose-600 mb-1.5 flex items-center gap-1.5 uppercase tracking-wider">
-                            <Icon name="user" size={13} className="text-rose-500" /> Reporter Kendala
-                          </label>
-                          <input
-                            type="text"
-                            name="reporterKendala"
-                            value={formData.reporterKendala || ''}
-                            onChange={handleInputChange}
-                            disabled={isSaving}
-                            placeholder="Ketik nama reporter kendala..."
-                            className="w-full p-2.5 bg-rose-50/70 border border-rose-200 rounded-lg text-sm font-medium text-slate-800 placeholder:text-rose-300 focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-colors disabled:opacity-50"
-                          />
-                        </div>
+                      )}
+
+                      {hasStatusNote && currentNormStatus === 'KENDALA' && (
                         <div className="animate-fade">
                           <label className="text-[11px] font-bold text-rose-600 mb-1.5 flex items-center gap-1.5 uppercase tracking-wider">
                             <Icon name="calendar" size={13} className="text-rose-500" /> Tanggal Kendala
@@ -2313,99 +2353,68 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                             className="w-full p-2.5 bg-rose-50/70 border border-rose-200 rounded-lg text-sm font-bold text-rose-900 focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-colors disabled:opacity-50 cursor-pointer"
                           />
                         </div>
-                      </>
-                    ) : (
-                      <>
-                        <div>
-                          <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">Petugas IKR</label>
-                          <input type="text" name="petugasIkr" value={formData.petugasIkr || ''} onChange={handleInputChange} disabled={isSaving} placeholder="Ketik nama petugas IKR..." className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50" />
-                        </div>
-                        <div>
-                          <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">Petugas Aktivasi</label>
-                          <input type="text" name="petugasAktivasi" value={formData.petugasAktivasi || ''} onChange={handleInputChange} disabled={isSaving} placeholder="Ketik nama petugas aktivasi..." className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50" />
-                        </div>
-                        <div className="md:col-span-2">
-                          <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">IKR Partner</label>
-                          <input type="text" name="ikrPartner" value={formData.ikrPartner || ''} onChange={handleInputChange} disabled={isSaving} placeholder="Ketik nama IKR partner..." className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50" />
-                        </div>
-                      </>
-                    )}
-                  </>
-                )}
+                      )}
 
-                {/* 9. CUSTOM DROPDOWN STATUS PELANGGAN */}
-                <div className="md:col-span-2 pt-3 border-t border-slate-100 mt-2 relative z-[80]">
-                  <label className="text-[11px] font-bold text-slate-500 mb-2 block uppercase tracking-wider">
-                    Status Pelanggan <span className="text-slate-400 font-medium normal-case ml-1">({type === 'add' ? 'Aktivasi' : 'Update Status'})</span>
-                  </label>
+                      {hasStatusNote && currentNormStatus === 'SUSPEND' && (
+                        <div className="animate-fade">
+                          <label className="text-[11px] font-bold text-orange-600 mb-1.5 flex items-center gap-1.5 uppercase tracking-wider">
+                            <Icon name="pause-circle" size={13} className="text-orange-500" /> Catatan Reminder Suspend (Helpdesk)
+                          </label>
+                          <textarea
+                            ref={autoResizeTextarea}
+                            rows="1"
+                            name="catatanSuspend"
+                            value={formData.catatanSuspend || ''}
+                            onChange={handleInputChange}
+                            onInput={(e) => autoResizeTextarea(e.target)}
+                            disabled={isSaving}
+                            placeholder="Cth: Sudah di-remind tgl 16-11 via WA, pelanggan janji bayar tanggal 20..."
+                            className="w-full p-2.5 bg-orange-50/70 border border-orange-200 rounded-lg text-sm leading-5 font-medium text-orange-950 placeholder:text-orange-400 focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 transition-colors disabled:opacity-50 max-h-40 overflow-y-auto resize-none"
+                          ></textarea>
+                        </div>
+                      )}
 
-                  <div
-                    ref={statusTriggerRef}
-                    onClick={() => {
-                      if (isSaving) return;
-                      if (!isStatusOpen) updateStatusDropdownPos();
-                      setIsStatusOpen(!isStatusOpen);
-                    }}
-                    className={`w-full p-3 rounded-xl border flex items-center justify-between transition-all cursor-pointer shadow-sm select-none ${currentStatusOption.bg} ${currentStatusOption.border} ${isSaving ? 'opacity-50 cursor-not-allowed' : 'hover:ring-2 hover:ring-offset-1 hover:ring-blue-500/20'}`}
-                  >
-                    <div className={`flex items-center gap-2 font-bold ${currentStatusOption.text}`}>
-                      <Icon name={currentStatusOption.icon} size={18} />
-                      {currentStatusOption.label}
+                      {/* BARIS BAWAH PENUH: CATATAN PENDING / ISSUE KENDALA */}
+                      {hasStatusNote && currentNormStatus === 'PENDING' && (
+                        <div className="md:col-span-2 animate-fade">
+                          <label className="text-[11px] font-bold text-blue-600 mb-1.5 flex items-center gap-1.5 uppercase tracking-wider">
+                            <Icon name="hourglass" size={13} className="text-blue-500" /> Catatan Update Pending
+                          </label>
+                          <textarea
+                            ref={autoResizeTextarea}
+                            rows="2"
+                            name="catatanPending"
+                            value={formData.catatanPending || ''}
+                            onChange={handleInputChange}
+                            onInput={(e) => autoResizeTextarea(e.target)}
+                            disabled={isSaving}
+                            placeholder="Cth: Pelanggan sedang di luar kota, reschedule instalasi minggu depan..."
+                            className="w-full min-h-[62px] p-2.5 bg-blue-50/70 border border-blue-200 rounded-lg text-sm leading-5 font-medium text-blue-900 placeholder:text-blue-300 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors disabled:opacity-50 max-h-40 overflow-y-auto resize-none"
+                          ></textarea>
+                        </div>
+                      )}
+
+                      {hasStatusNote && currentNormStatus === 'KENDALA' && (
+                        <div className="md:col-span-2 animate-fade">
+                          <label className="text-[11px] font-bold text-rose-500 mb-1.5 flex items-center gap-1.5 uppercase tracking-wider">
+                            <Icon name="alert-circle" size={13} className="text-rose-500" /> Issue / Kendala
+                          </label>
+                          <textarea
+                            ref={autoResizeTextarea}
+                            rows="2"
+                            name="issueKendala"
+                            value={formData.issueKendala || ''}
+                            onChange={handleInputChange}
+                            onInput={(e) => autoResizeTextarea(e.target)}
+                            disabled={isSaving}
+                            placeholder="Opsional: Tulis kendala yang dialami di lapangan..."
+                            className="w-full min-h-[62px] p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-sm leading-5 font-medium text-rose-900 placeholder:text-rose-300 focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-colors disabled:opacity-50 max-h-40 overflow-y-auto resize-none"
+                          ></textarea>
+                        </div>
+                      )}
                     </div>
-                    <Icon name={isStatusOpen ? "chevron-up" : "chevron-down"} size={16} className={`opacity-70 ${currentStatusOption.text}`} />
-                  </div>
-
-                  {isStatusOpen && !isSaving && ReactDOM.createPortal(
-                    <>
-                      {/* Backdrop transparan untuk menutup saat klik di luar dropdown */}
-                      <div
-                        className="fixed inset-0 z-[10005]"
-                        onClick={() => setIsStatusOpen(false)}
-                      />
-                      <div
-                        style={{
-                          position: 'fixed',
-                          top: statusDropdownPos.openUp ? 'auto' : `${statusDropdownPos.top}px`,
-                          bottom: statusDropdownPos.openUp ? `${statusDropdownPos.bottom}px` : 'auto',
-                          left: `${statusDropdownPos.left}px`,
-                          width: `${statusDropdownPos.width}px`,
-                          maxHeight: `${statusDropdownPos.maxHeight || 320}px`,
-                          zIndex: 10006
-                        }}
-                        className="bg-white border border-slate-200 shadow-2xl rounded-xl py-2 overflow-y-auto animate-fade custom-scrollbar"
-                      >
-                        {statusOptions.map((opt, i) => (
-                          <div
-                            key={i}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setFormData(prev => {
-                                const updated = { ...prev, aktivasi: opt.value };
-                                if (opt.value === 'Pending') {
-                                  updated.reporterPending = activeReporter || updated.reporterPending;
-                                  updated.tanggalPending = todayDateStr;
-                                } else if (opt.value === 'Kendala') {
-                                  updated.reporterKendala = activeReporter || updated.reporterKendala;
-                                  updated.tanggalKendala = todayDateStr;
-                                }
-                                return updated;
-                              });
-                              setIsStatusOpen(false);
-                            }}
-                            className="px-4 py-3 cursor-pointer transition-colors flex items-center justify-between hover:bg-slate-50 group/opt"
-                          >
-                            <div className="flex items-center gap-3">
-                              <div className={`p-1.5 rounded-lg border ${opt.bg} ${opt.border} ${opt.text}`}><Icon name={opt.icon} size={14} /></div>
-                              <span className={`text-sm font-bold ${formData.aktivasi === opt.value ? 'text-slate-800' : 'text-slate-600 group-hover/opt:text-slate-800'}`}>{opt.label}</span>
-                            </div>
-                            {formData.aktivasi === opt.value && <Icon name="check" size={16} className="text-blue-600" />}
-                          </div>
-                        ))}
-                      </div>
-                    </>,
-                    document.body
-                  )}
-                </div>
+                  );
+                })()}
 
               </div>
             </div>

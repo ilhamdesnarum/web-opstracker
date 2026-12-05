@@ -926,7 +926,7 @@ export const ExecutiveRolloutTracker = ({
                             return (
                               <div
                                 key={pIdx}
-                                className={`bg-white rounded-xl p-3.5 border border-slate-200 shadow-sm ${isPoInner
+                                className={`bg-white rounded-xl p-3.5 border border-slate-200 ${isPoInner
                                     ? 'hover:border-amber-300'
                                     : isPoPerc
                                       ? 'hover:border-purple-300'
@@ -1107,7 +1107,7 @@ export const ExecutiveRolloutTracker = ({
         {/* Card 1: Total Homepass (Clickable Drilldown) */}
         <div
           onClick={() => setIsHomepassModalOpen(true)}
-          className="bg-white rounded-xl p-4 border border-slate-200/70 shadow-sm hover:shadow-md hover:border-blue-300 transition-all relative overflow-hidden group cursor-pointer"
+          className="bg-white rounded-xl p-4 border border-slate-200/70 hover:border-blue-300 transition-all relative overflow-hidden group cursor-pointer"
           title="Klik untuk melihat rincian sumber Total HP dan Total RFS"
         >
           <div className="flex items-center justify-between mb-2">
@@ -1183,7 +1183,7 @@ export const ExecutiveRolloutTracker = ({
         {/* Card 2: Take-Up Rate */}
         <div
           onClick={() => setIsTakeUpModalOpen(true)}
-          className="bg-white rounded-xl p-4 border border-slate-200/70 shadow-sm hover:shadow-md hover:border-emerald-300 transition-all relative overflow-hidden group cursor-pointer"
+          className="bg-white rounded-xl p-4 border border-slate-200/70 hover:border-emerald-300 transition-all relative overflow-hidden group cursor-pointer"
           title="Klik untuk melihat rincian Take-Up Rate & Akumulasi Potensi HC per Stasiun"
         >
           <div className="flex items-center justify-between mb-2">
@@ -1222,7 +1222,7 @@ export const ExecutiveRolloutTracker = ({
         </div>
 
         {/* Card 3: Status Kesehatan Pelanggan */}
-        <div className="bg-white rounded-xl p-4 border border-slate-200/70 shadow-sm hover:shadow transition-all relative overflow-hidden group">
+        <div className="bg-white rounded-xl p-4 border border-slate-200/70 hover:shadow transition-all relative overflow-hidden group">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
               <Users size={14} className="text-indigo-600" />
@@ -1269,7 +1269,7 @@ export const ExecutiveRolloutTracker = ({
         </div>
 
         {/* Card 4: Aktivasi Hari Ini */}
-        <div className="bg-white rounded-xl p-4 border border-slate-200/70 shadow-sm hover:shadow transition-all relative overflow-hidden group">
+        <div className="bg-white rounded-xl p-4 border border-slate-200/70 hover:shadow transition-all relative overflow-hidden group">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
               <Zap size={14} className="text-emerald-500" />
@@ -1308,7 +1308,7 @@ export const ExecutiveRolloutTracker = ({
       {/* ========================================================= */}
       {/* 2. STATION LIST CONTAINER (TOOLBAR & STATIONS LIST)       */}
       {/* ========================================================= */}
-      <div className="bg-white rounded-xl sm:rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden flex flex-col">
+      <div className="bg-white rounded-xl sm:rounded-2xl border border-slate-200/80 overflow-hidden flex flex-col">
         {/* SUB-TOOLBAR (SEARCH, HEALTH FILTERS, ACCORDION CONTROLS) */}
         <div className="px-5 py-3.5 bg-slate-50/60 border-b border-slate-200/60 flex items-center justify-between gap-3 flex-wrap">
 

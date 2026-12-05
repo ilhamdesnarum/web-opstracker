@@ -66,7 +66,7 @@ function OfficerAchievementBoard({ data }) {
   if (achievements.length === 0) return null;
 
   return (
-    <div className="mt-2 mb-6 bg-white rounded-xl border border-slate-100 shadow-sm overflow-hidden animate-fade">
+    <div className="mt-2 mb-6 bg-white rounded-xl border border-slate-200/80 overflow-hidden animate-fade">
       {/* Header Papan Capaian */}
       <div className="px-3 sm:px-5 py-2 sm:py-3.5 border-b border-slate-100 bg-slate-50 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 sm:gap-2.5">
@@ -87,7 +87,7 @@ function OfficerAchievementBoard({ data }) {
           const isTop3 = idx === 2;
 
           return (
-            <div key={item.nama} className={`flex items-center gap-1.5 sm:gap-3 px-2 sm:px-4 py-1.5 sm:py-3 rounded-xl shrink-0 min-w-[110px] sm:min-w-[170px] border transition-all hover:-translate-y-0.5 ${isTop1 ? 'bg-amber-50 border-amber-200 shadow-sm' : isTop2 ? 'bg-slate-50 border-slate-300 shadow-sm' : isTop3 ? 'bg-orange-50 border-orange-200 shadow-sm' : 'bg-white border-slate-100 hover:border-slate-200'}`}>
+            <div key={item.nama} className={`flex items-center gap-1.5 sm:gap-3 px-2 sm:px-4 py-1.5 sm:py-3 rounded-xl shrink-0 min-w-[110px] sm:min-w-[170px] border transition-all hover:-translate-y-0.5 ${isTop1 ? 'bg-amber-50 border-amber-200' : isTop2 ? 'bg-slate-50 border-slate-300' : isTop3 ? 'bg-orange-50 border-orange-200' : 'bg-white border-slate-200/80 hover:border-slate-200'}`}>
 
               {/* Lingkaran Angka/Medali */}
               <div className={`w-5 h-5 sm:w-8 sm:h-8 rounded-full flex items-center justify-center font-bold text-[9px] sm:text-xs shrink-0 ${isTop1 ? 'bg-amber-400 text-white shadow-inner' : isTop2 ? 'bg-slate-300 text-slate-700 shadow-inner' : isTop3 ? 'bg-orange-400 text-white shadow-inner' : 'bg-slate-100 text-slate-400 border border-slate-200'}`}>
@@ -457,7 +457,7 @@ function OverviewView({ data, onGoToDatabase }) {
     <div className="w-full space-y-6 page-enter pb-8">
 
       {/* HEADER & FILTER */}
-      <div className="bg-white p-5 rounded-xl border border-slate-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-white p-5 rounded-xl border border-slate-200/80 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <div className="p-2.5 bg-blue-50 text-blue-600 rounded-lg shrink-0">
             <Icon name="calendar-days" size={20} />
@@ -595,7 +595,7 @@ function OverviewView({ data, onGoToDatabase }) {
       </div>
 
       {/* TREND CHART */}
-      <div className="bg-white p-4 sm:p-6 rounded-xl border border-slate-100 shadow-sm flex flex-col h-[320px] sm:h-[400px]">
+      <div className="bg-white p-4 sm:p-6 rounded-xl border border-slate-200/80 flex flex-col h-[320px] sm:h-[400px]">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-6 gap-4">
           <div>
             <h2 className="text-sm sm:text-lg font-bold text-slate-800 flex items-center gap-1.5 sm:gap-2 mb-2">
@@ -683,7 +683,7 @@ function OverviewView({ data, onGoToDatabase }) {
       <OfficerAchievementBoard data={aktivasiList} />
 
       {/* TABEL DATA (AKTIVASI & OUTSTANDING) */}
-      <div className="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden flex flex-col">
+      <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden flex flex-col">
         <div className="flex border-b border-slate-100">
           <button
             onClick={() => setActiveTableTab('aktivasi')}

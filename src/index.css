@@ -1,6 +1,20 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
 @import "tailwindcss";
 
+@theme {
+  --color-blue-50: #eff4ff;
+  --color-blue-100: #dbe6fe;
+  --color-blue-200: #bfd3fe;
+  --color-blue-300: #93b4fd;
+  --color-blue-400: #5b8af7;
+  --color-blue-500: #2b63e8;
+  --color-blue-600: #1e4ed8;
+  --color-blue-700: #1b3a8a;
+  --color-blue-800: #172f73;
+  --color-blue-900: #12255a;
+  --color-blue-950: #0c193d;
+}
+
 /* PERBAIKAN FATAL MOBILE: Memaksa tinggi 100% di semua kondisi browser HP */
 html,
 body {

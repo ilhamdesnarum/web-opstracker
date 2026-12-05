@@ -130,6 +130,7 @@ export default function SearchableFilterDropdown({
       ) : (
         <div
           onClick={onOpen}
+          title={value || allLabel}
           className="w-full p-2 sm:p-2.5 bg-slate-50 border border-slate-200 rounded-lg sm:rounded-xl text-xs sm:text-sm font-medium text-slate-700 flex justify-between items-center cursor-pointer transition-all hover:bg-slate-100 relative z-[56] select-none"
         >
           <span className="truncate">{value || allLabel}</span>
@@ -166,8 +167,9 @@ export default function SearchableFilterDropdown({
               return (
                 <div
                   key={opt}
+                  title={opt}
                   onClick={() => handleSelectOption(opt)}
-                  className={`px-3 sm:px-4 py-1.5 sm:py-2.5 text-[11px] sm:text-sm cursor-pointer transition-colors flex items-center ${
+                  className={`px-3 sm:px-3.5 py-2 text-[11px] sm:text-xs cursor-pointer transition-colors flex items-center gap-2 ${
                     isSelected
                       ? 'bg-blue-50 text-blue-600 font-bold'
                       : isHighlighted
@@ -175,7 +177,7 @@ export default function SearchableFilterDropdown({
                         : 'text-slate-600 hover:bg-slate-50'
                   }`}
                 >
-                  <span className="truncate">{opt}</span>
+                  <span className="whitespace-normal break-words leading-snug">{opt}</span>
                   {isSelected && <Icon name="check" size={12} className="ml-auto sm:w-3.5 sm:h-3.5 shrink-0" />}
                 </div>
               );

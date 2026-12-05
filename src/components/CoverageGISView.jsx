@@ -516,7 +516,7 @@ function CoverageGISView({ data, targetCoords }) {
       <div className="flex flex-col lg:w-[400px] gap-3 sm:gap-5 shrink-0 flex-1 lg:flex-none order-2 lg:order-1 min-h-0">
 
         {/* KOTAK ATAS: FORM */}
-        <div className="w-full bg-white p-3.5 sm:p-5 rounded-xl sm:rounded-2xl border border-slate-100 shadow-sm shrink-0 relative overflow-hidden">
+        <div className="w-full bg-white p-3.5 sm:p-5 rounded-xl sm:rounded-2xl border border-slate-200/80 shrink-0 relative overflow-hidden">
           {targetCoords && (
             <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-blue-400 to-emerald-400 animate-pulse"></div>
           )}
@@ -598,7 +598,7 @@ function CoverageGISView({ data, targetCoords }) {
         </div>
 
         {/* KOTAK BAWAH: REKOMENDASI ODP */}
-        <div className="w-full bg-white rounded-xl sm:rounded-2xl border border-slate-100 shadow-sm flex-1 flex flex-col overflow-hidden min-h-0">
+        <div className="w-full bg-white rounded-xl sm:rounded-2xl border border-slate-200/80 flex-1 flex flex-col overflow-hidden min-h-0">
           <div className="px-3 py-2.5 sm:px-5 sm:py-4 bg-slate-50 border-b border-slate-100 flex items-center justify-between shrink-0">
             <span className="font-bold text-xs sm:text-sm text-slate-700 flex items-center">
               <Icon name="list" size={14} className="mr-1.5 sm:mr-2 text-slate-400" />
@@ -637,7 +637,7 @@ function CoverageGISView({ data, targetCoords }) {
                     <div
                       key={i}
                       onClick={() => { setSelectedOdp(rec); setRealRouteDistance(null); }}
-                      className={`cursor-pointer border rounded-lg sm:rounded-xl p-3 sm:p-4 shadow-sm transition-all transform hover:-translate-y-0.5 ${isSelected ? 'bg-purple-50/40 border-purple-500 ring-2 ring-purple-500/20' : 'bg-white border-slate-200 hover:border-purple-300'}`}
+                      className={`cursor-pointer border rounded-lg sm:rounded-xl p-3 sm:p-4 transition-all transform hover:-translate-y-0.5 ${isSelected ? 'bg-purple-50/40 border-purple-500 ring-2 ring-purple-500/20' : 'bg-white border-slate-200 hover:border-purple-300'}`}
                     >
                       <div className="flex justify-between items-start mb-1.5 sm:mb-2">
                         <div className="pr-2">
@@ -745,7 +745,7 @@ function CoverageGISView({ data, targetCoords }) {
           )}
 
           {/* Live Partner Boundary Badge & Sync Button */}
-          <div className="bg-white text-slate-700 text-xs font-bold px-2.5 py-1.5 rounded-xl border border-slate-200/90 shadow-md flex items-center gap-2">
+          <div className="bg-white text-slate-700 text-xs font-bold px-2.5 py-1.5 rounded-xl border border-slate-200/90 flex items-center gap-2">
             <span className={`w-2 h-2 rounded-full ${isLiveCoverage ? 'bg-emerald-500 animate-pulse' : 'bg-sky-500'}`}></span>
             <span className="text-[11px] hidden sm:inline">{isLiveCoverage ? 'Live API Starlite' : 'Coverage Boundary'}</span>
             <span className="text-[10px] font-black px-1.5 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200/60">

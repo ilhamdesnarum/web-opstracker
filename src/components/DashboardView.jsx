@@ -109,7 +109,7 @@ function DashboardSkeleton() {
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3 lg:gap-4">
         {[1, 2, 3, 4, 5, 6].map(i => (
-          <div key={i} className="bg-white p-3.5 sm:p-5 rounded-xl border border-slate-100 shadow-sm flex items-center justify-between">
+          <div key={i} className="bg-white p-3.5 sm:p-5 rounded-xl border border-slate-200/80 flex items-center justify-between">
             <div className="space-y-2 flex-1 mr-2">
               <div className="h-3 w-20 sm:w-24 bg-slate-200 rounded"></div>
               <div className="h-6 sm:h-8 w-12 sm:w-16 bg-slate-300 rounded-md"></div>
@@ -118,7 +118,7 @@ function DashboardSkeleton() {
           </div>
         ))}
       </div>
-      <div className="bg-white p-3.5 sm:p-4 lg:p-5 rounded-xl border border-slate-100 shadow-sm space-y-4">
+      <div className="bg-white p-3.5 sm:p-4 lg:p-5 rounded-xl border border-slate-200/80 space-y-4">
         <div className="flex justify-between items-center border-b border-slate-50 pb-3">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-slate-200"></div>
@@ -139,7 +139,7 @@ function DashboardSkeleton() {
         </div>
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4 lg:gap-6">
-        <div className="bg-white p-4 sm:p-6 rounded-xl border border-slate-100 shadow-sm space-y-4 h-80">
+        <div className="bg-white p-4 sm:p-6 rounded-xl border border-slate-200/80 space-y-4 h-80">
           <div className="h-4 w-52 bg-slate-200 rounded"></div>
           <div className="space-y-3 pt-2">
             {[1, 2, 3, 4, 5].map(j => (
@@ -147,7 +147,7 @@ function DashboardSkeleton() {
             ))}
           </div>
         </div>
-        <div className="bg-white p-4 sm:p-6 rounded-xl border border-slate-100 shadow-sm space-y-4 h-80">
+        <div className="bg-white p-4 sm:p-6 rounded-xl border border-slate-200/80 space-y-4 h-80">
           <div className="h-4 w-48 bg-slate-200 rounded"></div>
           <div className="flex gap-2">
             <div className="h-6 w-20 bg-slate-200 rounded-full"></div>
@@ -174,14 +174,18 @@ export function DashboardView({
   partnerBastData: parentBastData = [],
   isBastLoading: parentBastLoading = false,
   bastLastSync: parentBastLastSync = null,
-  onRefreshBast
+  onRefreshBast,
+  selectedDate: controlledDate,
+  onDateChange
 }) {
   const safeStationData = data.stationData || [];
 
-  const [selectedDate, setSelectedDate] = useState(() => {
+  const [internalSelectedDate, setInternalSelectedDate] = useState(() => {
     const d = new Date();
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   });
+  const selectedDate = controlledDate ?? internalSelectedDate;
+  const setSelectedDate = onDateChange ?? setInternalSelectedDate;
 
   const formattedDate = useMemo(() => {
     if (!selectedDate) return '';
@@ -1301,19 +1305,6 @@ export function DashboardView({
     <div className={`w-full ${viewMode === 'dashboard' ? 'space-y-3 sm:space-y-4 lg:space-y-6' : ''} page-enter pb-16 lg:pb-8`}>
       {viewMode === 'dashboard' && (
         <>
-          {/* DESKTOP TOP BAR (TANGGAL) - ASLI DESKTOP */}
-          <div className="hidden lg:flex justify-end mb-2">
-            <div className="bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-sm flex items-center gap-2 hover:border-blue-400 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20 transition-all cursor-pointer">
-              <Icon name="calendar" size={16} className="text-blue-600 shrink-0" />
-              <input
-                type="date"
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className="text-sm font-bold text-slate-700 bg-transparent outline-none cursor-pointer"
-              />
-            </div>
-          </div>
-
           {/* MOBILE ONLY: Welcome Banner Ala mobile.html */}
           <div className="lg:hidden bg-gradient-to-br from-blue-700 to-[#1e3a8a] rounded-xl p-4 text-white shadow-md relative overflow-hidden flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="relative z-10">
@@ -1431,7 +1422,7 @@ export function DashboardView({
           </div>
 
           {/* --- CARD: REGISTRASI PELANGGAN HARI INI --- */}
-          <div className="bg-white p-3.5 sm:p-4 lg:p-5 rounded-xl border border-slate-200/80 lg:border-slate-100 shadow-sm relative overflow-hidden">
+          <div className="bg-white p-3.5 sm:p-4 lg:p-5 rounded-xl border border-slate-200/80 relative overflow-hidden">
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-3 sm:mb-4 border-b border-slate-50 pb-2.5 sm:pb-3 gap-2.5 sm:gap-3">
               <div className="flex items-center gap-2.5 sm:gap-3">
                 <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-blue-50 flex items-center justify-center text-blue-600 shrink-0">
@@ -1456,7 +1447,7 @@ export function DashboardView({
                   onClick={() => {
                     if (item.total > 0 && !isSyncing) setSelectedRegStation(item.stasiun);
                   }}
-                  className={`flex justify-between items-center border border-slate-100 rounded-lg p-2.5 transition-all group ${item.total > 0 && !isSyncing ? 'bg-white cursor-pointer hover:bg-blue-50 hover:border-blue-300 shadow-sm hover:shadow active:scale-95' : 'bg-slate-50/60 opacity-80'}`}
+                  className={`flex justify-between items-center border border-slate-200/80 rounded-lg p-2.5 transition-colors group ${item.total > 0 && !isSyncing ? 'bg-white cursor-pointer hover:bg-blue-50 hover:border-blue-300 active:scale-95' : 'bg-slate-50/60 opacity-80'}`}
                   title={item.total > 0 && !isSyncing ? `Lihat pendaftar dari stasiun ${toProperCase(item.stasiun)}` : "Belum ada pendaftar"}
                 >
                   <span className={`text-[9px] sm:text-[11px] font-bold uppercase tracking-wide truncate mr-1.5 ${item.total > 0 ? 'text-slate-700 group-hover:text-blue-700' : 'text-slate-400'}`}>
@@ -1474,7 +1465,7 @@ export function DashboardView({
           {/* 2 KOLOM: Raihan & Report */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4 lg:gap-6 items-start">
             {/* RAIHAN AKTIVASI */}
-            <div className="bg-white p-3.5 sm:p-5 lg:p-6 rounded-xl border border-slate-200/80 lg:border-slate-100 shadow-sm flex flex-col w-full h-full relative">
+            <div className="bg-white p-3.5 sm:p-5 lg:p-6 rounded-xl border border-slate-200/80 flex flex-col w-full h-full relative">
               {isSyncing && <div className="absolute inset-0 bg-white/80 z-10 rounded-xl flex items-center justify-center"><div className="w-8 h-8 border-4 border-blue-200 border-t-blue-500 rounded-full animate-spin"></div></div>}
 
               <div className="flex items-center mb-0.5 sm:mb-1 gap-2">
@@ -1486,7 +1477,7 @@ export function DashboardView({
             </div>
 
             {/* REPORT PETUGAS */}
-            <div className="bg-white p-3.5 sm:p-5 lg:p-6 rounded-xl border border-slate-200/80 lg:border-slate-100 shadow-sm flex flex-col h-full relative">
+            <div className="bg-white p-3.5 sm:p-5 lg:p-6 rounded-xl border border-slate-200/80 flex flex-col h-full relative">
               {isSyncing && <div className="absolute inset-0 bg-white/80 z-10 rounded-xl flex items-center justify-center"><div className="w-8 h-8 border-4 border-blue-200 border-t-blue-500 rounded-full animate-spin"></div></div>}
 
               <div className="flex justify-between items-start mb-2.5 sm:mb-4 gap-2">
@@ -1727,7 +1718,7 @@ export function DashboardView({
                           <Tooltip cursor={{ fill: '#f8fafc' }} content={<CustomTooltipPetugas />} />
 
                           {petugasMode === 'aktivasi' && (
-                            <Bar dataKey="aktivasi" name="Aktivasi" fill="#3b82f6" radius={[0, 4, 4, 0]} barSize={16} label={{ position: 'right', fontSize: 11, fontWeight: 'bold', fill: '#3b82f6' }} isAnimationActive={isInitialChartAnimationActive()} />
+                            <Bar dataKey="aktivasi" name="Aktivasi" fill="#2b63e8" radius={[0, 4, 4, 0]} barSize={16} label={{ position: 'right', fontSize: 11, fontWeight: 'bold', fill: '#1e4ed8' }} isAnimationActive={isInitialChartAnimationActive()} />
                           )}
                           {petugasMode === 'ikr' && (
                             <Bar dataKey="ikr" name="IKR" fill="#10b981" radius={[0, 4, 4, 0]} barSize={16} label={{ position: 'right', fontSize: 11, fontWeight: 'bold', fill: '#10b981' }} isAnimationActive={isInitialChartAnimationActive()} />
@@ -1774,7 +1765,7 @@ export function DashboardView({
 
       {/* Riwayat */}
       {viewMode === 'dashboard' && (
-        <div className="bg-white rounded-xl border border-slate-100 shadow-sm flex flex-col min-h-[300px] relative">
+        <div className="bg-white rounded-xl border border-slate-200/80 flex flex-col min-h-[300px] relative">
           {isSyncing && <div className="absolute inset-0 bg-white/80 z-10 flex items-center justify-center"><div className="w-8 h-8 border-4 border-blue-200 border-t-blue-500 rounded-full animate-spin"></div></div>}
 
           <div className="px-6 py-4 flex flex-col sm:flex-row justify-between items-start sm:items-center border-b border-slate-50 gap-4">

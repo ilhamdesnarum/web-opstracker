@@ -240,7 +240,11 @@ function extractPartnerBillingAndDevice(item) {
 
   const rawBayarDate = latestBill?.payment_date || tx?.settlement_date || null;
   const isWaitingFirstPay = item.ikr_status === 'waiting-first-payment' || String(c.first_payment_status || '').toLowerCase() === 'belum bayar';
-  const rawPayStatus = latestBill?.payment_status || tx?.payment_status || (c.first_payment_status === 'Sudah bayar' ? 'settle' : (isWaitingFirstPay ? 'Menunggu Pembayaran Pertama' : null));
+  const rawGatewayPayStat = latestBill?.payment_status || tx?.payment_status || '';
+  const isAlreadySettled = String(rawGatewayPayStat).toLowerCase() === 'settle' || c.first_payment_status === 'Sudah bayar';
+  const rawPayStatus = isAlreadySettled
+    ? 'settle'
+    : (isWaitingFirstPay ? 'Menunggu Pembayaran Pertama' : (rawGatewayPayStat || null));
 
   const ikrStat = String(item.ikr_status || '').toLowerCase();
   const subReq = Array.isArray(item.submit_request_ikr_id) && item.submit_request_ikr_id.length > 0 ? item.submit_request_ikr_id[0] : null;
@@ -359,6 +363,7 @@ export async function syncNewCustomersFast({
         status_aktivasi: String(p.status_aktivasi || p.aktivasi || '').trim().toUpperCase(),
         status_ikr: String(p.status_ikr || p.ikr || '').trim().toUpperCase(),
         status_partner: String(p.statusPartner || p.status_partner || '').trim(),
+        status_pembayaran: String(p.statusPembayaran || p.status_pembayaran || '').trim(),
         nama_paket: String(p.namaPaket || p.nama_paket || '').trim()
       });
     }
@@ -413,27 +418,28 @@ export async function syncNewCustomersFast({
 
             if (existingSet.has(idUpper)) {
               encounteredExistingOnThisPage = true;
-              if (newPage <= 2) {
-                const prev = existingStatusMap.get(idUpper);
-                const isPreAct = prev && (prev.status_aktivasi === 'BELUM' || prev.status_aktivasi === 'WAITING' || prev.status_aktivasi === 'PENDING' || prev.status_aktivasi === '');
-                if (isPreAct) {
-                  const { expire_date_bill: _expW, sn_ont_extra: snOntW, ...billingDeviceW } = extractPartnerBillingAndDevice(item);
-                  const newStage = String(billingDeviceW.status_partner || '').trim();
-                  const prevIsCancel = prev.status_partner.toLowerCase() === 'cancel' || prev.status_partner.toLowerCase() === 'dibatalkan';
-                  const stageChanged = newStage && !prevIsCancel && newStage !== prev.status_partner;
-                  const pkgNewlyFilled = Boolean(billingDeviceW.nama_paket) && !prev.nama_paket;
-                  if (stageChanged || pkgNewlyFilled) {
-                    waitingStageUpdates.push({
-                      id_pelanggan: idPelanggan,
-                      ...billingDeviceW,
-                      ...(snOntW ? { sn_ont: snOntW } : {})
-                    });
-                    existingStatusMap.set(idUpper, {
-                      ...prev,
-                      status_partner: newStage || prev.status_partner,
-                      nama_paket: billingDeviceW.nama_paket || prev.nama_paket
-                    });
-                  }
+              const prev = existingStatusMap.get(idUpper);
+              const isPreAct = prev && (prev.status_aktivasi === 'BELUM' || prev.status_aktivasi === 'WAITING' || prev.status_aktivasi === 'PENDING' || prev.status_aktivasi === '');
+              if (isPreAct) {
+                const { expire_date_bill: _expW, sn_ont_extra: snOntW, ...billingDeviceW } = extractPartnerBillingAndDevice(item);
+                const newStage = String(billingDeviceW.status_partner || '').trim();
+                const newPayStat = String(billingDeviceW.status_pembayaran || '').trim();
+                const prevIsCancel = prev.status_partner.toLowerCase() === 'cancel' || prev.status_partner.toLowerCase() === 'dibatalkan';
+                const stageChanged = newStage && !prevIsCancel && newStage !== prev.status_partner;
+                const payStatChanged = newPayStat && !prevIsCancel && newPayStat !== prev.status_pembayaran;
+                const pkgNewlyFilled = Boolean(billingDeviceW.nama_paket) && !prev.nama_paket;
+                if (stageChanged || payStatChanged || pkgNewlyFilled) {
+                  waitingStageUpdates.push({
+                    id_pelanggan: idPelanggan,
+                    ...billingDeviceW,
+                    ...(snOntW ? { sn_ont: snOntW } : {})
+                  });
+                  existingStatusMap.set(idUpper, {
+                    ...prev,
+                    status_partner: newStage || prev.status_partner,
+                    status_pembayaran: newPayStat || prev.status_pembayaran,
+                    nama_paket: billingDeviceW.nama_paket || prev.nama_paket
+                  });
                 }
               }
             } else {
@@ -473,9 +479,7 @@ export async function syncNewCustomersFast({
             }
           }
 
-          if (encounteredExistingOnThisPage && newPage >= 2) {
-            stopNewPaging = true;
-          } else if (items.length < pageSize) {
+          if (items.length < pageSize) {
             stopNewPaging = true;
           } else {
             newPage++;
@@ -748,6 +752,7 @@ export async function syncNewCustomersFast({
       newCount: newCustomersToInsert.length,
       newActiveCount: newActiveCount,
       updatedActiveCount: customersToUpdateStatus.length,
+      updatedWaitingStageCount: waitingStageUpdates.length,
       newCustomers: newCustomersToInsert,
       updatedActiveCustomers: customersToUpdateStatus,
       message: (newCustomersToInsert.length > 0 || customersToUpdateStatus.length > 0)

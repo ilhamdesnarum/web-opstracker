@@ -463,7 +463,7 @@ export default function GamasDashboardView({ onGamasUpdate }) {
       {/* ────────────────────────────────────────────────────────── */}
       {/* 1. HEADER & LIVE SYNC CONTROLS */}
       {/* ────────────────────────────────────────────────────────── */}
-      <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-white rounded-2xl p-5 border border-slate-200/80 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center text-white shadow-md shadow-blue-500/20">
@@ -551,7 +551,7 @@ export default function GamasDashboardView({ onGamasUpdate }) {
                 setStatusFilter(isSelected ? 'Open' : sc.key);
                 setCurrentPage(1);
               }}
-              className={`p-3.5 rounded-2xl border transition-all cursor-pointer bg-white hover:shadow-md ${colorClasses.border} ${isSelected ? colorClasses.activeRing : 'hover:border-slate-300'}`}
+              className={`p-3.5 rounded-2xl border transition-all cursor-pointer bg-white ${colorClasses.border} ${isSelected ? colorClasses.activeRing : 'hover:border-slate-300'}`}
             >
               <div className="flex items-center justify-between mb-1.5">
                 <span className="text-2xl font-black text-slate-800 tracking-tight">{count}</span>
@@ -570,7 +570,7 @@ export default function GamasDashboardView({ onGamasUpdate }) {
       {/* ────────────────────────────────────────────────────────── */}
       {/* 3. PETA JARINGAN STASIUN (LIVE TOPOLOGY CHAIN) */}
       {/* ────────────────────────────────────────────────────────── */}
-      <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm">
+      <div className="bg-white rounded-2xl p-5 border border-slate-200/80">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
             <div className="p-1.5 bg-blue-50 text-blue-600 rounded-lg">
@@ -672,7 +672,7 @@ export default function GamasDashboardView({ onGamasUpdate }) {
       {/* ────────────────────────────────────────────────────────── */}
       {/* 4. FILTER TABS & SEARCH BAR (SESUAI GAMBAR 2 DARI MITRA) */}
       {/* ────────────────────────────────────────────────────────── */}
-      <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm space-y-4">
+      <div className="bg-white rounded-2xl p-5 border border-slate-200/80 space-y-4">
         {/* Status Pills Filter */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-none">
           {/* Default Pill: Tiket Open (Belum Selesai / Close) */}
@@ -811,7 +811,7 @@ export default function GamasDashboardView({ onGamasUpdate }) {
       {/* ────────────────────────────────────────────────────────── */}
       {/* 5. DATA TABLE (SESUAI KOLOM GAMBAR 2 DARI MITRA) */}
       {/* ────────────────────────────────────────────────────────── */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>

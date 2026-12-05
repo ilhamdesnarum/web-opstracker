@@ -1359,7 +1359,7 @@ export default function CustomerMapView({ data, currentUser }) {
       `}</style>
 
       {/* PANEL KONTROL & FILTER ATAS */}
-      <div className="bg-white border border-slate-200 rounded-2xl shadow-sm p-4 shrink-0 z-20">
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 shrink-0 z-20">
         
         {/* Baris 1: Header & KPI Mini saat Data Dimuat */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100">

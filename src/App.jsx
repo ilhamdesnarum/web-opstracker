@@ -79,6 +79,10 @@ function App({ currentUser: propCurrentUser, onLogout }) {
 
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [dashboardDate, setDashboardDate] = useState(() => {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  });
   const profileDropdownRef = useRef(null);
 
   // Close profile dropdown saat klik di luar
@@ -980,7 +984,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
         Promise.allSettled([
           syncNewCustomersFast({
             pelangganList: parsedPelanggan || data.pelangganData,
-            maxPagesPerStation: 3
+            maxPagesPerStation: 5
           }),
           syncSalesFromPartnerApi({
             pelangganList: parsedPelanggan || data.pelangganData,
@@ -1010,6 +1014,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
           const totalBaru = newCustRes?.newCount || 0;
           const newActiveCount = newCustRes?.newActiveCount || 0;
           const updatedActiveCount = newCustRes?.updatedActiveCount || 0;
+          const updatedWaitingStageCount = newCustRes?.updatedWaitingStageCount || 0;
           const salesUpdatedCount = salesRes?.updatedCount || 0;
           const dismantleUpdatedCount = dismantleRes?.updatedCount || 0;
           const suspendUpdatedCount = suspendRes?.updatedCount || 0;
@@ -1018,8 +1023,8 @@ function App({ currentUser: propCurrentUser, onLogout }) {
           const ontSnUpdatedCount = ontRes?.snUpdatedCount || 0;
           const bastCount = bastRes?.count || bastRes?.data?.length || 0;
 
-          // 1. Jika ada pelanggan baru yang ditarik, status aktif diperbarui, WO dismantle, Isolir/Reaktivasi, atau Histori Ganti ONT diperbarui, ambil ulang data_pelanggan dari Supabase
-          if (totalBaru > 0 || updatedActiveCount > 0 || dismantleUpdatedCount > 0 || suspendUpdatedCount > 0 || suspendReactivatedCount > 0 || ontUpdatedCount > 0) {
+          // 1. Jika ada pelanggan baru yang ditarik, status aktif/stage waiting diperbarui, WO dismantle, Isolir/Reaktivasi, atau Histori Ganti ONT diperbarui, ambil ulang data_pelanggan dari Supabase
+          if (totalBaru > 0 || updatedActiveCount > 0 || updatedWaitingStageCount > 0 || dismantleUpdatedCount > 0 || suspendUpdatedCount > 0 || suspendReactivatedCount > 0 || ontUpdatedCount > 0) {
             fetchAllSupabaseData('data_pelanggan', '*', 'id_pelanggan').then(freshRows => {
               if (freshRows && freshRows.length > 0) {
                 const parsed = freshRows.map(parseSupabaseDocument);
@@ -1626,27 +1631,27 @@ function App({ currentUser: propCurrentUser, onLogout }) {
       )}
 
       {/* SIDEBAR: Memanjang penuh dari atas ke bawah (inset-y-0) */}
-      <aside className={`bg-gradient-to-b from-[#1a3a8a] via-[#1e459c] to-[#152d6e] text-white border-r border-[#2a4faa] transition-all duration-300 flex flex-col z-[1010] shadow-xl fixed inset-y-0 left-0 lg:relative ${isSidebarOpen ? 'translate-x-0 w-64' : '-translate-x-full lg:translate-x-0 lg:w-20'}`}>
-        <div className={`flex items-center h-16 border-b border-[#1e3978] shrink-0 transition-all ${isSidebarOpen ? 'px-4 justify-between' : 'justify-center px-2'}`}>
+      <aside className={`bg-[#1B3A8A] text-white border-r border-[#172F73] transition-[transform,width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] flex flex-col z-[1010] shadow-lg lg:shadow-none fixed inset-y-0 left-0 lg:relative ${isSidebarOpen ? 'translate-x-0 w-64' : '-translate-x-full lg:translate-x-0 lg:w-20'}`}>
+        <div className={`flex items-center h-14 sm:h-16 border-b border-white/10 shrink-0 transition-colors duration-300 ${isSidebarOpen ? 'px-4 justify-between' : 'justify-center px-2'}`}>
           {isSidebarOpen ? (
             <>
               <div className="flex items-center min-w-0">
                 <img
                   src="/desnarum.png"
                   alt="OpsTracker"
-                  className="h-8 sm:h-[33px] w-auto max-w-[165px] object-contain drop-shadow select-none transition-all"
+                  className="h-8 sm:h-[33px] w-auto max-w-[165px] object-contain select-none"
                 />
               </div>
               <button
                 onClick={() => setIsSidebarOpen(false)}
-                className="p-1.5 text-blue-200 hover:text-white hover:bg-blue-700 rounded-lg transition-all hidden lg:block"
+                className="p-1.5 text-blue-200 hover:text-white hover:bg-white/10 rounded-lg transition-colors duration-200 hidden lg:block cursor-pointer"
                 title="Perkecil Sidebar"
               >
                 <Icon name="menu" size={19} />
               </button>
               <button
                 onClick={() => setIsSidebarOpen(false)}
-                className="p-1.5 text-blue-200 hover:text-white hover:bg-blue-700 rounded-lg transition-all lg:hidden"
+                className="p-1.5 text-blue-200 hover:text-white hover:bg-white/10 rounded-lg transition-colors duration-200 lg:hidden cursor-pointer"
                 title="Tutup Menu"
               >
                 <Icon name="x" size={19} />
@@ -1655,7 +1660,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
           ) : (
             <button
               onClick={() => setIsSidebarOpen(true)}
-              className="p-2 text-blue-200 hover:text-white hover:bg-blue-700/60 rounded-xl transition-all hidden lg:flex items-center justify-center"
+              className="p-2 text-blue-200 hover:text-white hover:bg-white/10 rounded-xl transition-colors duration-200 hidden lg:flex items-center justify-center cursor-pointer"
               title="Perluas Sidebar"
             >
               <Icon name="menu" size={20} />
@@ -1663,8 +1668,8 @@ function App({ currentUser: propCurrentUser, onLogout }) {
           )}
         </div>
 
-        <nav className="flex-1 py-3 space-y-1 px-3 overflow-y-auto custom-scrollbar">
-          <div className={`text-[11px] font-bold text-blue-200/60 uppercase tracking-wider mb-2 px-2.5 ${!isSidebarOpen && 'lg:hidden'}`}>
+        <nav className="flex-1 py-3 space-y-1 px-3 overflow-y-auto overscroll-contain custom-scrollbar">
+          <div className={`text-xs font-semibold text-blue-200/60 uppercase tracking-wider mb-2 px-3 ${!isSidebarOpen && 'lg:hidden'}`}>
             Menu Utama
           </div>
 
@@ -1693,17 +1698,19 @@ function App({ currentUser: propCurrentUser, onLogout }) {
                   setInitialDatabaseStationFilter('');
                   if (window.innerWidth < 1024) setIsSidebarOpen(false);
                 }}
-                className={`w-full flex items-center py-2 px-3 rounded-xl transition-all duration-200 group relative ${isActive
-                  ? 'bg-blue-600 text-white font-bold shadow-lg border border-blue-500'
-                  : 'text-blue-100/90 hover:text-white hover:bg-blue-700/50 font-medium border border-transparent'
+                className={`w-full flex items-center py-2.5 px-3 rounded-lg transition-[background-color,color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group relative cursor-pointer ${
+                  !isSidebarOpen ? 'lg:justify-center lg:px-0' : ''
+                } ${isActive
+                  ? 'bg-[#2554C7] text-white font-semibold'
+                  : 'text-blue-100/85 hover:text-white hover:bg-white/[0.08] font-medium'
                   }`}
                 title={item.label}
               >
-                <div className={`p-1.5 rounded-lg shrink-0 relative transition-all duration-200 flex items-center justify-center ${isActive
-                  ? 'bg-blue-500 text-white'
-                  : 'text-blue-200/80 group-hover:text-white group-hover:bg-blue-700'
+                <div className={`shrink-0 relative flex items-center justify-center transition-colors duration-200 ${isActive
+                  ? 'text-white'
+                  : 'text-blue-200/80 group-hover:text-white'
                   }`}>
-                  <Icon name={item.icon} size={17} />
+                  <Icon name={item.icon} size={18} />
                   {/* Dot saat sidebar collapsed jika ada tiket gamas aktif */}
                   {!isSidebarOpen && item.id === 'gamas' && activeGamasCount > 0 && (
                     <span className="absolute -top-0.5 -right-0.5 flex h-2.5 w-2.5">
@@ -1729,7 +1736,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
                   )}
                 </div>
 
-                <span className={`ml-3 font-semibold text-sm whitespace-nowrap transition-transform duration-200 ${!isActive && 'group-hover:translate-x-0.5'} ${!isSidebarOpen && 'lg:hidden'}`}>
+                <span className={`ml-3 text-sm whitespace-nowrap ${!isSidebarOpen && 'lg:hidden'}`}>
                   {item.label}
                 </span>
 
@@ -1737,12 +1744,8 @@ function App({ currentUser: propCurrentUser, onLogout }) {
                 {isSidebarOpen && item.id === 'gamas' && activeGamasCount > 0 && (
                   <span
                     className={`ml-auto flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold ${hasUrgentGamas
-                      ? isActive
-                        ? 'bg-rose-500 text-white border border-rose-400 shadow-sm'
-                        : 'bg-rose-900/80 text-rose-200 border border-rose-700'
-                      : isActive
-                        ? 'bg-emerald-500 text-white border border-emerald-400 shadow-sm'
-                        : 'bg-emerald-900/80 text-emerald-200 border border-emerald-600'
+                      ? 'bg-rose-500 text-white'
+                      : 'bg-emerald-500 text-white'
                       }`}
                     title={
                       hasUrgentGamas
@@ -1757,19 +1760,12 @@ function App({ currentUser: propCurrentUser, onLogout }) {
                 {/* Badge Tiket Visit Open saat sidebar terbuka */}
                 {isSidebarOpen && item.id === 'gangguan' && openPartnerVisitCount > 0 && (
                   <span
-                    className={`ml-auto flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold ${isActive
-                      ? 'bg-amber-500 text-white border border-amber-400 shadow-sm'
-                      : 'bg-amber-900/80 text-amber-200 border border-amber-700'
-                      }`}
+                    className="ml-auto flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-white"
                     title={`${openPartnerVisitCount} Tiket Visit Open`}
                   >
                     <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
                     <span>{openPartnerVisitCount}</span>
                   </span>
-                )}
-                {/* Indikator micro-capsule untuk tab aktif */}
-                {isSidebarOpen && isActive && !(item.id === 'gangguan' && openPartnerVisitCount > 0) && !(item.id === 'gamas' && activeGamasCount > 0) && (
-                  <span className="ml-auto w-1 h-3.5 rounded-full bg-white"></span>
                 )}
               </button>
             );
@@ -1777,7 +1773,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
         </nav>
 
         {/* Teks Copyright di bawah */}
-        <div className="py-2.5 px-3 text-[11px] text-blue-300/60 border-t border-[#1e3978] text-center whitespace-nowrap shrink-0">
+        <div className="py-3 px-3 text-xs text-blue-200/60 border-t border-white/10 text-center whitespace-nowrap shrink-0">
           {isSidebarOpen ? '\u00A9 2026 Starlite by Desnarum' : 'v2.7'}
         </div>
       </aside>
@@ -1786,7 +1782,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
       <main className="flex-1 flex flex-col overflow-hidden bg-slate-50 relative w-full min-w-0">
 
         {activeTab !== 'aidece' ? (
-          <header className="bg-white h-14 sm:h-16 flex items-center justify-between px-3 sm:px-6 shrink-0 z-[80] border-b border-slate-200/60 shadow-sm relative">
+          <header className="bg-white h-14 sm:h-16 flex items-center justify-between px-3 sm:px-6 shrink-0 z-[80] relative">
             <div className="flex items-center gap-2 sm:gap-4 min-w-0 pr-2">
               <button onClick={() => setIsSidebarOpen(true)} className="lg:hidden p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg shrink-0">
                 <Icon name="menu" size={22} />
@@ -1809,6 +1805,17 @@ function App({ currentUser: propCurrentUser, onLogout }) {
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+              {activeTab === 'dashboard' && (
+                <div className="hidden lg:flex items-center bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200 hover:border-blue-400 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20 transition-colors cursor-pointer">
+                  <input
+                    type="date"
+                    value={dashboardDate}
+                    onChange={(e) => setDashboardDate(e.target.value)}
+                    aria-label="Pilih tanggal dashboard"
+                    className="text-xs sm:text-sm font-semibold text-slate-700 bg-transparent outline-none cursor-pointer"
+                  />
+                </div>
+              )}
               {/* 1. Tombol Apa yang Baru (Ringkas dengan Tooltip) */}
               <button
                 type="button"
@@ -2066,6 +2073,8 @@ function App({ currentUser: propCurrentUser, onLogout }) {
                   isBastLoading={isBastLoading}
                   bastLastSync={bastLastSync}
                   onRefreshBast={loadPartnerBast}
+                  selectedDate={dashboardDate}
+                  onDateChange={setDashboardDate}
                 />
               </div>
             )}

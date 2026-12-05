@@ -453,7 +453,7 @@ function OfficerManagementView({ teknisiList, onRefresh, onRefreshSilent }) {
           </div>
         </div>
         <div className="flex items-center gap-3 sm:gap-4 flex-col sm:flex-row w-full md:w-auto">
-          <div className="flex items-center gap-2 sm:gap-3 bg-white p-1.5 sm:p-2 rounded-xl shadow-sm border border-slate-200 w-full sm:w-auto shrink-0 justify-center">
+          <div className="flex items-center gap-2 sm:gap-3 bg-white p-1.5 sm:p-2 rounded-xl border border-slate-200 w-full sm:w-auto shrink-0 justify-center">
             <div className="flex flex-col items-center px-3 sm:px-4 border-r border-slate-100">
               <span className="text-[9px] sm:text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-0.5">Total</span>
               <span className="text-base sm:text-xl font-bold text-slate-700 leading-none">{assigned.length}</span>
@@ -487,7 +487,7 @@ function OfficerManagementView({ teknisiList, onRefresh, onRefreshSilent }) {
               const members = assigned.filter(t => t.stasiun === st && t.nama).sort((a, b) => (a.jabatan || '').includes('Leader') ? -1 : 1);
 
               return (
-                <div key={st} className="bg-white rounded-xl sm:rounded-3xl shadow-sm border border-slate-200 overflow-hidden w-full flex flex-col">
+                <div key={st} className="bg-white rounded-xl sm:rounded-3xl border border-slate-200 overflow-hidden w-full flex flex-col">
 
                   <div className="bg-slate-50 px-3 py-2.5 sm:px-5 sm:py-4 border-b border-slate-200 flex justify-between items-center">
                     <h3 className="font-bold text-slate-700 flex items-center gap-2 text-xs sm:text-[15px]">
@@ -581,7 +581,7 @@ function OfficerManagementView({ teknisiList, onRefresh, onRefreshSilent }) {
         <div className="flex-1 flex flex-col overflow-hidden page-enter">
 
           <div className="flex gap-2.5 overflow-x-auto pb-4 pt-2 px-2 -ml-2 shrink-0 no-scrollbar">
-            {orderedStations.map(st => <button key={st} onClick={() => setSelectedStation(st)} className={`px-5 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${selectedStation === st ? 'bg-slate-800 text-white shadow-md transform scale-105' : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'}`}>{st}</button>)}
+            {orderedStations.map(st => <button key={st} onClick={() => setSelectedStation(st)} className={`px-5 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${selectedStation === st ? 'bg-slate-800 text-white transform scale-105' : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'}`}>{st}</button>)}
           </div>
 
           <div className="flex-1 bg-white rounded-3xl border border-slate-200 p-10 overflow-auto flex justify-center items-start shadow-inner relative">

@@ -277,7 +277,7 @@ function MonitoringGamasView() {
             return (
               <div
                 key={day}
-                className={`relative p-1.5 px-2 rounded-xl border ${hasEvent ? 'bg-rose-50 border-rose-200 cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition-all group' : 'bg-white border-slate-100'} min-h-[50px] sm:min-h-[58px] flex flex-col shadow-sm`}
+                className={`relative p-1.5 px-2 rounded-xl border ${hasEvent ? 'bg-rose-50 border-rose-200 cursor-pointer hover:-translate-y-0.5 transition-all group' : 'bg-white border-slate-200/80'} min-h-[50px] sm:min-h-[58px] flex flex-col`}
                 title={hasEvent ? `Stasiun Terdampak:\n${events.map(e => e.stasiun).join('\n')}` : ''}
               >
                 <span className={`text-xs font-bold ${hasEvent ? 'text-rose-600' : isSunday ? 'text-rose-500' : 'text-slate-600'}`}>{day}</span>
@@ -325,14 +325,14 @@ function MonitoringGamasView() {
             </button>
           )}
           <button onClick={() => loadData(true)} disabled={isRefreshing}
-            className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-600 text-xs font-bold rounded-xl shadow-sm hover:bg-slate-50 transition-all disabled:opacity-50">
+            className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-600 text-xs font-bold rounded-xl hover:bg-slate-50 transition-all disabled:opacity-50">
             <Icon name="refresh-cw" size={13} className={isRefreshing ? 'animate-spin' : ''} /> Refresh
           </button>
         </div>
       </div>
 
       {/* â”€â”€ STATION CHAIN VISUALIZATION â”€â”€ */}
-      <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6">
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-6">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-5 gap-3">
           <h3 className="text-sm font-bold text-slate-700 flex items-center gap-2">
             <Icon name="network" size={15} className={selectedGamas ? "text-blue-600" : "text-blue-500"} />
@@ -428,7 +428,7 @@ function MonitoringGamasView() {
       </div>
 
       {/* â”€â”€ LOG TABLE â”€â”€ */}
-      <div className="bg-white rounded-2xl shadow-sm border border-slate-100 flex flex-col overflow-hidden">
+      <div className="bg-white rounded-2xl border border-slate-200/80 flex flex-col overflow-hidden">
         {/* Table header */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 px-5 py-4 border-b border-slate-100 bg-slate-50/60">
           <div className="flex items-center gap-2">
@@ -454,7 +454,7 @@ function MonitoringGamasView() {
                 type="month"
                 value={filterMonth}
                 onChange={e => setFilterMonth(e.target.value)}
-                className="w-full sm:w-[140px] pl-8 pr-2 py-2 text-xs font-bold text-slate-600 bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-300 transition-all cursor-pointer shadow-sm [color-scheme:light]"
+                className="w-full sm:w-[140px] pl-8 pr-2 py-2 text-xs font-bold text-slate-600 bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-300 transition-all cursor-pointer [color-scheme:light]"
               />
             </div>
             <div className="relative w-full sm:w-64">

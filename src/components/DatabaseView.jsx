@@ -73,10 +73,12 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
   const [isStationDropdownOpen, setIsStationDropdownOpen] = useState(false);
   const [isStatusDropdownOpen, setIsStatusDropdownOpen] = useState(false);
   const [isSalesDropdownOpen, setIsSalesDropdownOpen] = useState(false);
+  const [isPaketDropdownOpen, setIsPaketDropdownOpen] = useState(false);
   const [isDateTypeDropdownOpen, setIsDateTypeDropdownOpen] = useState(false);
 
   const [filterStation, setFilterStation] = useState(initialStationFilter);
   const [filterSales, setFilterSales] = useState('');
+  const [filterPaket, setFilterPaket] = useState('');
   const [filterStatus, setFilterStatus] = useState(initialStatusFilter ? [initialStatusFilter] : []);
   const [dismantleWoFilter, setDismantleWoFilter] = useState('ALL'); // 'ALL' | 'WITH_WO' | 'WITHOUT_WO'
   const [kendalaPartnerFilter, setKendalaPartnerFilter] = useState('ALL'); // 'ALL' | 'CANCELED' | 'NOT_CANCELED'
@@ -259,6 +261,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
 
   const [tempFilterStation, setTempFilterStation] = useState('');
   const [tempFilterSales, setTempFilterSales] = useState('');
+  const [tempFilterPaket, setTempFilterPaket] = useState('');
   const [tempFilterStatus, setTempFilterStatus] = useState([]);
   const [tempFilterStartDate, setTempFilterStartDate] = useState('');
   const [tempFilterEndDate, setTempFilterEndDate] = useState('');
@@ -511,6 +514,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
       setIsStationDropdownOpen(false);
       setIsStatusDropdownOpen(false);
       setIsSalesDropdownOpen(false);
+      setIsPaketDropdownOpen(false);
     }
   }, [isFilterModalOpen]);
 
@@ -541,6 +545,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
 
       const stasiunNorm = String(item.stasiun || '').toLowerCase().trim();
       const salesNorm = String(item.namaSales || '').toLowerCase().trim();
+      const paketNorm = String(item.namaPaket || '').toLowerCase().trim();
       const custPhone = item.nomorHp || item.telepon || item.nomor_hp || item.kontak || item.noHp || '';
       const cleanPhoneDigits = String(custPhone || '').replace(/\D/g, '');
       const phoneAlt = cleanPhoneDigits.startsWith('62')
@@ -555,6 +560,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
         _isWaiting: finalStatus.includes('WAITING') && (rawIkr === 'belum' || rawIkr === '' || rawIkr !== 'sudah'),
         _stasiunNorm: stasiunNorm,
         _salesNorm: salesNorm,
+        _paketNorm: paketNorm,
         _searchStr: searchStr,
         _searchDigits: searchDigits,
         _custPhone: custPhone
@@ -594,6 +600,21 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
     });
   }, [indexedPelangganData, tempFilterStation]);
 
+  // 3b. List nama paket unik
+  const uniquePakets = useMemo(() => {
+    if (!indexedPelangganData || indexedPelangganData.length === 0) return [];
+    const paketSet = new Set();
+    let hasEmptyPaket = false;
+    for (let i = 0; i < indexedPelangganData.length; i++) {
+      const p = String(indexedPelangganData[i].namaPaket || '').trim();
+      if (p) paketSet.add(p);
+      else hasEmptyPaket = true;
+    }
+    const sorted = Array.from(paketSet).sort((a, b) => a.localeCompare(b));
+    if (hasEmptyPaket) sorted.push('Tanpa Paket');
+    return sorted;
+  }, [indexedPelangganData]);
+
   // 4. Perhitungan Seluruh Metrik Status & Sub-kategori dalam SATU SINGLE PASS (Menggantikan 4 loop terpisah)
   const allCounts = useMemo(() => {
     const summary = { WAITING: 0, PENDING: 0, AKTIF: 0, SUSPEND: 0, 'READY TO DISMANTLE': 0, DISMANTLED: 0, KENDALA: 0 };
@@ -607,12 +628,20 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
 
     const normStation = filterStation ? String(filterStation).toLowerCase().trim() : '';
     const normSales = filterSales ? String(filterSales).toLowerCase().trim() : '';
+    const normPaket = filterPaket ? String(filterPaket).toLowerCase().trim() : '';
     const hasDateFilter = Boolean(filterStartDate || filterEndDate);
 
     for (let i = 0; i < indexedPelangganData.length; i++) {
       const item = indexedPelangganData[i];
       if (normStation && item._stasiunNorm !== normStation) continue;
       if (normSales && item._salesNorm !== normSales) continue;
+      if (normPaket) {
+        if (normPaket === 'tanpa paket') {
+          if (item._paketNorm) continue;
+        } else if (item._paketNorm !== normPaket) {
+          continue;
+        }
+      }
 
       const finalStatus = item._finalStatus;
 
@@ -675,7 +704,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
     }
 
     return { summary, dismantle, kendala, suspend };
-  }, [indexedPelangganData, filterStation, filterSales, filterStartDate, filterEndDate, filterDateType]);
+  }, [indexedPelangganData, filterStation, filterSales, filterPaket, filterStartDate, filterEndDate, filterDateType]);
 
   const summaryCounts = allCounts.summary;
   const dismantleCounts = allCounts.dismantle;
@@ -745,6 +774,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
 
     const normStation = filterStation ? String(filterStation).toLowerCase().trim() : '';
     const normSales = filterSales ? String(filterSales).toLowerCase().trim() : '';
+    const normPaket = filterPaket ? String(filterPaket).toLowerCase().trim() : '';
     const cleanSearch = (deferredSearchTerm || '').toLowerCase().trim();
     const cleanSearchDigits = cleanSearch && /^[\d\s+\-()]+$/.test(cleanSearch) ? cleanSearch.replace(/\D/g, '') : '';
     const hasStatusFilter = Boolean(filterStatus && filterStatus.length > 0);
@@ -823,6 +853,15 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
       // 3. SALES FILTER (O(1) comparison)
       if (normSales && item._salesNorm !== normSales) continue;
 
+      // 3b. PAKET FILTER
+      if (normPaket) {
+        if (normPaket === 'tanpa paket') {
+          if (item._paketNorm) continue;
+        } else if (item._paketNorm !== normPaket) {
+          continue;
+        }
+      }
+
       // 4. SEARCH FILTER (Hanya diproses jika pengguna mengetik pencarian, mendukung ID, Nama, Alamat, & No. HP)
       if (cleanSearch) {
         const matchText = item._searchStr.includes(cleanSearch);
@@ -867,6 +906,18 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
         if (!raw) return null;
         let str = String(raw).trim();
         if (!str || str === '-' || str.toLowerCase() === 'null') return null;
+
+        const isoM = str.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:[T,\s]+(\d{1,2})[:.](\d{1,2})(?:[:.](\d{1,2}))?)?/);
+        if (isoM) {
+          const year = parseInt(isoM[1], 10);
+          const month = parseInt(isoM[2], 10) - 1;
+          const day = parseInt(isoM[3], 10);
+          const hour = parseInt(isoM[4] || 0, 10);
+          const min = parseInt(isoM[5] || 0, 10);
+          const sec = parseInt(isoM[6] || 0, 10);
+          const d = new Date(year, month, day, hour, min, sec);
+          if (!isNaN(d.getTime())) return d.getTime();
+        }
 
         const m = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})(?:[,\s]+(\d{1,2})[:.](\d{1,2})(?:[:.](\d{1,2}))?)?/);
         if (m) {
@@ -928,16 +979,18 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
           }
           return null;
         }
-        if (st === 'WAITING' || st === 'KENDALA') {
-          if (item.tanggalRegistrasi) {
-            const stdDate = standardizeDate(item.tanggalRegistrasi);
+        if (st === 'WAITING' || st === 'KENDALA' || st === 'PENDING') {
+          const rawReg = item.tanggalRegistrasi;
+          const regTs = parseDateToTimestamp(rawReg);
+          if (regTs !== null) {
+            return Date.now() - regTs;
+          }
+          if (rawReg) {
+            const stdDate = standardizeDate(rawReg);
             if (stdDate) {
               const regDate = new Date(stdDate);
               if (!isNaN(regDate.getTime())) {
-                const today = new Date();
-                const todayZero = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-                const regDateZero = new Date(regDate.getFullYear(), regDate.getMonth(), regDate.getDate());
-                return Math.floor((todayZero - regDateZero) / (1000 * 60 * 60 * 24));
+                return Date.now() - regDate.getTime();
               }
             }
           }
@@ -973,17 +1026,17 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
     }
 
     return filtered;
-  }, [indexedPelangganData, deferredSearchTerm, filterStation, filterSales, filterStatus, sortAgeOrder, dismantleWoFilter, kendalaPartnerFilter, suspendFollowUpFilter, suspendBroadcastFilter, dismantleBroadcastFilter, broadcastVersion, filterStartDate, filterEndDate, filterDateType]);
+  }, [indexedPelangganData, deferredSearchTerm, filterStation, filterSales, filterPaket, filterStatus, sortAgeOrder, dismantleWoFilter, kendalaPartnerFilter, suspendFollowUpFilter, suspendBroadcastFilter, dismantleBroadcastFilter, broadcastVersion, filterStartDate, filterEndDate, filterDateType]);
 
   const colorStyles = {
-    amber: { active: 'bg-amber-500 border-amber-500 text-white shadow-lg shadow-amber-500/30 scale-[1.02]', inactive: 'bg-white border-slate-200 text-slate-700 hover:border-amber-300 hover:bg-amber-50', iconActive: 'bg-white/20 text-white', iconInactive: 'bg-amber-100 text-amber-600' },
-    blue: { active: 'bg-blue-600 border-blue-600 text-white shadow-lg shadow-blue-500/30 scale-[1.02]', inactive: 'bg-white border-slate-200 text-slate-700 hover:border-blue-300 hover:bg-blue-50', iconActive: 'bg-white/20 text-white', iconInactive: 'bg-blue-100 text-blue-600' },
-    emerald: { active: 'bg-emerald-500 border-emerald-500 text-white shadow-lg shadow-emerald-500/30 scale-[1.02]', inactive: 'bg-white border-slate-200 text-slate-700 hover:border-emerald-300 hover:bg-emerald-50', iconActive: 'bg-white/20 text-white', iconInactive: 'bg-emerald-100 text-emerald-600' },
-    orange: { active: 'bg-orange-500 border-orange-500 text-white shadow-lg shadow-orange-500/30 scale-[1.02]', inactive: 'bg-white border-slate-200 text-slate-700 hover:border-orange-300 hover:bg-orange-50', iconActive: 'bg-white/20 text-white', iconInactive: 'bg-orange-100 text-orange-600' },
-    purple: { active: 'bg-purple-500 border-purple-500 text-white shadow-lg shadow-purple-500/30 scale-[1.02]', inactive: 'bg-white border-slate-200 text-slate-700 hover:border-purple-300 hover:bg-purple-50', iconActive: 'bg-white/20 text-white', iconInactive: 'bg-purple-100 text-purple-600' },
-    brown: { active: 'bg-amber-800 border-amber-800 text-white shadow-lg shadow-amber-800/30 scale-[1.02]', inactive: 'bg-white border-slate-200 text-slate-700 hover:border-amber-800/30 hover:bg-amber-900/5', iconActive: 'bg-white/20 text-white', iconInactive: 'bg-amber-900/10 text-amber-800' },
-    slate: { active: 'bg-slate-600 border-slate-600 text-white shadow-lg shadow-slate-600/30 scale-[1.02]', inactive: 'bg-white border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50', iconActive: 'bg-white/20 text-white', iconInactive: 'bg-slate-100 text-slate-600' },
-    rose: { active: 'bg-rose-500 border-rose-500 text-white shadow-lg shadow-rose-500/30 scale-[1.02]', inactive: 'bg-white border-slate-200 text-slate-700 hover:border-rose-300 hover:bg-rose-50', iconActive: 'bg-white/20 text-white', iconInactive: 'bg-rose-100 text-rose-600' }
+    amber: { active: 'bg-amber-600 border-amber-600 text-white', inactive: 'bg-white border-slate-200 text-slate-700 hover:border-amber-300 hover:bg-amber-50/70', iconActive: 'bg-white/20 text-white', iconInactive: 'bg-amber-100 text-amber-700' },
+    blue: { active: 'bg-blue-600 border-blue-600 text-white', inactive: 'bg-white border-slate-200 text-slate-700 hover:border-blue-300 hover:bg-blue-50/70', iconActive: 'bg-white/20 text-white', iconInactive: 'bg-blue-100 text-blue-700' },
+    emerald: { active: 'bg-emerald-600 border-emerald-600 text-white', inactive: 'bg-white border-slate-200 text-slate-700 hover:border-emerald-300 hover:bg-emerald-50/70', iconActive: 'bg-white/20 text-white', iconInactive: 'bg-emerald-100 text-emerald-700' },
+    orange: { active: 'bg-orange-600 border-orange-600 text-white', inactive: 'bg-white border-slate-200 text-slate-700 hover:border-orange-300 hover:bg-orange-50/70', iconActive: 'bg-white/20 text-white', iconInactive: 'bg-orange-100 text-orange-700' },
+    purple: { active: 'bg-purple-600 border-purple-600 text-white', inactive: 'bg-white border-slate-200 text-slate-700 hover:border-purple-300 hover:bg-purple-50/70', iconActive: 'bg-white/20 text-white', iconInactive: 'bg-purple-100 text-purple-700' },
+    brown: { active: 'bg-amber-800 border-amber-800 text-white', inactive: 'bg-white border-slate-200 text-slate-700 hover:border-amber-800/30 hover:bg-amber-900/5', iconActive: 'bg-white/20 text-white', iconInactive: 'bg-amber-900/10 text-amber-800' },
+    slate: { active: 'bg-slate-700 border-slate-700 text-white', inactive: 'bg-white border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50', iconActive: 'bg-white/20 text-white', iconInactive: 'bg-slate-100 text-slate-700' },
+    rose: { active: 'bg-rose-600 border-rose-600 text-white', inactive: 'bg-white border-slate-200 text-slate-700 hover:border-rose-300 hover:bg-rose-50/70', iconActive: 'bg-white/20 text-white', iconInactive: 'bg-rose-100 text-rose-700' }
   };
 
   const totalPages = Math.ceil(filteredData.length / ITEMS_PER_PAGE);
@@ -1103,7 +1156,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
     return map;
   }, [currentData, parsedOdpsForCoverage]);
 
-  const activeFilterCount = (filterStation ? 1 : 0) + (filterSales ? 1 : 0) + (filterStatus && filterStatus.length > 0 ? 1 : 0) + (filterStartDate || filterEndDate ? 1 : 0);
+  const activeFilterCount = (filterStation ? 1 : 0) + (filterSales ? 1 : 0) + (filterPaket ? 1 : 0) + (filterStatus && filterStatus.length > 0 ? 1 : 0) + (filterStartDate || filterEndDate ? 1 : 0);
   const isWaitingFilterActive = Boolean(
     Array.isArray(filterStatus) &&
     filterStatus.length === 1 &&
@@ -1540,7 +1593,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
           Array.from({ length: 7 }).map((_, i) => (
             <div
               key={i}
-              className="px-2 sm:px-4 py-2 sm:py-3 min-h-[48px] sm:min-h-0 rounded-lg sm:rounded-2xl border border-slate-200/70 bg-white flex flex-col justify-between shadow-sm animate-pulse"
+              className="px-2 sm:px-4 py-2 sm:py-3 min-h-[48px] sm:min-h-0 rounded-lg sm:rounded-2xl border border-slate-200/80 bg-white flex flex-col justify-between animate-pulse"
             >
               <div className="flex items-center justify-between mb-1 sm:mb-1.5">
                 <div className="w-5 h-5 sm:w-8 sm:h-8 rounded-md sm:rounded-xl bg-slate-200/70"></div>
@@ -1565,23 +1618,25 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
             const iconClass = isActive ? colorStyles[c.color].iconActive : colorStyles[c.color].iconInactive;
 
             return (
-              <div
+              <button
+                type="button"
                 key={c.key}
+                aria-pressed={isActive}
                 onClick={() => handleSelectStatusFilter(c.key)}
-                className={`px-2 sm:px-4 py-2 sm:py-3 min-h-[48px] sm:min-h-0 rounded-lg sm:rounded-2xl cursor-pointer transition-all border flex flex-col justify-between ${activeClass}`}
+                className={`w-full text-left px-2.5 sm:px-4 py-2 sm:py-3 min-h-[52px] sm:min-h-0 rounded-xl sm:rounded-2xl cursor-pointer transition-all active:scale-[0.98] border flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 ${activeClass}`}
               >
-                <div className="flex items-center justify-between mb-1 sm:mb-1.5">
-                  <div className={`w-5 h-5 sm:w-8 sm:h-8 rounded-md sm:rounded-xl flex items-center justify-center ${iconClass}`}>
-                    <Icon name={c.icon} size={12} className="sm:w-[15px] sm:h-[15px]" />
+                <div className="flex items-center justify-between gap-1.5 mb-1.5">
+                  <div className={`w-6 h-6 sm:w-8 sm:h-8 rounded-md sm:rounded-lg flex items-center justify-center shrink-0 ${iconClass}`}>
+                    <Icon name={c.icon} size={13} className="sm:w-[15px] sm:h-[15px]" />
                   </div>
-                  <div className={`text-xs sm:text-xl font-black ${isActive ? 'text-white' : 'text-slate-800'}`}>
+                  <div className={`text-sm sm:text-xl font-black tabular-nums leading-none ${isActive ? 'text-white' : 'text-slate-800'}`}>
                     {count}
                   </div>
                 </div>
-                <div className={`text-[7.5px] sm:text-[10px] font-black uppercase tracking-wider ${isActive ? 'text-white/90' : 'text-slate-500'}`}>
+                <div className={`text-[10px] font-bold uppercase tracking-wider truncate w-full ${isActive ? 'text-white/95' : 'text-slate-500'}`}>
                   {c.label}
                 </div>
-              </div>
+              </button>
             );
           })
         )}
@@ -1837,7 +1892,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
       )}
 
       {/* Header Actions */}
-      <div className="bg-white p-2.5 sm:p-4 rounded-lg sm:rounded-xl shadow-sm border border-slate-100 flex flex-col md:flex-row gap-2.5 sm:gap-4 justify-between items-center relative z-50 mb-2.5 sm:mb-4 shrink-0">
+      <div className="bg-white p-2.5 sm:p-4 rounded-lg sm:rounded-xl border border-slate-200/80 flex flex-col md:flex-row gap-2.5 sm:gap-4 justify-between items-center relative z-50 mb-2.5 sm:mb-4 shrink-0">
         <div className="relative w-full md:w-96 flex-1">
           <Icon name="search" className="absolute left-2.5 sm:left-3 top-1/2 transform -translate-y-1/2 text-slate-400 sm:w-[18px] sm:h-[18px]" size={14} />
           <input
@@ -1942,6 +1997,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                 if (!isFilterModalOpen) {
                   setTempFilterStation(filterStation);
                   setTempFilterSales(filterSales);
+                  setTempFilterPaket(filterPaket);
                   setTempFilterStatus(filterStatus);
                   setTempFilterStartDate(filterStartDate);
                   setTempFilterEndDate(filterEndDate);
@@ -1959,143 +2015,179 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
             </button>
 
             {isFilterModalOpen && (
-              <div className="absolute left-0 sm:left-auto sm:right-0 top-full mt-2 sm:mt-3 w-72 sm:w-80 bg-white border border-slate-200 shadow-2xl rounded-xl sm:rounded-2xl p-4 sm:p-5 z-50 origin-top-left sm:origin-top-right animate-dropdown">
-                {(isStationDropdownOpen || isStatusDropdownOpen || isSalesDropdownOpen || isDateTypeDropdownOpen) && (
-                  <div className="fixed inset-0 z-[55]" onClick={(e) => { e.stopPropagation(); setIsStationDropdownOpen(false); setIsStatusDropdownOpen(false); setIsSalesDropdownOpen(false); setIsDateTypeDropdownOpen(false); }}></div>
+              <div className="absolute left-0 sm:left-auto sm:right-0 top-full mt-2 sm:mt-2.5 w-[calc(100vw-2rem)] max-w-[360px] sm:max-w-none sm:w-[490px] bg-white border border-slate-200 shadow-2xl rounded-xl sm:rounded-2xl p-4 sm:p-5 z-50 origin-top-left sm:origin-top-right animate-dropdown max-h-[80dvh] sm:max-h-none overflow-y-auto sm:overflow-visible">
+                {(isStationDropdownOpen || isStatusDropdownOpen || isSalesDropdownOpen || isPaketDropdownOpen || isDateTypeDropdownOpen) && (
+                  <div className="fixed inset-0 z-[55]" onClick={(e) => { e.stopPropagation(); setIsStationDropdownOpen(false); setIsStatusDropdownOpen(false); setIsSalesDropdownOpen(false); setIsPaketDropdownOpen(false); setIsDateTypeDropdownOpen(false); }}></div>
                 )}
 
-                <div className="flex justify-between items-center mb-3 sm:mb-4 border-b border-slate-100 pb-2 sm:pb-3 relative z-[56]">
+                <div className="flex justify-between items-center mb-4 relative z-[56]">
                   <h3 className="text-sm sm:text-base font-bold text-slate-800 flex items-center">
                     <Icon name="list-filter" size={16} className="mr-2 text-blue-500 sm:w-[18px] sm:h-[18px]" />
                     Filter Data
                   </h3>
                   <button
+                    type="button"
                     onClick={() => {
                       setTempFilterStation('');
                       setTempFilterSales('');
+                      setTempFilterPaket('');
                       setTempFilterStatus([]);
                       setTempFilterStartDate('');
                       setTempFilterEndDate('');
                       setTempFilterDateType('AUTO');
                       setFilterStation('');
                       setFilterSales('');
+                      setFilterPaket('');
                       setFilterStatus([]);
                       setFilterStartDate('');
                       setFilterEndDate('');
                       setFilterDateType('AUTO');
                     }}
-                    className="text-[10px] sm:text-xs text-rose-500 hover:text-rose-700 font-bold bg-rose-50 hover:bg-rose-100 px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg transition-colors"
+                    className="text-[11px] sm:text-xs text-rose-600 hover:text-rose-700 font-semibold bg-rose-50 hover:bg-rose-100 border border-rose-200/60 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg transition-colors"
                   >
                     Reset
                   </button>
                 </div>
 
-                <div className="space-y-3 sm:space-y-4">
-                  {/* 1. FILTER STASIUN */}
-                  <div className="relative">
-                    <label className="text-[9px] sm:text-[11px] font-bold text-slate-500 mb-1 sm:mb-1.5 block uppercase tracking-wider">Stasiun</label>
-                    <SearchableFilterDropdown
-                      value={tempFilterStation}
-                      options={uniqueStations}
-                      allLabel="Semua Stasiun"
-                      searchPlaceholder="Ketik nama stasiun..."
-                      emptyMessage="Tidak ada data stasiun"
-                      isOpen={isStationDropdownOpen}
-                      onOpen={() => {
-                        setIsStationDropdownOpen(true);
-                        setIsStatusDropdownOpen(false);
-                        setIsSalesDropdownOpen(false);
-                        setIsDateTypeDropdownOpen(false);
-                      }}
-                      onClose={() => setIsStationDropdownOpen(false)}
-                      onSelect={(st) => {
-                        setTempFilterStation(st);
-                        setTempFilterSales('');
-                      }}
-                    />
-                  </div>
+                <div className="space-y-4">
+                  {/* GROUP 1: ATRIBUT PELANGGAN (2-KOLOM DI DESKTOP) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5">
+                    {/* 1. FILTER STASIUN */}
+                    <div className="relative min-w-0">
+                      <label className="text-[10px] sm:text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">Stasiun</label>
+                      <SearchableFilterDropdown
+                        value={tempFilterStation}
+                        options={uniqueStations}
+                        allLabel="Semua Stasiun"
+                        searchPlaceholder="Ketik nama stasiun..."
+                        emptyMessage="Tidak ada data stasiun"
+                        isOpen={isStationDropdownOpen}
+                        onOpen={() => {
+                          setIsStationDropdownOpen(true);
+                          setIsStatusDropdownOpen(false);
+                          setIsSalesDropdownOpen(false);
+                          setIsPaketDropdownOpen(false);
+                          setIsDateTypeDropdownOpen(false);
+                        }}
+                        onClose={() => setIsStationDropdownOpen(false)}
+                        onSelect={(st) => {
+                          setTempFilterStation(st);
+                          setTempFilterSales('');
+                        }}
+                      />
+                    </div>
 
-                  {/* 2. FILTER NAMA SALES (MENGERUCUT SESUAI STASIUN) */}
-                  <div className="relative">
-                    <div className="flex items-center justify-between mb-1 sm:mb-1.5">
-                      <label className="text-[9px] sm:text-[11px] font-bold text-slate-500 block uppercase tracking-wider">
-                        Nama Sales
-                      </label>
-                      {tempFilterStation && (
-                        <span className="text-[9px] sm:text-[10px] text-blue-600 font-semibold bg-blue-50 px-1.5 py-0.5 rounded">
-                          {toProperCase(tempFilterStation)}
+                    {/* 2. FILTER NAMA SALES (MENGERUCUT SESUAI STASIUN) */}
+                    <div className="relative min-w-0">
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <label className="text-[10px] sm:text-[11px] font-bold text-slate-500 block uppercase tracking-wider shrink-0">
+                          Nama Sales
+                        </label>
+                        {tempFilterStation && (
+                          <span className="text-[9px] sm:text-[10px] text-blue-600 font-semibold bg-blue-50 px-1.5 py-0.5 rounded truncate max-w-[110px]">
+                            {toProperCase(tempFilterStation)}
+                          </span>
+                        )}
+                      </div>
+                      <SearchableFilterDropdown
+                        value={tempFilterSales}
+                        options={availableSalesOptions}
+                        allLabel="Semua Sales"
+                        searchPlaceholder="Ketik nama sales..."
+                        emptyMessage={`Tidak ada data sales ${tempFilterStation ? `di ${tempFilterStation}` : ''}`}
+                        isOpen={isSalesDropdownOpen}
+                        onOpen={() => {
+                          setIsSalesDropdownOpen(true);
+                          setIsStationDropdownOpen(false);
+                          setIsPaketDropdownOpen(false);
+                          setIsStatusDropdownOpen(false);
+                          setIsDateTypeDropdownOpen(false);
+                        }}
+                        onClose={() => setIsSalesDropdownOpen(false)}
+                        onSelect={(sales) => setTempFilterSales(sales)}
+                      />
+                    </div>
+
+                    {/* 2b. FILTER NAMA PAKET */}
+                    <div className="relative min-w-0">
+                      <label className="text-[10px] sm:text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">Nama Paket</label>
+                      <SearchableFilterDropdown
+                        value={tempFilterPaket}
+                        options={uniquePakets}
+                        allLabel="Semua Paket"
+                        searchPlaceholder="Ketik nama paket..."
+                        emptyMessage="Tidak ada data paket"
+                        isOpen={isPaketDropdownOpen}
+                        onOpen={() => {
+                          setIsPaketDropdownOpen(true);
+                          setIsStationDropdownOpen(false);
+                          setIsSalesDropdownOpen(false);
+                          setIsStatusDropdownOpen(false);
+                          setIsDateTypeDropdownOpen(false);
+                        }}
+                        onClose={() => setIsPaketDropdownOpen(false)}
+                        onSelect={(paket) => setTempFilterPaket(paket)}
+                      />
+                    </div>
+
+                    {/* 3. FILTER STATUS */}
+                    <div className="relative min-w-0">
+                      <label className="text-[10px] sm:text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">Status</label>
+                      <div
+                        onClick={() => {
+                          setIsStatusDropdownOpen(!isStatusDropdownOpen);
+                          setIsStationDropdownOpen(false);
+                          setIsSalesDropdownOpen(false);
+                          setIsPaketDropdownOpen(false);
+                          setIsDateTypeDropdownOpen(false);
+                        }}
+                        className={`w-full p-2 sm:p-2.5 bg-slate-50 border ${isStatusDropdownOpen ? 'border-blue-500 ring-2 ring-blue-500/20' : 'border-slate-200'} rounded-lg sm:rounded-xl text-xs sm:text-sm font-medium text-slate-700 flex justify-between items-center cursor-pointer transition-all hover:bg-slate-100 relative z-[56] select-none`}
+                      >
+                        <span className="truncate">
+                          {tempFilterStatus.length === 0 ? 'Semua Status' : tempFilterStatus.length === 1 ? statusOptions.find(o => o.val === tempFilterStatus[0])?.label : `${tempFilterStatus.length} Status Terpilih`}
                         </span>
+                        <Icon name={isStatusDropdownOpen ? "chevron-up" : "chevron-down"} size={14} className="text-slate-400 shrink-0 sm:w-4 sm:h-4" />
+                      </div>
+
+                      {isStatusDropdownOpen && (
+                        <div className="absolute top-full left-0 right-0 mt-2 bg-white border border-slate-100 shadow-xl rounded-lg sm:rounded-xl py-1 sm:py-1.5 z-[60] animate-dropdown max-h-40 sm:max-h-48 overflow-y-auto">
+                          {statusOptions.map(opt => (
+                            <div
+                              key={opt.val}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (opt.val === '') {
+                                  setTempFilterStatus([]);
+                                } else {
+                                  if (tempFilterStatus.includes(opt.val)) {
+                                    setTempFilterStatus(tempFilterStatus.filter(s => s !== opt.val));
+                                  } else {
+                                    setTempFilterStatus([...tempFilterStatus, opt.val]);
+                                  }
+                                }
+                              }}
+                              className={`px-3 sm:px-4 py-1.5 sm:py-2.5 text-[11px] sm:text-sm cursor-pointer transition-colors flex items-center ${(opt.val === '' && tempFilterStatus.length === 0) || tempFilterStatus.includes(opt.val) ? 'bg-blue-50 text-blue-600 font-bold' : 'text-slate-600 hover:bg-slate-50'}`}
+                            >
+                              {opt.label}
+                              {((opt.val === '' && tempFilterStatus.length === 0) || tempFilterStatus.includes(opt.val)) && <Icon name="check" size={12} className="ml-auto sm:w-3.5 sm:h-3.5" />}
+                            </div>
+                          ))}
+                        </div>
                       )}
                     </div>
-                    <SearchableFilterDropdown
-                      value={tempFilterSales}
-                      options={availableSalesOptions}
-                      allLabel="Semua Sales"
-                      searchPlaceholder="Ketik nama sales..."
-                      emptyMessage={`Tidak ada data sales ${tempFilterStation ? `di ${tempFilterStation}` : ''}`}
-                      isOpen={isSalesDropdownOpen}
-                      onOpen={() => {
-                        setIsSalesDropdownOpen(true);
-                        setIsStationDropdownOpen(false);
-                        setIsStatusDropdownOpen(false);
-                        setIsDateTypeDropdownOpen(false);
-                      }}
-                      onClose={() => setIsSalesDropdownOpen(false)}
-                      onSelect={(sales) => setTempFilterSales(sales)}
-                    />
                   </div>
 
-                  {/* 3. FILTER STATUS */}
-                  <div className="relative">
-                    <label className="text-[9px] sm:text-[11px] font-bold text-slate-500 mb-1 sm:mb-1.5 block uppercase tracking-wider">Status</label>
-                    <div
-                      onClick={() => { setIsStatusDropdownOpen(!isStatusDropdownOpen); setIsStationDropdownOpen(false); setIsSalesDropdownOpen(false); setIsDateTypeDropdownOpen(false); }}
-                      className={`w-full p-2 sm:p-2.5 bg-slate-50 border ${isStatusDropdownOpen ? 'border-blue-500 ring-2 ring-blue-500/20' : 'border-slate-200'} rounded-lg sm:rounded-xl text-xs sm:text-sm font-medium text-slate-700 flex justify-between items-center cursor-pointer transition-all hover:bg-slate-100 relative z-[56] select-none`}
-                    >
-                      <span className="truncate">
-                        {tempFilterStatus.length === 0 ? 'Semua Status' : tempFilterStatus.length === 1 ? statusOptions.find(o => o.val === tempFilterStatus[0])?.label : `${tempFilterStatus.length} Status Terpilih`}
-                      </span>
-                      <Icon name={isStatusDropdownOpen ? "chevron-up" : "chevron-down"} size={14} className="text-slate-400 shrink-0 sm:w-4 sm:h-4" />
-                    </div>
-
-                    {isStatusDropdownOpen && (
-                      <div className="absolute top-full left-0 right-0 mt-2 bg-white border border-slate-100 shadow-xl rounded-lg sm:rounded-xl py-1 sm:py-1.5 z-[60] animate-dropdown max-h-40 sm:max-h-48 overflow-y-auto">
-                        {statusOptions.map(opt => (
-                          <div
-                            key={opt.val}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (opt.val === '') {
-                                setTempFilterStatus([]);
-                              } else {
-                                if (tempFilterStatus.includes(opt.val)) {
-                                  setTempFilterStatus(tempFilterStatus.filter(s => s !== opt.val));
-                                } else {
-                                  setTempFilterStatus([...tempFilterStatus, opt.val]);
-                                }
-                              }
-                            }}
-                            className={`px-3 sm:px-4 py-1.5 sm:py-2.5 text-[11px] sm:text-sm cursor-pointer transition-colors flex items-center ${(opt.val === '' && tempFilterStatus.length === 0) || tempFilterStatus.includes(opt.val) ? 'bg-blue-50 text-blue-600 font-bold' : 'text-slate-600 hover:bg-slate-50'}`}
-                          >
-                            {opt.label}
-                            {((opt.val === '' && tempFilterStatus.length === 0) || tempFilterStatus.includes(opt.val)) && <Icon name="check" size={12} className="ml-auto sm:w-3.5 sm:h-3.5" />}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* 4. FILTER RENTANG TANGGAL */}
-                  <div className="relative border-t border-slate-100 pt-3 mt-1">
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label className="text-[9px] sm:text-[11px] font-bold text-slate-500 block uppercase tracking-wider flex items-center gap-1">
-                        <Icon name="calendar" size={12} className="text-blue-500" /> Rentang Tanggal
+                  {/* GROUP 2: FILTER RENTANG TANGGAL */}
+                  <div className="relative bg-slate-50/80 border border-slate-200/70 rounded-xl p-3 sm:p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-[10px] sm:text-[11px] font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
+                        <Icon name="calendar" size={13} className="text-blue-500" /> Rentang Tanggal
                       </label>
                       {(tempFilterStartDate || tempFilterEndDate) && (
                         <button
                           type="button"
                           onClick={() => { setTempFilterStartDate(''); setTempFilterEndDate(''); }}
-                          className="text-[9px] sm:text-[10px] text-rose-500 hover:text-rose-700 font-semibold transition-colors"
+                          className="text-[10px] sm:text-[11px] text-rose-600 hover:text-rose-700 font-semibold transition-colors"
                         >
                           Hapus Tgl
                         </button>
@@ -2103,15 +2195,16 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                     </div>
 
                     {/* Tipe Tanggal (Custom Dropdown) */}
-                    <div className="relative mb-2">
+                    <div className="relative">
                       <div
                         onClick={() => {
                           setIsDateTypeDropdownOpen(!isDateTypeDropdownOpen);
                           setIsStationDropdownOpen(false);
                           setIsSalesDropdownOpen(false);
+                          setIsPaketDropdownOpen(false);
                           setIsStatusDropdownOpen(false);
                         }}
-                        className={`w-full p-2 sm:p-2.5 bg-slate-50 border ${isDateTypeDropdownOpen ? 'border-blue-500 ring-2 ring-blue-500/20' : 'border-slate-200'} rounded-lg sm:rounded-xl text-xs sm:text-sm font-medium text-slate-700 flex justify-between items-center cursor-pointer transition-all hover:bg-slate-100 relative z-[56] select-none`}
+                        className={`w-full p-2 sm:p-2.5 bg-white border ${isDateTypeDropdownOpen ? 'border-blue-500 ring-2 ring-blue-500/20' : 'border-slate-200'} rounded-lg sm:rounded-xl text-xs sm:text-sm font-medium text-slate-700 flex justify-between items-center cursor-pointer transition-all hover:border-slate-300 relative z-[56] select-none`}
                       >
                         <span className="truncate">
                           {dateTypeOptions.find(o => o.val === tempFilterDateType)?.label || 'Otomatis Sesuai Status'}
@@ -2139,30 +2232,30 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                     </div>
 
                     {/* Inputs Tanggal Dari & Sampai */}
-                    <div className="grid grid-cols-2 gap-2 mb-2">
-                      <div>
-                        <span className="text-[9px] text-slate-400 font-bold block mb-0.5 uppercase">Dari</span>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div className="min-w-0">
+                        <span className="text-[10px] text-slate-500 font-semibold block mb-1 uppercase tracking-wider">Dari</span>
                         <input
                           type="date"
                           value={tempFilterStartDate}
                           onChange={(e) => setTempFilterStartDate(e.target.value)}
-                          className="w-full p-1.5 sm:p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:ring-1 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
+                          className="w-full p-1.5 sm:p-2 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:ring-1 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
                         />
                       </div>
-                      <div>
-                        <span className="text-[9px] text-slate-400 font-bold block mb-0.5 uppercase">Sampai</span>
+                      <div className="min-w-0">
+                        <span className="text-[10px] text-slate-500 font-semibold block mb-1 uppercase tracking-wider">Sampai</span>
                         <input
                           type="date"
                           value={tempFilterEndDate}
                           min={tempFilterStartDate || undefined}
                           onChange={(e) => setTempFilterEndDate(e.target.value)}
-                          className="w-full p-1.5 sm:p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:ring-1 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
+                          className="w-full p-1.5 sm:p-2 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:ring-1 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
                         />
                       </div>
                     </div>
 
                     {/* Quick Preset Buttons */}
-                    <div className="flex items-center gap-1 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
                       <button
                         type="button"
                         onClick={() => {
@@ -2171,7 +2264,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                           setTempFilterStartDate(today);
                           setTempFilterEndDate(today);
                         }}
-                        className="px-2 py-1 bg-slate-100 hover:bg-blue-50 hover:text-blue-600 text-slate-600 rounded text-[10px] font-semibold transition-colors"
+                        className="px-2.5 py-1 bg-white border border-slate-200 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-600 text-slate-600 rounded-md text-[10px] sm:text-[11px] font-semibold transition-colors"
                       >
                         Hari Ini
                       </button>
@@ -2185,7 +2278,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                           setTempFilterStartDate(start);
                           setTempFilterEndDate(end);
                         }}
-                        className="px-2 py-1 bg-slate-100 hover:bg-blue-50 hover:text-blue-600 text-slate-600 rounded text-[10px] font-semibold transition-colors"
+                        className="px-2.5 py-1 bg-white border border-slate-200 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-600 text-slate-600 rounded-md text-[10px] sm:text-[11px] font-semibold transition-colors"
                       >
                         7 Hari
                       </button>
@@ -2199,7 +2292,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                           setTempFilterStartDate(start);
                           setTempFilterEndDate(end);
                         }}
-                        className="px-2 py-1 bg-slate-100 hover:bg-blue-50 hover:text-blue-600 text-slate-600 rounded text-[10px] font-semibold transition-colors"
+                        className="px-2.5 py-1 bg-white border border-slate-200 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-600 text-slate-600 rounded-md text-[10px] sm:text-[11px] font-semibold transition-colors"
                       >
                         Bulan Ini
                       </button>
@@ -2214,7 +2307,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                           setTempFilterStartDate(start);
                           setTempFilterEndDate(end);
                         }}
-                        className="px-2 py-1 bg-slate-100 hover:bg-blue-50 hover:text-blue-600 text-slate-600 rounded text-[10px] font-semibold transition-colors"
+                        className="px-2.5 py-1 bg-white border border-slate-200 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-600 text-slate-600 rounded-md text-[10px] sm:text-[11px] font-semibold transition-colors"
                       >
                         Bulan Lalu
                       </button>
@@ -2222,16 +2315,18 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                   </div>
 
                   <button
+                    type="button"
                     onClick={() => {
                       setFilterStation(tempFilterStation);
                       setFilterSales(tempFilterSales);
+                      setFilterPaket(tempFilterPaket);
                       setFilterStatus(tempFilterStatus);
                       setFilterStartDate(tempFilterStartDate);
                       setFilterEndDate(tempFilterEndDate);
                       setFilterDateType(tempFilterDateType);
                       setIsFilterModalOpen(false);
                     }}
-                    className="w-full mt-4 sm:mt-6 bg-blue-600 text-white text-xs sm:text-sm font-bold py-2 sm:py-2.5 rounded-lg sm:rounded-xl hover:bg-blue-700 shadow-md shadow-blue-500/20 transition-all transform active:scale-[0.98]"
+                    className="w-full bg-blue-600 text-white text-xs sm:text-sm font-bold py-2.5 rounded-lg sm:rounded-xl hover:bg-blue-700 shadow-md shadow-blue-500/20 transition-all transform active:scale-[0.98]"
                   >
                     Terapkan Filter
                   </button>
@@ -2263,14 +2358,15 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
 
               {/* TOMBOL EKSPOR EXCEL DINAMIS (SESUAI FILTER ATAU SEMUA) */}
               <button
+                type="button"
                 onClick={() => handleExportExcel()}
                 disabled={isExporting || filteredData.length === 0}
-                className="flex-1 md:flex-none flex items-center justify-center gap-1.5 sm:gap-2 bg-emerald-600 text-white px-2.5 sm:px-4 py-1.5 sm:py-2.5 rounded-lg hover:bg-emerald-700 text-xs sm:text-sm font-semibold shadow-sm shadow-emerald-500/20 transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
+                className="flex-1 md:flex-none flex items-center justify-center gap-1.5 sm:gap-2 bg-white border border-emerald-200 text-emerald-700 hover:bg-emerald-50 hover:border-emerald-300 px-2.5 sm:px-4 py-1.5 sm:py-2.5 rounded-lg text-xs sm:text-sm font-semibold shadow-xs transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                 title={`Ekspor ${filteredData.length} data saat ini ke Excel`}
               >
                 <Icon name={isExporting ? "clock" : "download"} size={14} className={`sm:w-4 sm:h-4 ${isExporting ? 'animate-spin' : ''}`} />
                 <span>{isExporting ? 'Mengekspor...' : 'Ekspor Excel'}</span>
-                <span className="bg-emerald-700/90 text-white text-[9px] sm:text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold leading-none">
+                <span className="bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[9px] sm:text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold tabular-nums leading-none">
                   {filteredData.length}
                 </span>
               </button>
@@ -2287,13 +2383,13 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
       </div>
 
       {/* Tabel Data Pelanggan SPA */}
-      <div className="flex-1 bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden flex flex-col relative z-30 min-h-0">
+      <div className="flex-1 bg-white rounded-xl border border-slate-200/80 overflow-hidden flex flex-col relative z-30 min-h-0">
 
         {/* === MOBILE LIST VIEW (CARD) === */}
         <div className="md:hidden flex-1 overflow-y-auto flex flex-col gap-2 p-2 bg-slate-50 min-h-0">
           {isPageLoading ? (
             Array.from({ length: 6 }).map((_, idx) => (
-              <div key={idx} className="p-2.5 rounded-xl border border-slate-200/80 bg-white shadow-sm flex flex-col gap-2.5 animate-pulse">
+              <div key={idx} className="p-2.5 rounded-xl border border-slate-200/80 bg-white flex flex-col gap-2.5 animate-pulse">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <div className="w-4 h-4 rounded bg-slate-200 shrink-0"></div>
@@ -2343,7 +2439,8 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
             let umurWoStr = '';
             let isWoLama = false;
             let waitingBadgeClass = 'bg-emerald-100/90 text-emerald-800 border-emerald-300';
-            if ((displayStatusStr === 'WAITING' || displayStatusStr === 'PENDING') && (item.tanggalRegistrasi || item.createdAt)) {
+            const isKendalaAktif = displayStatusStr === 'KENDALA' && !['cancel', 'dibatalkan'].includes(String(item.statusPartner || '').trim().toLowerCase());
+            if ((displayStatusStr === 'WAITING' || displayStatusStr === 'PENDING' || isKendalaAktif) && (item.tanggalRegistrasi || item.createdAt)) {
               let rawDateObj = null;
               const candidates = [item.tanggalRegistrasi, item.createdAt].filter(Boolean);
               for (const c of candidates) {
@@ -2427,7 +2524,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
             const isSelected = selectedIds.includes(item.idPelanggan);
 
             return (
-              <div key={item.idPelanggan || idx} className={`p-2.5 rounded-xl border transition-all ${isSelected ? 'bg-blue-50/70 border-blue-200 shadow-sm' : 'bg-white border-slate-100 shadow-sm'} flex flex-col gap-2`}>
+              <div key={item.idPelanggan || idx} className={`p-2.5 rounded-xl border transition-colors ${isSelected ? 'bg-blue-50/70 border-blue-200' : 'bg-white border-slate-200/80'} flex flex-col gap-2`}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <input
@@ -2931,7 +3028,8 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                 let umurWoStr = '';
                 let isWoLama = false;
                 let waitingBadgeClass = 'bg-emerald-100/90 text-emerald-800 border-emerald-300';
-                if ((displayStatusStr === 'WAITING' || displayStatusStr === 'PENDING') && (item.tanggalRegistrasi || item.createdAt)) {
+                const isKendalaAktif = displayStatusStr === 'KENDALA' && !['cancel', 'dibatalkan'].includes(String(item.statusPartner || '').trim().toLowerCase());
+                if ((displayStatusStr === 'WAITING' || displayStatusStr === 'PENDING' || isKendalaAktif) && (item.tanggalRegistrasi || item.createdAt)) {
                   let rawDateObj = null;
                   const candidates = [item.tanggalRegistrasi, item.createdAt].filter(Boolean);
                   for (const c of candidates) {
@@ -3183,7 +3281,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
 
                           if (isPreActivationStage) {
                             const payStatLower = String(item.statusPembayaran || '').toLowerCase();
-                            const waitingLabel = isWaitingStage
+                            const waitingLabel = (sp && !isDibatalkan)
                               ? sp
                               : ((payStatLower.includes('menunggu pembayaran') || payStatLower === 'waiting-first-payment')
                                   ? 'Menunggu Pembayaran Pertama'
@@ -3298,7 +3396,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                             {displayStatusStr === 'READY TO DISMANTLE' ? 'DISMANTLE' : displayStatusStr}
                           </span>
 
-                          {(displayStatusStr === 'WAITING' || displayStatusStr === 'PENDING') && umurWoStr && (
+                          {(displayStatusStr === 'WAITING' || displayStatusStr === 'PENDING' || displayStatusStr === 'KENDALA') && umurWoStr && (
                             <span className={`text-[10px] font-semibold ${isWoLama ? 'text-rose-600' : 'text-slate-500'}`} title={`Umur WO: ${umurWoStr}`}>
                               {umurWoStr}
                             </span>
@@ -3414,12 +3512,13 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                       </div>
                     </td>
                     <td className="px-3 py-3 text-center w-28 shrink-0 whitespace-nowrap">
-                      <div className="flex justify-center items-center gap-1.5 opacity-60 group-hover:opacity-100 transition-opacity">
-                        <button onClick={() => setActionModal({ type: 'edit', data: item })} className="p-1.5 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded transition-colors" title="Edit Data"><Icon name="edit" size={15} /></button>
+                      <div className="flex justify-center items-center gap-1.5 opacity-90 group-hover:opacity-100 transition-opacity">
+                        <button type="button" onClick={() => setActionModal({ type: 'edit', data: item })} className="p-1.5 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="Edit Data" aria-label={`Edit data ${item.namaPelanggan || item.idPelanggan}`}><Icon name="edit" size={15} /></button>
                         {(() => {
                           const woProps = getWoActionProps(displayStatusStr);
                           return (
                             <button
+                              type="button"
                               onClick={() => {
                                 const activeDispatch = item.activeWo || (activeWoMap && activeWoMap.get(String(item.idPelanggan || '').trim().toUpperCase()));
                                 setActionModal({
@@ -3428,14 +3527,15 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                                   initialTask: (activeDispatch?.tipe ? activeDispatch.tipe.toLowerCase() : woProps.task)
                                 });
                               }}
-                              className={`p-1.5 rounded transition-colors ${woProps.btnClass}`}
+                              className={`p-1.5 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${woProps.btnClass}`}
                               title={woProps.title}
+                              aria-label={woProps.title}
                             >
                               <Icon name={woProps.icon} size={15} />
                             </button>
                           );
                         })()}
-                        <button onClick={() => setActionModal({ type: 'detail', data: item })} className="p-1.5 bg-slate-100 text-slate-600 hover:bg-slate-200 rounded transition-colors" title="Detail Profil"><Icon name="chevron-right" size={15} /></button>
+                        <button type="button" onClick={() => setActionModal({ type: 'detail', data: item })} className="p-1.5 bg-slate-100 text-slate-600 hover:bg-slate-200 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="Detail Profil" aria-label={`Detail profil ${item.namaPelanggan || item.idPelanggan}`}><Icon name="chevron-right" size={15} /></button>
                       </div>
                     </td>
                   </tr>

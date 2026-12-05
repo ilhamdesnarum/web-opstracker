@@ -5,7 +5,7 @@ import { toProperCase } from '../utils';
 export function StatCard({ title, value, icon, bg, iconColor, subtext, infoTooltip, onClick, className = '', compact = false }) {
   return (
     <div
-      className={`bg-white rounded-xl p-3.5 ${compact ? 'lg:py-6 lg:px-4' : 'lg:p-6'} shadow-sm border border-slate-200 lg:border-slate-100 flex flex-col justify-between lg:justify-center transition-all hover:shadow-md relative group h-full ${onClick ? 'cursor-pointer hover:border-blue-300' : ''} ${className}`}
+      className={`bg-white rounded-xl p-3.5 ${compact ? 'lg:py-6 lg:px-4' : 'lg:p-6'} border border-slate-200/80 flex flex-col justify-between lg:justify-center transition-colors relative group h-full ${onClick ? 'cursor-pointer hover:border-blue-300' : ''} ${className}`}
       onClick={onClick}
     >
       {infoTooltip && (

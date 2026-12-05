@@ -1377,7 +1377,7 @@ export default function DataGangguanView({
                 {newTicketIsKeluhanOpen && <div className="fixed inset-0 z-[65]" onClick={() => setNewTicketIsKeluhanOpen(false)}></div>}
                 <div
                   onClick={() => setNewTicketIsKeluhanOpen(!newTicketIsKeluhanOpen)}
-                  className={`w-full p-3 bg-white border ${newTicketIsKeluhanOpen ? 'border-amber-500 ring-2 ring-amber-500/20' : 'border-slate-200'} rounded-xl text-sm font-semibold text-slate-700 flex justify-between items-center cursor-pointer shadow-sm transition-all`}
+                  className={`w-full p-3 bg-white border ${newTicketIsKeluhanOpen ? 'border-amber-500 ring-2 ring-amber-500/20' : 'border-slate-200'} rounded-xl text-sm font-semibold text-slate-700 flex justify-between items-center cursor-pointer transition-all`}
                 >
                   <span className={newTicketKeluhan ? 'text-slate-800' : 'text-slate-400 font-normal'}>{newTicketKeluhan || '-- Pilih jenis keluhan --'}</span>
                   <Icon name={newTicketIsKeluhanOpen ? 'chevron-up' : 'chevron-down'} size={16} className="text-slate-400 shrink-0 ml-2" />
@@ -1417,7 +1417,7 @@ export default function DataGangguanView({
                       setNewTicketIsPetugasOpen(true);
                     }}
                     placeholder="-- Ketik atau pilih nama teknisi --"
-                    className={`w-full p-3 pr-10 bg-white border ${newTicketIsPetugasOpen ? 'border-blue-500 ring-2 ring-blue-500/20' : 'border-slate-200'} rounded-xl text-sm font-semibold focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 shadow-sm transition-all text-slate-700 cursor-text`}
+                    className={`w-full p-3 pr-10 bg-white border ${newTicketIsPetugasOpen ? 'border-blue-500 ring-2 ring-blue-500/20' : 'border-slate-200'} rounded-xl text-sm font-semibold focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all text-slate-700 cursor-text`}
                   />
                   <div
                     className="absolute right-0 top-0 bottom-0 px-4 flex items-center cursor-pointer"
@@ -1612,7 +1612,7 @@ export default function DataGangguanView({
               setCurrentPageVisit(1);
               setTimeout(() => document.getElementById('section-tickets')?.scrollIntoView({ behavior: 'smooth' }), 60);
             }}
-            className="bg-white rounded-xl p-3 sm:p-5 shadow-sm border border-slate-100 flex items-center justify-between hover:shadow-md transition-all cursor-pointer"
+            className="bg-white rounded-xl p-3 sm:p-5 border border-slate-200/80 flex items-center justify-between transition-all cursor-pointer"
           >
             <div className="min-w-0">
               <p className="text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider">Total Tiket</p>
@@ -1642,7 +1642,7 @@ export default function DataGangguanView({
               }
               setTimeout(() => document.getElementById('section-tickets')?.scrollIntoView({ behavior: 'smooth' }), 60);
             }}
-            className="bg-white rounded-xl p-3 sm:p-5 shadow-sm border border-slate-100 flex items-center justify-between hover:shadow-md transition-all cursor-pointer"
+            className="bg-white rounded-xl p-3 sm:p-5 border border-slate-200/80 flex items-center justify-between transition-all cursor-pointer"
           >
             <div className="min-w-0">
               <p className="text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider">Tingkat Selesai</p>
@@ -1657,7 +1657,7 @@ export default function DataGangguanView({
           </div>
 
           {/* Card 3: Rata-rata TTR */}
-          <div className="bg-white rounded-xl p-3 sm:p-5 shadow-sm border border-slate-100 flex items-center justify-between hover:shadow-md transition-all">
+          <div className="bg-white rounded-xl p-3 sm:p-5 border border-slate-200/80 flex items-center justify-between transition-all">
             <div className="min-w-0">
               <p className="text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider">Rata-rata TTR</p>
               <p className="text-xl sm:text-2xl font-black text-purple-600 tracking-tight mt-0.5">{kpiStats.avgTTR}</p>
@@ -1673,7 +1673,7 @@ export default function DataGangguanView({
           {/* Card 4: Tiket Aktif / Open */}
           <div
             onClick={handleFilterActiveTickets}
-            className="bg-white rounded-xl p-3 sm:p-5 shadow-sm border border-slate-100 flex items-center justify-between hover:shadow-md transition-all cursor-pointer"
+            className="bg-white rounded-xl p-3 sm:p-5 border border-slate-200/80 flex items-center justify-between transition-all cursor-pointer"
           >
             <div className="min-w-0">
               <p className="text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider">Tiket Aktif (OPEN)</p>
@@ -1694,7 +1694,7 @@ export default function DataGangguanView({
       {/* ============================================================ */}
       {/* 1.5. SECTION TIKET VISIT PARTNER (WEB MITRA) */}
       {/* ============================================================ */}
-      <div id="section-partner-visits" className="bg-white rounded-2xl shadow-sm border border-slate-200/80 mb-5 overflow-hidden transition-all duration-200">
+      <div id="section-partner-visits" className="bg-white rounded-2xl border border-slate-200/80 mb-5 overflow-hidden transition-all duration-200">
         {/* Top Header Banner */}
         <div className="p-4 sm:p-5 border-b border-slate-100 bg-linear-to-r from-amber-500/5 via-orange-500/5 to-transparent flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -1980,7 +1980,7 @@ export default function DataGangguanView({
       </div>
       {/* 2. UNIFIED CONTAINER: DAFTAR TIKET VISIT GANGGUAN */}
       {/* ============================================================ */}
-      <div id="section-tickets" className="bg-white rounded-2xl shadow-sm border border-slate-200/80 relative z-20 flex flex-col mb-5">
+      <div id="section-tickets" className="bg-white rounded-2xl border border-slate-200/80 relative z-20 flex flex-col mb-5">
         {/* HEADER KARTU: Judul + Counter + Tombol Input Baru */}
         <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white rounded-t-2xl">
           <div className="flex items-center gap-3">
@@ -2200,7 +2200,7 @@ export default function DataGangguanView({
             const ttrString = isDone ? calculateTTR(item.timestamp, item.waktuClose) : null;
 
             return (
-              <div key={idx} className="bg-white p-3 rounded-xl border border-slate-200/80 shadow-sm space-y-2.5">
+              <div key={idx} className="bg-white p-3 rounded-xl border border-slate-200/80 space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <h4 className="text-xs font-bold text-slate-800 truncate">{item.namaPelanggan || 'Tanpa Nama'}</h4>

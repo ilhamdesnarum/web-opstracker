@@ -1213,7 +1213,7 @@ export function OkupansiView({ data, setData }) {
     <div className="w-full space-y-6 page-enter pb-8">
 
       {/* HEADER & FILTER */}
-      <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
+      <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200/80 flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
         <div className="flex items-center gap-3">
           <div className="p-2 sm:p-2.5 bg-[#1e3a8a] text-white rounded-lg shrink-0 shadow-md">
             <Icon name="server" size={18} className="sm:w-5 sm:h-5" />
@@ -1268,19 +1268,19 @@ export function OkupansiView({ data, setData }) {
       </div>
       {/* KPI CARDS */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-2.5 sm:gap-4">
-        <div className="bg-white py-2.5 px-2 sm:p-4 rounded-xl shadow-sm border border-slate-100 flex flex-col items-center text-center justify-center">
+        <div className="bg-white py-2.5 px-2 sm:p-4 rounded-xl border border-slate-200/80 flex flex-col items-center text-center justify-center">
           <p className="text-[9px] sm:text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-0.5 sm:mb-1">Total ODC</p>
           <p className="text-lg sm:text-2xl font-black text-slate-800 leading-none">{okupansiData.kpi.totalOdc || 0}</p>
         </div>
-        <div className="bg-white py-2.5 px-2 sm:p-4 rounded-xl shadow-sm border border-slate-100 flex flex-col items-center text-center justify-center">
+        <div className="bg-white py-2.5 px-2 sm:p-4 rounded-xl border border-slate-200/80 flex flex-col items-center text-center justify-center">
           <p className="text-[9px] sm:text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-0.5 sm:mb-1">Total ODP</p>
           <p className="text-lg sm:text-2xl font-black text-slate-800 leading-none">{okupansiData.kpi.totalOdp || 0}</p>
         </div>
-        <div className="bg-white py-2.5 px-2 sm:p-4 rounded-xl shadow-sm border border-slate-100 flex flex-col items-center text-center justify-center">
+        <div className="bg-white py-2.5 px-2 sm:p-4 rounded-xl border border-slate-200/80 flex flex-col items-center text-center justify-center">
           <p className="text-[9px] sm:text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-0.5 sm:mb-1">Kapasitas (Port)</p>
           <p className="text-lg sm:text-2xl font-black text-slate-800 leading-none">{okupansiData.kpi.totalKapasitas || 0}</p>
         </div>
-        <div className="bg-white py-2.5 px-2 sm:p-4 rounded-xl shadow-sm border border-slate-100 flex flex-col items-center text-center justify-center">
+        <div className="bg-white py-2.5 px-2 sm:p-4 rounded-xl border border-slate-200/80 flex flex-col items-center text-center justify-center">
           <p className="text-[9px] sm:text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-0.5 sm:mb-1">Total Terpakai</p>
           <p className="text-lg sm:text-2xl font-black text-blue-600 leading-none">{okupansiData.kpi.totalTerpakai || 0}</p>
         </div>
@@ -1294,7 +1294,7 @@ export function OkupansiView({ data, setData }) {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
 
         {/* Grafik ODC */}
-        <div className="bg-white p-4 sm:p-5 rounded-xl shadow-sm border border-slate-100 flex flex-col">
+        <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200/80 flex flex-col">
           <div className="flex items-center justify-between mb-4 sm:mb-6">
             <h3 className="text-sm sm:text-base font-bold text-slate-800 flex items-center">
               <Icon name="bar-chart-2" size={18} className="mr-2 text-blue-500" />
@@ -1332,7 +1332,7 @@ export function OkupansiView({ data, setData }) {
         </div>
 
         {/* Tabel ODC */}
-        <div className="bg-white rounded-xl shadow-sm border border-slate-100 flex flex-col overflow-hidden">
+        <div className="bg-white rounded-xl border border-slate-200/80 flex flex-col overflow-hidden">
           <div className="px-4 py-3 bg-[#1e3a8a] text-white flex items-center justify-between gap-4 flex-wrap">
             <div className="flex items-center">
               <Icon name="database" size={16} className="mr-2 text-cyan-400" />
@@ -1430,7 +1430,7 @@ export function OkupansiView({ data, setData }) {
       {selectedOdc && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-2 animate-in slide-in-from-bottom-4 duration-500">
 
-          <div className="bg-white rounded-xl shadow-sm border border-emerald-100 flex flex-col overflow-hidden order-2 lg:order-1 self-start w-full">
+          <div className="bg-white rounded-xl border border-emerald-100 flex flex-col overflow-hidden order-2 lg:order-1 self-start w-full">
             <div className="px-5 py-4 bg-emerald-700 text-white flex items-center justify-between">
               <div className="flex items-center">
                 <Icon name="layers" size={16} className="mr-2 text-emerald-300" />
@@ -1496,7 +1496,7 @@ export function OkupansiView({ data, setData }) {
             </div>
           </div>
 
-          <div className="bg-white rounded-xl shadow-sm border border-emerald-100 flex flex-col overflow-hidden order-1 lg:order-2 h-full">
+          <div className="bg-white rounded-xl border border-emerald-100 flex flex-col overflow-hidden order-1 lg:order-2 h-full">
             <div className="px-5 py-4 bg-emerald-700 text-white flex items-center justify-between shrink-0">
               <div className="flex items-center">
                 <Icon name="bar-chart" size={16} className="mr-2 text-emerald-300" />
@@ -1746,7 +1746,7 @@ export function OkupansiView({ data, setData }) {
                   </div>
 
                   {/* TABEL BARIS INPUT ODP */}
-                  <div className="border border-slate-200 rounded-xl overflow-hidden shadow-sm bg-white">
+                  <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
                     <div className="overflow-x-auto">
                       <table className="w-full text-left text-xs min-w-[720px]">
                         <thead className="bg-slate-100 text-slate-600 font-bold uppercase text-[10px] tracking-wider border-b border-slate-200">
@@ -1863,7 +1863,7 @@ export function OkupansiView({ data, setData }) {
                       <button
                         type="button"
                         onClick={handleAddManualRow}
-                        className="px-3.5 py-2 bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-300 hover:border-emerald-400 rounded-xl text-xs font-bold shadow-sm flex items-center gap-1.5 transition-all cursor-pointer active:scale-95"
+                        className="px-3.5 py-2 bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-300 hover:border-emerald-400 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer active:scale-95"
                       >
                         <Icon name="plus" size={14} />
                         <span>+ Tambah Baris ODP (ODP ke-{manualOdpRows.length + 1})</span>
@@ -1883,7 +1883,7 @@ export function OkupansiView({ data, setData }) {
                     </div>
                     <h3 className="text-lg font-bold text-slate-700 mb-1">Pilih File Excel (SUMMARY ODP)</h3>
                     <p className="text-sm text-slate-500 mb-6 text-center max-w-sm">Upload file berformat .xlsx yang berisi tabel "SUMMARY ODP ASSET". Data akan otomatis terdeteksi.</p>
-                    <button className="px-6 py-2.5 bg-white border border-slate-200 shadow-sm rounded-xl font-bold text-slate-600 hover:text-emerald-600 hover:border-emerald-200 transition-all">Browse File</button>
+                    <button className="px-6 py-2.5 bg-white border border-slate-200 rounded-xl font-bold text-slate-600 hover:text-emerald-600 hover:border-emerald-200 transition-all">Browse File</button>
                     <input
                       type="file"
                       accept=".xlsx, .xls"
@@ -2512,7 +2512,7 @@ export function OkupansiView({ data, setData }) {
 
             {/* TABEL DAFTAR ODP */}
             <div className="flex-1 overflow-y-auto p-4 bg-slate-50/50 min-h-0">
-              <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-sm">
+              <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
                 <table className="w-full text-left text-xs text-slate-600 min-w-[850px]">
                   <thead className="bg-slate-100/80 text-slate-500 uppercase text-[10px] font-bold tracking-wider sticky top-0 z-10 border-b border-slate-200">
                     <tr>

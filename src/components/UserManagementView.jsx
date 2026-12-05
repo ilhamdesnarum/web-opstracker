@@ -702,7 +702,7 @@ export default function UserManagementView({ currentUser }) {
   // Jika bukan role admin, blokir tampilan dengan pesan Akses Ditolak
   if (!isSuperAdmin) {
     return (
-      <div className="w-full min-h-[60vh] flex flex-col items-center justify-center p-8 text-center bg-white rounded-3xl border border-slate-200/80 shadow-sm mt-4">
+      <div className="w-full min-h-[60vh] flex flex-col items-center justify-center p-8 text-center bg-white rounded-3xl border border-slate-200/80 mt-4">
         <div className="w-16 h-16 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-500 mb-4 shadow-sm">
           <Icon name="shield-alert" size={32} />
         </div>

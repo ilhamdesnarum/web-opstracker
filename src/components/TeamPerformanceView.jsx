@@ -1992,7 +1992,7 @@ export default function TeamPerformanceView({
   // =========================================================================
   const renderSkeletonTableCard = (stationCount = 4) => {
     return (
-      <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden snapshot-card">
+      <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden snapshot-card">
         <div className="overflow-x-auto custom-scrollbar">
           <table className="w-full text-left border-collapse text-xs font-sans min-w-[480px]">
             {/* THEAD */}
@@ -2371,7 +2371,7 @@ export default function TeamPerformanceView({
             {renderSkeletonTableCard(3)}
           </div>
         ) : stationClusters.length === 0 ? (
-          <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-12 text-center flex flex-col items-center justify-center">
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-12 text-center flex flex-col items-center justify-center">
             <div className="w-14 h-14 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mb-3">
               <Icon name="users" size={28} />
             </div>
@@ -2389,19 +2389,19 @@ export default function TeamPerformanceView({
           </div>
         ) : stationFilter !== 'ALL' ? (
           /* Jika difilter 1 stasiun spesifik */
-          <div className="max-w-4xl mx-auto w-full bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden snapshot-card">
+          <div className="max-w-4xl mx-auto w-full bg-white rounded-2xl border border-slate-200/80 overflow-hidden snapshot-card">
             {renderStationTable(stationClusters, true)}
           </div>
         ) : (
           /* TAMPILAN 2 KOLOM BERDAMPINGAN */
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5 items-start snapshot-grid-container">
             {/* TABEL KOLOM KIRI */}
-            <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden snapshot-card">
+            <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden snapshot-card">
               {renderStationTable(leftStations, true)}
             </div>
 
             {/* TABEL KOLOM KANAN */}
-            <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden snapshot-card">
+            <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden snapshot-card">
               {renderStationTable(rightStations, true)}
             </div>
           </div>
