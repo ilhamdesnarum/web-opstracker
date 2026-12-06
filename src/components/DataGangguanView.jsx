@@ -1984,15 +1984,15 @@ export default function DataGangguanView({
         {/* HEADER KARTU: Judul + Counter + Tombol Input Baru */}
         <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white rounded-t-2xl">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 shadow-xs border border-blue-100/80">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 border border-blue-100">
               <Icon name="list" size={20} />
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base sm:text-lg font-black text-slate-800 tracking-tight">
+                <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
                   Daftar Tiket Visit Gangguan
                 </h2>
-                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200/70">
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums bg-slate-100 text-slate-700 border border-slate-200/80">
                   {filteredData.length} Tiket
                 </span>
                 {totalProaktifCount > 0 && (
@@ -2000,9 +2000,9 @@ export default function DataGangguanView({
                     type="button"
                     onClick={() => setTipeVisitFilter(prev => prev === 'PROAKTIF' ? '' : 'PROAKTIF')}
                     title="Klik untuk filter tiket Proaktif"
-                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold transition-all flex items-center gap-1.5 active:scale-95 cursor-pointer ${tipeVisitFilter === 'PROAKTIF'
-                      ? 'bg-purple-600 text-white shadow-xs'
-                      : 'bg-purple-50 text-purple-700 border border-purple-200/80 hover:bg-purple-100/80'
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums transition-colors flex items-center gap-1.5 cursor-pointer ${tipeVisitFilter === 'PROAKTIF'
+                      ? 'bg-purple-600 text-white border border-purple-600'
+                      : 'bg-purple-50 text-purple-700 border border-purple-200/80 hover:bg-purple-100'
                       }`}
                   >
                     <span className={`w-1.5 h-1.5 rounded-full ${tipeVisitFilter === 'PROAKTIF' ? 'bg-white' : 'bg-purple-500'}`}></span>
@@ -2014,9 +2014,9 @@ export default function DataGangguanView({
                     type="button"
                     onClick={() => setTipeVisitFilter(prev => prev === 'PARTNER' ? '' : 'PARTNER')}
                     title="Klik untuk filter tiket WO Partner"
-                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold transition-all flex items-center gap-1.5 active:scale-95 cursor-pointer ${tipeVisitFilter === 'PARTNER'
-                      ? 'bg-blue-600 text-white shadow-xs'
-                      : 'bg-blue-50 text-blue-700 border border-blue-200/80 hover:bg-blue-100/80'
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums transition-colors flex items-center gap-1.5 cursor-pointer ${tipeVisitFilter === 'PARTNER'
+                      ? 'bg-blue-600 text-white border border-blue-600'
+                      : 'bg-blue-50 text-blue-700 border border-blue-200/80 hover:bg-blue-100'
                       }`}
                   >
                     <span className={`w-1.5 h-1.5 rounded-full ${tipeVisitFilter === 'PARTNER' ? 'bg-white' : 'bg-blue-500'}`}></span>
@@ -2024,7 +2024,7 @@ export default function DataGangguanView({
                   </button>
                 )}
               </div>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-slate-500 mt-0.5">
                 Monitoring dan kelola penanganan tiket perbaikan gangguan teknisi
               </p>
             </div>
@@ -2033,7 +2033,7 @@ export default function DataGangguanView({
           <button
             id="btn-input-tiket-baru"
             onClick={() => setShowNewTicketModal(true)}
-            className="flex items-center justify-center gap-2 px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-white text-xs sm:text-sm font-bold rounded-xl shadow-md shadow-amber-500/25 transition-all active:scale-95 whitespace-nowrap shrink-0 w-full sm:w-auto"
+            className="flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors active:scale-95 whitespace-nowrap shrink-0 w-full sm:w-auto cursor-pointer"
           >
             <Icon name="plus-circle" size={17} />
             <span>Input Tiket Baru</span>
@@ -2041,7 +2041,7 @@ export default function DataGangguanView({
         </div>
 
         {/* TOOLBAR FILTER & PENCARIAN */}
-        <div className="p-3.5 sm:p-4 bg-slate-50/70 border-b border-slate-100 flex flex-col lg:flex-row gap-3 items-start lg:items-center justify-between relative z-30">
+        <div className="p-3.5 sm:p-4 bg-white border-b border-slate-100 flex flex-col lg:flex-row gap-3 items-start lg:items-center justify-between relative z-30">
           {/* Pencarian Teks */}
           <div className="relative w-full lg:w-96 shrink-0">
             <Icon name="search" className="absolute left-3.5 top-1/2 transform -translate-y-1/2 text-slate-400" size={16} />
@@ -2050,7 +2050,7 @@ export default function DataGangguanView({
               placeholder="Cari ID, Nama Pelanggan, atau Keluhan..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-4 py-2.5 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm shadow-xs transition-all placeholder:text-slate-400"
+              className="w-full pl-9 pr-4 py-2.5 bg-slate-50/70 focus:bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-base sm:text-sm transition-colors placeholder:text-slate-400"
             />
           </div>
 
@@ -2061,7 +2061,7 @@ export default function DataGangguanView({
               {isStationDropdownOpen && <div className="fixed inset-0 z-[55]" onClick={() => setIsStationDropdownOpen(false)}></div>}
               <div
                 onClick={() => toggleDropdown('station')}
-                className={`w-full px-3 py-2.5 sm:px-3.5 bg-white border ${isStationDropdownOpen ? 'border-blue-500 ring-2' : 'border-slate-200'} rounded-lg text-xs font-semibold flex justify-between items-center cursor-pointer shadow-xs relative z-[56]`}
+                className={`w-full px-3 py-2.5 sm:px-3.5 bg-white border ${isStationDropdownOpen ? 'border-blue-500 ring-2 ring-blue-500/15' : 'border-slate-200 hover:border-slate-300'} rounded-xl text-xs font-semibold flex justify-between items-center cursor-pointer transition-colors relative z-[56]`}
               >
                 <div className="flex items-center gap-1.5 sm:gap-2 truncate">
                   <Icon name="map-pin" size={14} className="text-slate-400 shrink-0" />
@@ -2089,7 +2089,7 @@ export default function DataGangguanView({
               {isTimeDropdownOpen && <div className="fixed inset-0 z-[55]" onClick={() => setIsTimeDropdownOpen(false)}></div>}
               <div
                 onClick={() => toggleDropdown('time')}
-                className={`w-full px-3 py-2.5 sm:px-3.5 bg-white border ${isTimeDropdownOpen ? 'border-blue-500 ring-2' : 'border-slate-200'} rounded-lg text-xs font-semibold flex justify-between items-center cursor-pointer shadow-xs relative z-[56]`}
+                className={`w-full px-3 py-2.5 sm:px-3.5 bg-white border ${isTimeDropdownOpen ? 'border-blue-500 ring-2 ring-blue-500/15' : 'border-slate-200 hover:border-slate-300'} rounded-xl text-xs font-semibold flex justify-between items-center cursor-pointer transition-colors relative z-[56]`}
               >
                 <div className="flex items-center gap-1.5 sm:gap-2 truncate">
                   <Icon name="calendar" size={14} className="text-slate-400 shrink-0" />
@@ -2114,7 +2114,7 @@ export default function DataGangguanView({
               {isStatusDropdownOpen && <div className="fixed inset-0 z-[55]" onClick={() => setIsStatusDropdownOpen(false)}></div>}
               <div
                 onClick={() => toggleDropdown('status')}
-                className={`w-full px-3 py-2.5 sm:px-3.5 bg-white border ${isStatusDropdownOpen ? 'border-blue-500 ring-2' : 'border-slate-200'} rounded-lg text-xs font-bold flex justify-between items-center cursor-pointer shadow-xs relative z-[56]`}
+                className={`w-full px-3 py-2.5 sm:px-3.5 bg-white border ${isStatusDropdownOpen ? 'border-blue-500 ring-2 ring-blue-500/15' : 'border-slate-200 hover:border-slate-300'} rounded-xl text-xs font-semibold flex justify-between items-center cursor-pointer transition-colors relative z-[56]`}
               >
                 <span className="truncate text-slate-700">
                   {statusOptionsList.find(o => o.val === statusFilter)?.label || 'Semua Tiket'}
@@ -2138,7 +2138,7 @@ export default function DataGangguanView({
               {isTipeDropdownOpen && <div className="fixed inset-0 z-[55]" onClick={() => setIsTipeDropdownOpen(false)}></div>}
               <div
                 onClick={() => toggleDropdown('tipe')}
-                className={`w-full px-3 py-2.5 sm:px-3.5 bg-white border ${isTipeDropdownOpen ? 'border-blue-500 ring-2' : 'border-slate-200'} rounded-lg text-xs font-bold flex justify-between items-center cursor-pointer shadow-xs relative z-[56]`}
+                className={`w-full px-3 py-2.5 sm:px-3.5 bg-white border ${isTipeDropdownOpen ? 'border-blue-500 ring-2 ring-blue-500/15' : 'border-slate-200 hover:border-slate-300'} rounded-xl text-xs font-semibold flex justify-between items-center cursor-pointer transition-colors relative z-[56]`}
               >
                 <div className="flex items-center gap-1.5 truncate">
                   <Icon name={tipeVisitFilter === 'PARTNER' ? "ticket" : (tipeVisitFilter === 'PROAKTIF' ? "zap" : "layers")} size={14} className={tipeVisitFilter === 'PARTNER' ? "text-blue-500 shrink-0" : (tipeVisitFilter === 'PROAKTIF' ? "text-purple-500 shrink-0" : "text-slate-400 shrink-0")} />
@@ -2357,16 +2357,14 @@ export default function DataGangguanView({
         {/* TAMPILAN DESKTOP: TABEL PENUH */}
         <div className="hidden sm:block overflow-x-auto flex-1 custom-scrollbar">
           <table className="w-full text-sm text-left">
-            <thead className="bg-slate-50 text-slate-500 font-bold border-b text-xs uppercase sticky top-0 z-10">
+            <thead className="bg-slate-50/80 text-slate-500 font-semibold border-b border-slate-200/80 text-[11.5px] uppercase tracking-wider sticky top-0 z-10">
               <tr>
-                <th className="px-4 py-3">WAKTU</th>
-                <th className="px-4 py-3">PELANGGAN</th>
-                <th className="px-4 py-3">KONTAK & LOKASI</th>
-                <th className="px-4 py-3">KELUHAN & CATATAN</th>
-                <th className="px-4 py-3">PERBAIKAN</th>
-                <th className="px-4 py-3">DATA TEKNIS</th>
-                <th className="px-4 py-3 text-center">PETUGAS</th>
-                <th className="px-4 py-3 text-center">STATUS & AKSI</th>
+                <th className="px-4 py-3">Pelanggan &amp; Waktu</th>
+                <th className="px-4 py-3">Keluhan &amp; Catatan</th>
+                <th className="px-4 py-3">Perbaikan</th>
+                <th className="px-4 py-3">Data Teknis</th>
+                <th className="px-4 py-3 text-center">Petugas</th>
+                <th className="px-4 py-3 text-center w-[148px] min-w-[148px]">Status &amp; Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -2407,106 +2405,108 @@ export default function DataGangguanView({
 
                 return (
                   <tr key={idx} className="hover:bg-slate-50/70 group transition-colors">
-                    <td className="px-4 py-3 whitespace-nowrap align-top text-xs text-slate-500">
-                      <div className="font-bold text-slate-800">{displayDate}</div>
-                      {displayTime && (
-                        <div className="flex items-center mt-0.5 text-blue-600 font-semibold"><Icon name="clock" size={10} className="mr-1 text-blue-400" /> {displayTime}</div>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 align-top">
-                      <div className="font-bold text-slate-800 text-[13px]">{item.namaPelanggan || 'Tanpa Nama'}</div>
-                      <div className="text-[10px] text-slate-400 font-mono mt-0.5">
-                        {item.idPelanggan || '-'} | {toProperCase(item.stasiun)}
-                      </div>
-                      <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                    {/* 1. PELANGGAN, WAKTU & KONTAK */}
+                    <td className="px-4 py-3.5 align-top min-w-[215px] max-w-[245px]">
+                      <div className="flex items-center gap-1.5 flex-wrap mb-1">
+                        <span className="font-mono text-[11.5px] font-semibold text-slate-500 tabular-nums">
+                          {item.idPelanggan || '-'}
+                        </span>
                         {(() => {
                           const woNum = item.noWo || item.no_wo || '';
                           const isWo = Boolean(woNum) || String(item.tipeVisit || item.tipe_visit || '').toUpperCase().includes('WO');
                           return isWo ? (
-                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9.5px] font-bold font-mono bg-blue-50 text-blue-700 border border-blue-200/90 shadow-2xs">
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-semibold tabular-nums bg-blue-50 text-blue-700 border border-blue-200/80">
                               {woNum ? `WO: ${woNum}` : 'WO'}
                             </span>
                           ) : (
-                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9.5px] font-bold font-mono uppercase bg-purple-50 text-purple-700 border border-purple-200/90 shadow-2xs">
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-semibold uppercase tracking-wide bg-purple-50 text-purple-700 border border-purple-200/80">
                               PROAKTIF
                             </span>
                           );
                         })()}
                       </div>
-                    </td>
-                    <td className="px-4 py-3 align-top">
-                      <div className="flex flex-col gap-1.5">
+
+                      <div className="font-semibold text-slate-900 text-[13.5px] leading-snug">
+                        {item.namaPelanggan || 'Tanpa Nama'}
+                      </div>
+
+                      <div className="mt-1 flex items-center gap-3 text-[11.5px]">
                         {waLink ? (
-                          <a href={waLink} target="_blank" rel="noreferrer" className="flex items-center text-[11px] text-emerald-600 hover:text-emerald-700 font-semibold transition-colors">
-                            <Icon name="phone" size={10} className="mr-1.5" /> {item.nomorHp}
+                          <a href={waLink} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-emerald-600 hover:text-emerald-700 font-medium tabular-nums transition-colors">
+                            <Icon name="phone" size={11.5} /> {item.nomorHp}
                           </a>
                         ) : (
-                          <span className="text-[11px] text-slate-400 flex items-center"><Icon name="phone" size={10} className="mr-1.5" /> -</span>
+                          <span className="text-slate-400 inline-flex items-center gap-1"><Icon name="phone" size={11.5} /> -</span>
                         )}
-                        {item.latitude && item.longitude ? (
-                          <a href={`https://maps.google.com/?q=${item.latitude},${item.longitude}`} target="_blank" rel="noreferrer" className="flex items-center text-[11px] text-blue-600 hover:text-blue-700 font-semibold transition-colors">
-                            <Icon name="map-pin" size={10} className="mr-1.5" /> Lihat Peta
+                        {item.latitude && item.longitude && (
+                          <a href={`https://maps.google.com/?q=${item.latitude},${item.longitude}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-700 font-medium transition-colors">
+                            <Icon name="map-pin" size={11.5} /> Peta
                           </a>
-                        ) : (
-                          <span className="text-[11px] text-slate-400 flex items-center"><Icon name="map-pin" size={10} className="mr-1.5" /> -</span>
+                        )}
+                      </div>
+
+                      <div className="mt-1.5 flex items-center gap-1.5 text-[11.5px] text-slate-500 tabular-nums">
+                        <span className="font-medium text-slate-500">{displayDate}</span>
+                        {displayTime && (
+                          <>
+                            <span className="text-slate-300">·</span>
+                            <span className="text-blue-600 font-medium">{displayTime}</span>
+                          </>
                         )}
                       </div>
                     </td>
 
-                    <td className="px-4 py-3 align-top min-w-[200px] max-w-[250px]">
-                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-rose-50 text-rose-700 font-bold text-[9px] uppercase tracking-wider rounded border border-rose-200 mb-2">
-                        <Icon name="alert-triangle" size={10} /> {item.keluhan || 'Tanpa Keluhan'}
-                      </div>
-                      <p className="text-[11px] font-medium text-slate-600 leading-snug whitespace-normal break-words bg-slate-50 p-2.5 rounded-lg border border-slate-100">
-                        {item.catatan || '-'}
-                      </p>
-                      {item.evidenceLaporan && (
-                        <div className="mt-2 flex items-center">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedEvidenceModal({
-                              url: item.evidenceLaporan,
-                              type: 'laporan',
-                              title: `Evidence Laporan - ${item.namaPelanggan || 'Pelanggan'}`
-                            })}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10px] font-bold rounded-lg border border-blue-200 shadow-2xs transition-all active:scale-95 cursor-pointer"
-                            title="Lihat foto evidence laporan kendala pelanggan"
-                          >
-                            <Icon name="image" size={12} className="text-blue-500" />
-                            <span>Evidence Laporan</span>
-                          </button>
+                    {/* 2. KELUHAN & CATATAN */}
+                    <td className="px-4 py-3.5 align-top min-w-[205px] max-w-[265px]">
+                      <div className="space-y-1.5">
+                        <div className="text-[11.5px] text-slate-800 font-medium leading-relaxed break-words whitespace-normal">
+                          <span className="text-[10.5px] font-semibold uppercase tracking-wide text-rose-600 mr-1.5">Keluhan:</span>
+                          {item.keluhan || 'Tanpa Keluhan'}
                         </div>
-                      )}
+
+                        <div className="text-[11.5px] text-slate-600 leading-relaxed break-words whitespace-normal">
+                          <span className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-400 mr-1.5">Catatan:</span>
+                          {item.catatan || '-'}
+                        </div>
+
+                        {item.evidenceLaporan && (
+                          <div className="pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedEvidenceModal({
+                                url: item.evidenceLaporan,
+                                type: 'laporan',
+                                title: `Evidence Laporan - ${item.namaPelanggan || 'Pelanggan'}`
+                              })}
+                              className="inline-flex items-center gap-1.5 px-2 py-1 bg-white hover:bg-blue-50 text-blue-600 text-[11.5px] font-semibold rounded-lg border border-slate-200 hover:border-blue-200 transition-colors cursor-pointer"
+                              title="Lihat foto evidence laporan kendala pelanggan"
+                            >
+                              <Icon name="image" size={12.5} className="text-blue-500" />
+                              <span>Evidence Laporan</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </td>
 
-                    <td className="px-4 py-3 align-top min-w-[200px] max-w-[260px]">
+                    {/* 3. PERBAIKAN */}
+                    <td className="px-4 py-3.5 align-top min-w-[215px] max-w-[275px]">
                       {isItemDone && (item.tindakan || item.perbaikan || item.evidencePerbaikan) ? (
-                        <div className="bg-emerald-50/70 rounded-lg border border-emerald-200/80 p-2 space-y-1.5 shadow-2xs">
-                          {/* Tindakan */}
-                          <div className="flex items-center gap-2">
-                            <span className="w-[62px] py-0.5 text-center text-[8.5px] font-bold text-emerald-700 uppercase tracking-wider shrink-0 bg-emerald-100/80 border border-emerald-200 rounded">
-                              Tindakan
-                            </span>
-                            <span className="text-[11px] font-semibold text-emerald-950 break-words whitespace-normal leading-tight flex-1">
-                              {item.tindakan || item.perbaikan || 'Selesai ditangani'}
-                            </span>
+                        <div className="space-y-1.5">
+                          <div className="text-[11.5px] text-slate-800 font-medium leading-relaxed break-words whitespace-normal">
+                            <span className="text-[10.5px] font-semibold uppercase tracking-wide text-emerald-700 mr-1.5">Tindakan:</span>
+                            {item.tindakan || item.perbaikan || 'Selesai ditangani'}
                           </div>
 
-                          {/* Material Digunakan jika ada */}
                           {(item.material || item.usedMaterials) && (
-                            <div className="flex items-center gap-2 pt-1.5 border-t border-emerald-200/60">
-                              <span className="w-[62px] py-0.5 text-center text-[8.5px] font-bold text-slate-500 uppercase tracking-wider shrink-0 bg-white border border-slate-200 rounded">
-                                Material
-                              </span>
-                              <span className="text-[11px] font-medium text-slate-700 break-words whitespace-normal leading-tight flex-1">
-                                {item.material || item.usedMaterials}
-                              </span>
+                            <div className="text-[11.5px] text-slate-600 leading-relaxed break-words whitespace-normal">
+                              <span className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-400 mr-1.5">Material:</span>
+                              {item.material || item.usedMaterials}
                             </div>
                           )}
 
-                          {/* Button Foto Evidence Perbaikan */}
                           {item.evidencePerbaikan && (
-                            <div className="pt-1.5 border-t border-emerald-200/60 flex items-center">
+                            <div className="pt-0.5">
                               <button
                                 type="button"
                                 onClick={() => setSelectedEvidenceModal({
@@ -2514,71 +2514,79 @@ export default function DataGangguanView({
                                   type: 'perbaikan',
                                   title: `Evidence Perbaikan - ${item.namaPelanggan || 'Pelanggan'}`
                                 })}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white hover:bg-emerald-100 text-emerald-800 text-[10px] font-bold rounded-lg border border-emerald-300 shadow-2xs transition-all active:scale-95 cursor-pointer"
+                                className="inline-flex items-center gap-1.5 px-2 py-1 bg-white hover:bg-emerald-50 text-emerald-700 text-[11.5px] font-semibold rounded-lg border border-slate-200 hover:border-emerald-200 transition-colors cursor-pointer"
                                 title="Lihat foto evidence hasil perbaikan teknisi"
                               >
-                                <Icon name="check-circle" size={12} className="text-emerald-600" />
+                                <Icon name="check-circle" size={12.5} className="text-emerald-600" />
                                 <span>Evidence Perbaikan</span>
                               </button>
                             </div>
                           )}
                         </div>
                       ) : (
-                        <div className="flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg border border-dashed border-slate-200 bg-slate-50/50 text-slate-400 text-[10px]">
-                          <Icon name="clock" size={11} className="text-slate-400 shrink-0" />
-                          <span className="font-medium">Belum Diselesaikan</span>
-                        </div>
+                        <span className="inline-flex items-center gap-1.5 text-slate-400 text-[11.5px]">
+                          <Icon name="clock" size={11.5} className="text-slate-300 shrink-0" />
+                          <span>Belum diselesaikan</span>
+                        </span>
                       )}
                     </td>
 
-                    <td className="px-4 py-3 align-top">
-                      <div className="flex flex-col gap-1 text-[10px] font-mono text-slate-600 bg-slate-50 p-2 rounded-md border border-slate-100 w-max">
-                        <div className="flex justify-between gap-3 border-b border-slate-200 pb-1">
-                          <span className="text-slate-400 font-sans font-bold">ODP</span>
-                          <span className="font-bold text-slate-800 ml-2">{item.kodeOdp || item.odpAktual || '-'} (P.{item.port || item.portOdp || '-'})</span>
+                    {/* 4. DATA TEKNIS */}
+                    <td className="px-4 py-3.5 align-top whitespace-nowrap">
+                      <div className="space-y-1 text-[11.5px]">
+                        <div className="flex items-center gap-2">
+                          <span className="text-slate-400 font-semibold w-12">Stasiun</span>
+                          <span className="font-semibold text-slate-700">{toProperCase(item.stasiun) || '-'}</span>
                         </div>
-                        <div className="flex justify-between gap-3">
-                          <span className="text-slate-400 font-sans font-bold">SN</span>
-                          <span className="font-bold text-slate-800 ml-2">{item.snOnt || '-'}</span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-slate-400 font-semibold w-12">ODP</span>
+                          <span className="font-mono font-semibold text-slate-700 tabular-nums">
+                            {item.kodeOdp || item.odpAktual || '-'} (P.{item.port || item.portOdp || '-'})
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-slate-400 font-semibold w-12">SN</span>
+                          <span className="font-mono font-medium text-slate-600 tabular-nums">{item.snOnt || '-'}</span>
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3 align-top text-center">
+
+                    {/* 5. PETUGAS */}
+                    <td className="px-4 py-3.5 align-top text-center whitespace-nowrap">
                       {item.petugas ? (
-                        <div className="flex flex-col items-center mt-1">
-                          <div className="w-7 h-7 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center font-bold text-[11px] mb-1">
+                        <div className="inline-flex flex-col items-center">
+                          <div className="w-7 h-7 rounded-full bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center font-semibold text-[11.5px] mb-1">
                             {String(item.petugas).charAt(0).toUpperCase()}
                           </div>
-                          <span className="text-[10px] font-bold text-slate-800">{item.petugas}</span>
+                          <span className="text-[11.5px] font-medium text-slate-700">{item.petugas}</span>
                         </div>
                       ) : (
-                        <div className="flex flex-col items-center mt-2 opacity-50">
-                          <Icon name="user-minus" size={14} className="text-slate-400 mb-1" />
-                          <span className="text-[9px] font-medium text-slate-400">Belum Ada</span>
-                        </div>
+                        <span className="text-[11.5px] text-slate-400">-</span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-center align-top w-32">
-                      <div className="flex flex-col gap-2">
+
+                    {/* 6. STATUS & AKSI */}
+                    <td className="px-4 py-3.5 text-center align-top w-[148px] min-w-[148px]">
+                      <div className="flex flex-col gap-1.5 items-center w-full">
                         {!isItemDone ? (
                           <button
                             onClick={() => setResolveTarget(item)}
-                            className="flex items-center justify-center gap-2 w-full py-1.5 bg-amber-50 hover:bg-emerald-50 text-amber-600 hover:text-emerald-600 border border-amber-200 hover:border-emerald-300 rounded-lg transition-all group shadow-sm hover:shadow-md"
+                            className="flex items-center justify-center gap-1.5 w-full py-1.5 px-2.5 whitespace-nowrap bg-amber-50 hover:bg-emerald-50 text-amber-700 hover:text-emerald-700 border border-amber-200/80 hover:border-emerald-300 rounded-lg transition-colors group cursor-pointer"
                             title="Klik untuk menyelesaikan tiket"
                           >
-                            <Icon name="clock" size={14} className="group-hover:hidden" />
-                            <Icon name="check-circle" size={14} className="hidden group-hover:block" />
-                            <span className="text-[9px] font-bold uppercase tracking-wider group-hover:hidden">Tiket Aktif</span>
-                            <span className="text-[9px] font-bold uppercase tracking-wider hidden group-hover:block">Selesaikan</span>
+                            <Icon name="clock" size={13} className="group-hover:hidden shrink-0" />
+                            <Icon name="check-circle" size={13} className="hidden group-hover:block shrink-0" />
+                            <span className="text-[10.5px] font-semibold uppercase tracking-wide group-hover:hidden">OPEN</span>
+                            <span className="text-[10.5px] font-semibold uppercase tracking-wide hidden group-hover:block">Selesaikan</span>
                           </button>
                         ) : (
-                          <div className="flex flex-col items-center justify-center gap-1 w-full py-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-[10px] font-bold uppercase shadow-2xs">
-                            <div className="flex items-center gap-1 font-black">
-                              <Icon name="check" size={12} /> Selesai
-                            </div>
+                          <div className="flex flex-col items-center justify-center gap-1 w-full">
+                            <span className="inline-flex items-center justify-center gap-1 w-full py-1.5 px-2.5 whitespace-nowrap bg-emerald-50 text-emerald-700 border border-emerald-200/80 rounded-lg text-[10.5px] font-semibold uppercase tracking-wide">
+                              <Icon name="check" size={12} className="shrink-0" /> Selesai
+                            </span>
                             {ttrItemString && (
-                              <span className="text-[8.5px] font-bold text-emerald-800 bg-emerald-100/90 border border-emerald-300/80 px-1.5 py-0.5 rounded flex items-center gap-1 normal-case tracking-normal">
-                                <Icon name="clock" size={8} className="text-emerald-600" /> <strong className="font-bold">TTR:</strong> {ttrItemString}
+                              <span className="text-[10.5px] font-medium text-slate-500 tabular-nums">
+                                TTR: {ttrItemString}
                               </span>
                             )}
                           </div>
@@ -2586,9 +2594,9 @@ export default function DataGangguanView({
 
                         <button
                           onClick={() => setDeleteTarget(item)}
-                          className="flex items-center justify-center gap-2 w-full py-1 text-slate-300 hover:text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-100 rounded-lg transition-all text-[9px] font-bold uppercase opacity-0 group-hover:opacity-100"
+                          className="flex items-center justify-center gap-1 w-full py-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all text-[10.5px] font-semibold opacity-0 group-hover:opacity-100 cursor-pointer"
                         >
-                          <Icon name="trash-2" size={12} /> Hapus Tiket
+                          <Icon name="trash-2" size={12} /> Hapus
                         </button>
                       </div>
                     </td>
@@ -2597,7 +2605,7 @@ export default function DataGangguanView({
               })}
               {currentDataVisit.length === 0 && enrichedVisitData.length === 0 && (
                 <tr>
-                  <td colSpan="8" className="px-4 py-16 text-center">
+                  <td colSpan="6" className="px-4 py-16 text-center">
                     <div className="flex flex-col items-center justify-center text-slate-400">
                       <Icon name="inbox" size={32} className="mb-3 text-slate-300" />
                       <p className="text-sm font-bold text-slate-500">Belum ada data tiket gangguan di server</p>
@@ -2607,7 +2615,7 @@ export default function DataGangguanView({
               )}
               {currentDataVisit.length === 0 && enrichedVisitData.length > 0 && (
                 <tr>
-                  <td colSpan="8" className="px-4 py-16 text-center">
+                  <td colSpan="6" className="px-4 py-16 text-center">
                     <div className="flex flex-col items-center justify-center text-slate-400">
                       <Icon name="search" size={32} className="mb-3 text-slate-300" />
                       <p className="text-sm font-bold text-slate-500">Tidak ada data tiket yang sesuai filter saat ini</p>

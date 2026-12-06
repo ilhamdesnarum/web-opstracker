@@ -367,21 +367,21 @@ export default function GamasDashboardView({ onGamasUpdate }) {
     switch (status) {
       case 'Ditugaskan ke IKR':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 shadow-sm">
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-blue-50 text-blue-700 border border-blue-200/80">
             <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse"></span>
             Ditugaskan ke IKR
           </span>
         );
       case 'Menunggu Ditugaskan':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200 shadow-sm">
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/80">
             <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
             Menunggu Ditugaskan
           </span>
         );
       case 'Diproses IKR':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200 shadow-sm">
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-purple-50 text-purple-700 border border-purple-200/80">
             <span className="w-1.5 h-1.5 rounded-full bg-purple-500 animate-pulse"></span>
             Diproses IKR
           </span>
@@ -390,28 +390,28 @@ export default function GamasDashboardView({ onGamasUpdate }) {
       case 'Done':
       case 'done':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-400 shadow-sm">
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-300/80">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
             Menunggu Validasi
           </span>
         );
       case 'Selesai':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-sm">
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
             Selesai
           </span>
         );
       case 'Batal':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200 shadow-sm">
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-rose-50 text-rose-700 border border-rose-200/80">
             <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
             Batal
           </span>
         );
       default:
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-slate-100 text-slate-700 border border-slate-200/80">
             {status}
           </span>
         );
@@ -463,22 +463,22 @@ export default function GamasDashboardView({ onGamasUpdate }) {
       {/* ────────────────────────────────────────────────────────── */}
       {/* 1. HEADER & LIVE SYNC CONTROLS */}
       {/* ────────────────────────────────────────────────────────── */}
-      <div className="bg-white rounded-2xl p-5 border border-slate-200/80 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center text-white shadow-md shadow-blue-500/20">
-              <Icon name="activity" size={22} />
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center shrink-0">
+              <Icon name="activity" size={20} />
             </div>
             <div>
-              <h1 className="text-xl font-black text-slate-800 tracking-tight flex items-center gap-2">
+              <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2 flex-wrap">
                 Monitoring Gangguan Massal (OSP)
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                  <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-ping"></span>
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-blue-50 text-blue-700 border border-blue-200/80">
+                  <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse"></span>
                   Partner API Live
                 </span>
               </h1>
-              <p className="text-xs text-slate-500 font-medium">
-                Sistem pemantauan tiket gangguan jaringan massal (OSP) Starlite & pelacakan SLA 12 Jam
+              <p className="text-xs text-slate-500 mt-0.5">
+                Sistem pemantauan tiket gangguan jaringan massal (OSP) Starlite &amp; pelacakan SLA 12 Jam
               </p>
             </div>
           </div>
@@ -486,7 +486,7 @@ export default function GamasDashboardView({ onGamasUpdate }) {
 
         {/* Action Controls */}
         <div className="flex items-center gap-2.5 flex-wrap">
-          <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600">
+          <div className="flex items-center gap-2 bg-slate-50 border border-slate-200/80 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 tabular-nums">
             <span className={`w-2 h-2 rounded-full ${totalActiveFieldGamas > 0 ? 'bg-rose-500 animate-pulse' : 'bg-emerald-500'}`}></span>
             <span>
               {totalActiveFieldGamas > 0
@@ -498,7 +498,7 @@ export default function GamasDashboardView({ onGamasUpdate }) {
           </div>
 
           {lastSyncTime && (
-            <span className="text-[11px] font-semibold text-slate-400 hidden lg:inline-block">
+            <span className="text-[11.5px] font-medium text-slate-400 tabular-nums hidden lg:inline-block">
               Sync: {lastSyncTime.toLocaleTimeString('id-ID')} WIB
             </span>
           )}
@@ -506,9 +506,9 @@ export default function GamasDashboardView({ onGamasUpdate }) {
           <button
             onClick={() => loadTickets(true)}
             disabled={isRefreshing}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-blue-600/20 disabled:opacity-50"
+            className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white rounded-xl text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
           >
-            <Icon name="refresh-cw" size={13} className={isRefreshing ? "animate-spin" : ""} />
+            <Icon name="refresh-cw" size={14} className={isRefreshing ? "animate-spin" : ""} />
             {isRefreshing ? 'Sinkronisasi...' : 'Sinkronkan'}
           </button>
         </div>
@@ -516,19 +516,19 @@ export default function GamasDashboardView({ onGamasUpdate }) {
 
       {/* Error Banner */}
       {errorMessage && (
-        <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl flex items-center justify-between text-xs text-rose-700 font-medium shadow-sm">
+        <div className="p-4 bg-rose-50 border border-rose-200/80 rounded-2xl flex items-center justify-between text-xs text-rose-700 font-medium">
           <div className="flex items-center gap-2">
             <Icon name="alert-triangle" size={16} className="text-rose-500 shrink-0" />
             <span>{errorMessage}</span>
           </div>
-          <button onClick={() => loadTickets(true)} className="px-3 py-1 bg-rose-600 text-white rounded-lg font-bold hover:bg-rose-700">
+          <button onClick={() => loadTickets(true)} className="px-3 py-1 bg-rose-600 text-white rounded-lg font-semibold hover:bg-rose-700 cursor-pointer">
             Coba Lagi
           </button>
         </div>
       )}
 
       {/* ────────────────────────────────────────────────────────── */}
-      {/* 2. TOP METRIC STAT CARDS (SESUAI GAMBAR 2 DARI MITRA) */}
+      {/* 2. TOP METRIC STAT CARDS */}
       {/* ────────────────────────────────────────────────────────── */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         {STATUS_CONFIGS.map((sc) => {
@@ -536,12 +536,12 @@ export default function GamasDashboardView({ onGamasUpdate }) {
           const isSelected = statusFilter === sc.key;
 
           const colorClasses = {
-            amber: { border: 'border-amber-200', text: 'text-amber-600', bg: 'bg-amber-50/70', activeRing: 'ring-2 ring-amber-500 bg-amber-50' },
-            blue: { border: 'border-blue-200', text: 'text-blue-600', bg: 'bg-blue-50/70', activeRing: 'ring-2 ring-blue-500 bg-blue-50' },
-            purple: { border: 'border-purple-200', text: 'text-purple-600', bg: 'bg-purple-50/70', activeRing: 'ring-2 ring-purple-500 bg-purple-50' },
-            sky: { border: 'border-sky-200', text: 'text-sky-600', bg: 'bg-sky-50/70', activeRing: 'ring-2 ring-sky-500 bg-sky-50' },
-            emerald: { border: 'border-emerald-200', text: 'text-emerald-600', bg: 'bg-emerald-50/70', activeRing: 'ring-2 ring-emerald-500 bg-emerald-50' },
-            rose: { border: 'border-rose-200', text: 'text-rose-600', bg: 'bg-rose-50/70', activeRing: 'ring-2 ring-rose-500 bg-rose-50' },
+            amber: { border: 'border-slate-200/80', text: 'text-amber-600', bg: 'bg-amber-50', activeRing: 'border-amber-400 bg-amber-50/40' },
+            blue: { border: 'border-slate-200/80', text: 'text-blue-600', bg: 'bg-blue-50', activeRing: 'border-blue-400 bg-blue-50/40' },
+            purple: { border: 'border-slate-200/80', text: 'text-purple-600', bg: 'bg-purple-50', activeRing: 'border-purple-400 bg-purple-50/40' },
+            sky: { border: 'border-slate-200/80', text: 'text-sky-600', bg: 'bg-sky-50', activeRing: 'border-sky-400 bg-sky-50/40' },
+            emerald: { border: 'border-slate-200/80', text: 'text-emerald-600', bg: 'bg-emerald-50', activeRing: 'border-emerald-400 bg-emerald-50/40' },
+            rose: { border: 'border-slate-200/80', text: 'text-rose-600', bg: 'bg-rose-50', activeRing: 'border-rose-400 bg-rose-50/40' },
           }[sc.color];
 
           return (
@@ -551,15 +551,15 @@ export default function GamasDashboardView({ onGamasUpdate }) {
                 setStatusFilter(isSelected ? 'Open' : sc.key);
                 setCurrentPage(1);
               }}
-              className={`p-3.5 rounded-2xl border transition-all cursor-pointer bg-white ${colorClasses.border} ${isSelected ? colorClasses.activeRing : 'hover:border-slate-300'}`}
+              className={`p-3.5 rounded-2xl border transition-colors cursor-pointer bg-white ${isSelected ? colorClasses.activeRing : `${colorClasses.border} hover:border-slate-300`}`}
             >
               <div className="flex items-center justify-between mb-1.5">
-                <span className="text-2xl font-black text-slate-800 tracking-tight">{count}</span>
+                <span className="text-2xl font-bold text-slate-900 tracking-tight tabular-nums">{count}</span>
                 <div className={`w-8 h-8 rounded-xl ${colorClasses.bg} ${colorClasses.text} flex items-center justify-center`}>
                   <Icon name={sc.icon} size={15} />
                 </div>
               </div>
-              <h3 className="text-[11px] font-bold text-slate-500 truncate leading-tight">
+              <h3 className="text-[11.5px] font-semibold text-slate-500 truncate leading-tight">
                 {sc.label}
               </h3>
             </div>
@@ -620,35 +620,35 @@ export default function GamasDashboardView({ onGamasUpdate }) {
                       setSelectedStationNode(isSelected ? null : st.name);
                       setCurrentPage(1);
                     }}
-                    className={`relative flex flex-col items-center justify-center p-3 rounded-2xl border transition-all cursor-pointer min-w-[82px] max-w-[95px] flex-1 text-center group ${isSelected
-                        ? 'ring-2 ring-blue-500 bg-blue-50/50 border-blue-400 shadow-md'
+                    className={`relative flex flex-col items-center justify-center p-3 rounded-2xl border transition-colors cursor-pointer min-w-[82px] max-w-[95px] flex-1 text-center group ${isSelected
+                        ? 'ring-2 ring-blue-500/30 bg-blue-50/50 border-blue-500'
                         : isAffected
-                          ? 'border-rose-300 bg-rose-50/60 shadow-sm shadow-rose-500/10 hover:border-rose-400'
-                          : 'border-slate-200 bg-white hover:border-emerald-300 hover:shadow-sm'
+                          ? 'border-rose-300 bg-rose-50/60 hover:border-rose-400'
+                          : 'border-slate-200/80 bg-white hover:border-emerald-300'
                       }`}
                   >
                     {/* Active pulse badge */}
                     {isAffected && (
-                      <span className="absolute -top-2.5 -right-1 z-10 px-2 py-0.5 rounded-full text-[8.5px] font-black bg-rose-500 text-white shadow-md shadow-rose-500/30 animate-bounce pointer-events-none select-none">
+                      <span className="absolute -top-2.5 -right-1 z-10 px-2 py-0.5 rounded-full text-[9.5px] font-bold tabular-nums bg-rose-500 text-white pointer-events-none select-none">
                         {stat.active} Gamas
                       </span>
                     )}
 
-                    <div className={`w-8 h-8 rounded-xl flex items-center justify-center mb-1.5 transition-transform group-hover:scale-105 ${isAffected
-                        ? 'bg-rose-500 text-white shadow-md shadow-rose-500/30'
-                        : 'bg-emerald-50 text-emerald-600 border border-emerald-200/80 shadow-2xs group-hover:bg-emerald-100 group-hover:text-emerald-700'
+                    <div className={`w-8 h-8 rounded-xl flex items-center justify-center mb-1.5 transition-colors ${isAffected
+                        ? 'bg-rose-500 text-white'
+                        : 'bg-emerald-50 text-emerald-600 border border-emerald-200/80 group-hover:bg-emerald-100 group-hover:text-emerald-700'
                       }`}>
                       <Icon name="radio" size={14} className={isAffected ? "text-white" : "text-emerald-600"} />
                     </div>
 
-                    <span className="text-[11px] font-black tracking-tight text-slate-800 leading-none">
+                    <span className="text-[11.5px] font-bold tracking-tight text-slate-800 leading-none">
                       {st.abbr}
                     </span>
-                    <span className="text-[9.5px] font-semibold text-slate-500 truncate w-full mt-0.5">
+                    <span className="text-[10px] font-medium text-slate-500 truncate w-full mt-0.5">
                       {st.name}
                     </span>
 
-                    <span className={`text-[8.5px] font-bold mt-1 px-1.5 py-0.2 rounded ${isAffected
+                    <span className={`text-[9.5px] font-semibold mt-1 px-1.5 py-0.5 rounded ${isAffected
                         ? 'text-rose-700 bg-rose-100'
                         : 'text-emerald-700 bg-emerald-50'
                       }`}>
@@ -678,9 +678,9 @@ export default function GamasDashboardView({ onGamasUpdate }) {
           {/* Default Pill: Tiket Open (Belum Selesai / Close) */}
           <button
             onClick={() => { setStatusFilter('Open'); setCurrentPage(1); }}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${statusFilter === 'Open'
-                ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/20'
-                : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200'
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold tabular-nums whitespace-nowrap transition-colors cursor-pointer ${statusFilter === 'Open'
+                ? 'bg-blue-600 text-white border border-blue-600'
+                : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200/80'
               }`}
           >
             <span className={`w-1.5 h-1.5 rounded-full ${statusFilter === 'Open' ? 'bg-amber-300 animate-pulse' : 'bg-amber-500'}`}></span>
@@ -689,9 +689,9 @@ export default function GamasDashboardView({ onGamasUpdate }) {
 
           <button
             onClick={() => { setStatusFilter('Semua'); setCurrentPage(1); }}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${statusFilter === 'Semua'
-                ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/20'
-                : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold tabular-nums whitespace-nowrap transition-colors cursor-pointer ${statusFilter === 'Semua'
+                ? 'bg-blue-600 text-white border border-blue-600'
+                : 'bg-slate-100 hover:bg-slate-200 text-slate-600 border border-transparent'
               }`}
           >
             Semua ({statusCounts['Semua'] || 0})
@@ -701,9 +701,9 @@ export default function GamasDashboardView({ onGamasUpdate }) {
             <button
               key={sc.key}
               onClick={() => { setStatusFilter(sc.key); setCurrentPage(1); }}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${statusFilter === sc.key
-                  ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/20'
-                  : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold tabular-nums whitespace-nowrap transition-colors cursor-pointer ${statusFilter === sc.key
+                  ? 'bg-blue-600 text-white border border-blue-600'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-600 border border-transparent'
                 }`}
             >
               {sc.label} ({statusCounts[sc.key] || 0})
@@ -721,7 +721,7 @@ export default function GamasDashboardView({ onGamasUpdate }) {
               value={searchQuery}
               onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
               placeholder="Cari Nomor Tiket, Stasiun, OLT, IP, Petugas..."
-              className="w-full pl-9 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none focus:bg-white focus:border-blue-500 transition-colors"
+              className="w-full pl-9 pr-8 py-2 bg-slate-50/70 border border-slate-200 rounded-xl text-base sm:text-xs font-medium text-slate-700 outline-none focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-colors"
             />
             {searchQuery && (
               <button onClick={() => setSearchQuery('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
@@ -809,23 +809,23 @@ export default function GamasDashboardView({ onGamasUpdate }) {
       </div>
 
       {/* ────────────────────────────────────────────────────────── */}
-      {/* 5. DATA TABLE (SESUAI KOLOM GAMBAR 2 DARI MITRA) */}
+      {/* 5. DATA TABLE */}
       {/* ────────────────────────────────────────────────────────── */}
       <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-slate-50/80 text-[11px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-200">
-                <th className="py-3 px-4 w-28">Aksi</th>
-                <th className="py-3 px-4 min-w-[200px]">Informasi Tiket</th>
-                <th className="py-3 px-4 min-w-[180px]">Catatan / Gejala</th>
+              <tr className="bg-slate-50/80 text-[11.5px] font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-200/80">
+                <th className="py-3 px-4 text-center w-[112px] min-w-[112px]">Aksi</th>
+                <th className="py-3 px-4 min-w-[205px]">Informasi Tiket</th>
+                <th className="py-3 px-4 min-w-[200px]">Catatan / Gejala</th>
                 <th className="py-3 px-4 min-w-[200px]">Informasi Stasiun</th>
-                <th className="py-3 px-4 min-w-[170px]">Informasi OLT</th>
+                <th className="py-3 px-4 min-w-[175px]">Informasi OLT</th>
                 <th className="py-3 px-4 min-w-[190px]">Informasi IKR</th>
-                <th className="py-3 px-4 min-w-[180px]">SLA (12 Jam)</th>
+                <th className="py-3 px-4 min-w-[175px]">SLA (12 Jam)</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-xs">
+            <tbody className="divide-y divide-slate-100 text-[11.5px]">
               {isLoading ? (
                 <tr>
                   <td colSpan="7" className="py-16 text-center text-slate-400">
@@ -840,7 +840,7 @@ export default function GamasDashboardView({ onGamasUpdate }) {
                   <td colSpan="7" className="py-16 text-center text-slate-400">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <Icon name={statusFilter === 'Open' ? "check-circle-2" : "inbox"} size={36} className={statusFilter === 'Open' ? "text-emerald-400" : "text-slate-300"} />
-                      <span className="font-bold text-sm text-slate-700">
+                      <span className="font-semibold text-sm text-slate-700">
                         {statusFilter === 'Open' ? 'Tidak ada tiket gangguan massal yang aktif (Open)' : 'Tidak ada tiket ditemukan'}
                       </span>
                       <span className="text-xs text-slate-500">
@@ -853,13 +853,13 @@ export default function GamasDashboardView({ onGamasUpdate }) {
                 </tr>
               ) : (
                 paginatedTickets.map((t) => (
-                  <tr key={t.id} className="hover:bg-slate-50/60 transition-colors">
+                  <tr key={t.id} className="hover:bg-slate-50/70 transition-colors">
                     {/* 1. AKSI */}
-                    <td className="py-3.5 px-4 align-top">
-                      <div className="flex flex-col gap-1.5">
+                    <td className="py-3.5 px-4 align-top text-center w-[112px] min-w-[112px]">
+                      <div className="flex flex-col gap-1.5 items-center w-full">
                         <button
                           onClick={() => { setSelectedTicket(t); setModalActiveTab('summary'); }}
-                          className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 rounded-lg text-[11px] font-bold transition-all shadow-sm active:scale-95"
+                          className="inline-flex items-center justify-center gap-1.5 w-full px-2.5 py-1.5 bg-white hover:bg-blue-50 text-blue-600 border border-slate-200 hover:border-blue-200 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer"
                         >
                           <Icon name="eye" size={12} />
                           <span>Detail</span>
@@ -870,10 +870,10 @@ export default function GamasDashboardView({ onGamasUpdate }) {
                             href={`https://maps.google.com/?q=${t.latitude},${t.longitude}`}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center justify-center gap-1 px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[10px] font-bold transition-colors"
+                            className="inline-flex items-center justify-center gap-1 w-full px-2.5 py-1 bg-white hover:bg-emerald-50 text-emerald-700 border border-slate-200 hover:border-emerald-200 rounded-lg text-[11px] font-semibold transition-colors"
                             title="Buka Peta Lokasi Perbaikan"
                           >
-                            <Icon name="map-pin" size={10} />
+                            <Icon name="map-pin" size={11} />
                             <span>Peta</span>
                           </a>
                         )}
@@ -881,102 +881,106 @@ export default function GamasDashboardView({ onGamasUpdate }) {
                     </td>
 
                     {/* 2. INFORMASI TIKET */}
-                    <td className="py-3.5 px-4 align-top space-y-1">
+                    <td className="py-3.5 px-4 align-top space-y-1.5">
                       <div>
                         {renderStatusBadge(t.status)}
                       </div>
-                      <div className="flex items-center gap-1.5 pt-1">
-                        <span className="font-mono font-bold text-slate-800 text-[11px]">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono font-semibold text-slate-800 text-[11.5px] tabular-nums">
                           {t.ticketNumber}
                         </span>
                         <button
                           onClick={() => handleCopyTicket(t.ticketNumber)}
-                          className="text-slate-400 hover:text-blue-600 transition-colors"
+                          className="text-slate-400 hover:text-blue-600 transition-colors cursor-pointer"
                           title="Salin nomor tiket"
                         >
-                          <Icon name={copiedTicketId === t.ticketNumber ? "check" : "copy"} size={11} className={copiedTicketId === t.ticketNumber ? "text-emerald-500" : ""} />
+                          <Icon name={copiedTicketId === t.ticketNumber ? "check" : "copy"} size={12} className={copiedTicketId === t.ticketNumber ? "text-emerald-500" : ""} />
                         </button>
                       </div>
-                      <div className="text-[10px] text-slate-400 font-medium truncate max-w-[200px]" title={`PIC NOC: ${t.picNoc}`}>
-                        PIC: <span className="text-slate-600 font-semibold">{t.picNoc}</span>
+                      <div className="text-[11px] text-slate-400 truncate max-w-[200px]" title={`PIC NOC: ${t.picNoc}`}>
+                        PIC: <span className="text-slate-600 font-medium">{t.picNoc}</span>
                       </div>
                     </td>
 
                     {/* 3. CATATAN & DAMPAK */}
-                    <td className="py-3.5 px-4 align-top space-y-1.5">
-                      <p className="text-[11px] font-bold text-slate-800 whitespace-pre-wrap leading-tight">
+                    <td className="py-3.5 px-4 align-top space-y-1.5 max-w-[260px]">
+                      <p className="text-[11.5px] font-semibold text-slate-800 whitespace-pre-wrap leading-relaxed break-words">
                         {t.notes}
                       </p>
                       {t.customerImpacted > 0 && (
-                        <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                          <Icon name="users" size={10} />
+                        <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-semibold tabular-nums bg-rose-50 text-rose-700 border border-rose-200/80">
+                          <Icon name="users" size={11} />
                           <span>{t.customerImpacted} Pelanggan Terdampak</span>
                         </div>
                       )}
                     </td>
 
                     {/* 4. INFORMASI STASIUN */}
-                    <td className="py-3.5 px-4 align-top space-y-0.5">
-                      <div className="text-[10px] text-slate-400 font-bold uppercase">Nama Stasiun</div>
-                      <div className="font-bold text-slate-800 text-[11px]">{t.stationName}</div>
-                      <div className="text-[10px] text-slate-400 font-bold uppercase pt-1">Nama Mitra</div>
-                      <div className="text-[10px] text-slate-600 font-medium leading-tight truncate max-w-[200px]" title={t.partnerName}>
-                        {t.partnerName}
+                    <td className="py-3.5 px-4 align-top space-y-1.5">
+                      <div>
+                        <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wide block">Nama Stasiun</span>
+                        <span className="text-[11.5px] font-semibold text-slate-800">{t.stationName}</span>
                       </div>
-                      <div className="text-[9.5px] text-slate-400 font-medium pt-0.5">
-                        {t.city} • {t.province}
+                      <div>
+                        <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wide block">Nama Mitra</span>
+                        <span className="text-[11px] text-slate-600 leading-snug truncate max-w-[210px] block" title={t.partnerName}>
+                          {t.partnerName}
+                        </span>
+                      </div>
+                      <div className="text-[10.5px] text-slate-400">
+                        {t.city} · {t.province}
                       </div>
                     </td>
 
                     {/* 5. INFORMASI OLT */}
-                    <td className="py-3.5 px-4 align-top space-y-1">
+                    <td className="py-3.5 px-4 align-top space-y-1.5">
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[10px] text-slate-400 font-bold uppercase">Brand:</span>
-                        <span className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                        <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Brand:</span>
+                        <span className="px-1.5 py-0.5 rounded text-[10.5px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/80">
                           {t.oltBrand}
                         </span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-slate-400 font-bold uppercase block">Nama OLT</span>
-                        <span className="font-bold text-slate-800 text-[11px]">{t.oltName}</span>
+                        <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wide block">Nama OLT</span>
+                        <span className="font-semibold text-slate-800 text-[11.5px]">{t.oltName}</span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-slate-400 font-bold uppercase block">Host / IP</span>
-                        <span className="font-mono text-[10.5px] text-slate-600 font-semibold">{t.ipOlt}</span>
+                        <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wide block">Host / IP</span>
+                        <span className="font-mono text-[11.5px] text-slate-600 font-medium tabular-nums">{t.ipOlt}</span>
                       </div>
                     </td>
 
                     {/* 6. INFORMASI IKR */}
-                    <td className="py-3.5 px-4 align-top space-y-1">
+                    <td className="py-3.5 px-4 align-top space-y-1.5">
                       <div>
-                        <span className="text-[10px] text-slate-400 font-bold uppercase block">Penugasan</span>
-                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${t.penugasanColor}`}>
+                        <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wide block mb-0.5">Penugasan</span>
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-semibold border ${t.penugasanColor}`}>
                           {t.penugasanBadge}
                         </span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-slate-400 font-bold uppercase block">Nama IKR Lead</span>
-                        <span className="font-bold text-slate-700 text-[11px]">{t.leadName}</span>
+                        <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wide block">Nama IKR Lead</span>
+                        <span className="text-[11.5px] font-semibold text-slate-800">{t.leadName}</span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-slate-400 font-bold uppercase block">Nama IKR Reguler</span>
-                        <span className="font-medium text-slate-600 text-[11px]">{t.teknisiName}</span>
+                        <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wide block">Nama IKR Reguler</span>
+                        <span className="text-[11.5px] text-slate-600">{t.teknisiName}</span>
                       </div>
                     </td>
 
                     {/* 7. SLA (12 JAM) */}
-                    <td className="py-3.5 px-4 align-top space-y-1">
-                      <div>
-                        <span className="text-[10px] text-slate-400 font-bold uppercase block">Mulai Gangguan</span>
-                        <span className="text-[11px] font-bold text-slate-800">{t.startTimeFormatted}</span>
+                    <td className="py-3.5 px-4 align-top space-y-1.5 whitespace-nowrap">
+                      <div className="tabular-nums">
+                        <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wide block">Mulai Gangguan</span>
+                        <span className="text-[11.5px] font-semibold text-slate-800">{t.startTimeFormatted}</span>
                       </div>
-                      <div>
-                        <span className="text-[10px] text-slate-400 font-bold uppercase block">Selesai Gangguan</span>
-                        <span className="text-[11px] font-bold text-slate-700">{t.finishTimeFormatted}</span>
+                      <div className="tabular-nums">
+                        <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wide block">Selesai Gangguan</span>
+                        <span className="text-[11.5px] font-medium text-slate-700">{t.finishTimeFormatted}</span>
                       </div>
-                      <div>
-                        <span className="text-[10px] text-slate-400 font-bold uppercase block">Durasi / TTR</span>
-                        <span className={`text-[10.5px] font-bold ${t.isSlaBreached ? 'text-rose-600' : 'text-emerald-600'}`}>
+                      <div className="tabular-nums">
+                        <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wide block">Durasi / TTR</span>
+                        <span className={`text-[11.5px] font-semibold ${t.isSlaBreached ? 'text-rose-600' : 'text-emerald-600'}`}>
                           {t.durationText}
                         </span>
                       </div>
@@ -989,26 +993,26 @@ export default function GamasDashboardView({ onGamasUpdate }) {
         </div>
 
         {/* Table Footer with Pagination */}
-        <div className="py-3.5 px-5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 font-medium">
+        <div className="py-3.5 px-5 bg-slate-50/70 border-t border-slate-200/80 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 font-medium tabular-nums">
           <div>
-            Menampilkan <strong>{filteredTickets.length > 0 ? (currentPage - 1) * pageSize + 1 : 0}</strong> - <strong>{Math.min(currentPage * pageSize, filteredTickets.length)}</strong> dari <strong>{filteredTickets.length}</strong> tiket
+            Menampilkan <strong className="text-slate-700">{filteredTickets.length > 0 ? (currentPage - 1) * pageSize + 1 : 0}</strong> - <strong className="text-slate-700">{Math.min(currentPage * pageSize, filteredTickets.length)}</strong> dari <strong className="text-slate-700">{filteredTickets.length}</strong> tiket
           </div>
 
           <div className="flex items-center gap-1.5">
             <button
               onClick={() => setCurrentPage(p => Math.max(p - 1, 1))}
               disabled={currentPage === 1}
-              className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-100 disabled:opacity-40 font-bold transition-colors"
+              className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-100 disabled:opacity-40 font-semibold transition-colors cursor-pointer"
             >
               Sebelumnya
             </button>
-            <span className="px-3 py-1 font-bold text-slate-700">
+            <span className="px-3 py-1 font-semibold text-slate-700">
               Halaman {currentPage} dari {totalPages}
             </span>
             <button
               onClick={() => setCurrentPage(p => Math.min(p + 1, totalPages))}
               disabled={currentPage === totalPages}
-              className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-100 disabled:opacity-40 font-bold transition-colors"
+              className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-100 disabled:opacity-40 font-semibold transition-colors cursor-pointer"
             >
               Selanjutnya
             </button>

@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom';
 import XLSX from 'xlsx-js-style';
 import * as fflate from 'fflate';
 import Icon from './Icon';
+import { supabase } from '../supabaseClient.js';
 import coverageBoundaries from '../data/coverageBoundaries.json';
 import { fetchLiveCoverageBoundaries } from '../services/coverageService.js';
 import {
@@ -41,6 +42,218 @@ function formatWaNumber(raw) {
   if (digits.startsWith('0')) digits = '62' + digits.slice(1);
   else if (!digits.startsWith('62') && digits.length >= 8) digits = '62' + digits;
   return digits;
+}
+
+function parsePreRegisterDateMs(raw) {
+  if (!raw) return 0;
+  const s = String(raw).trim();
+  // Format YYYY-MM-DD HH:MM(:SS)(+07)
+  const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+  if (isoMatch) {
+    const [, y, m, d, hh = '00', mm = '00', ss = '00'] = isoMatch;
+    const ms = new Date(`${y}-${m}-${d}T${hh}:${mm}:${ss}`).getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  }
+  // Format DD/MM/YYYY HH:MM
+  const dmyMatch = s.match(/^(\d{2})\/(\d{2})\/(\d{4})(?:[ ,]+(\d{2}):(\d{2}))?/);
+  if (dmyMatch) {
+    const [, d, m, y, hh = '00', mm = '00'] = dmyMatch;
+    const ms = new Date(`${y}-${m}-${d}T${hh}:${mm}:00`).getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  }
+  const parsed = Date.parse(s);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function formatPreRegisterCreatedAt(raw) {
+  if (!raw) return '-';
+  const s = String(raw).trim();
+  const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
+  if (isoMatch) {
+    const [, y, m, d, hh = '00', mm = '00'] = isoMatch;
+    return `${d}/${m}/${y} ${hh}:${mm}`;
+  }
+  const dmyMatch = s.match(/^(\d{2})\/(\d{2})\/(\d{4})(?:[ ,]+(\d{2}):(\d{2}))?/);
+  if (dmyMatch) {
+    const [, d, m, y, hh = '00', mm = '00'] = dmyMatch;
+    return `${d}/${m}/${y} ${hh}:${mm}`;
+  }
+  const ms = Date.parse(s);
+  if (Number.isFinite(ms)) {
+    const dt = new Date(ms);
+    const dd = String(dt.getDate()).padStart(2, '0');
+    const mm = String(dt.getMonth() + 1).padStart(2, '0');
+    const yyyy = dt.getFullYear();
+    const hh = String(dt.getHours()).padStart(2, '0');
+    const min = String(dt.getMinutes()).padStart(2, '0');
+    return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
+  }
+  return s;
+}
+
+const PRE_REGISTER_EXCEL_STORAGE_KEY = 'desnarum_preregister_excel_v1';
+
+function normalizeExcelPhone(raw) {
+  if (raw === undefined || raw === null || raw === '') return '';
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return raw.toFixed(0);
+  }
+  const str = String(raw).trim();
+  if (/^\d+(\.\d+)?e[+-]?\d+$/i.test(str)) {
+    const num = Number(str);
+    if (Number.isFinite(num)) return num.toFixed(0);
+  }
+  return str;
+}
+
+function pickExcelCol(normalizedRow, candidates) {
+  for (const key of candidates) {
+    const val = normalizedRow[key];
+    if (val !== undefined && val !== null && String(val).trim() !== '') {
+      return val;
+    }
+  }
+  return '';
+}
+
+function parsePreRegisterExcelRows(rawRows = []) {
+  const parsed = [];
+  rawRows.forEach((rawRow, idx) => {
+    if (!rawRow || typeof rawRow !== 'object') return;
+    const normalized = {};
+    Object.keys(rawRow).forEach((k) => {
+      normalized[String(k).trim().toLowerCase()] = rawRow[k];
+    });
+
+    const nama = String(pickExcelCol(normalized, ['nama', 'nama pelanggan', 'customer name', 'name'])).trim();
+    const telepon = normalizeExcelPhone(pickExcelCol(normalized, ['no hp', 'nomor telepon', 'no. hp', 'no telepon', 'hp', 'telepon', 'phone', 'whatsapp', 'no wa']));
+    const alamat = String(pickExcelCol(normalized, ['alamat', 'address', 'alamat pelanggan'])).trim();
+    if (!nama && !telepon && !alamat) return;
+
+    const latRaw = pickExcelCol(normalized, ['latitude', 'lat']);
+    const lngRaw = pickExcelCol(normalized, ['longitude', 'lng', 'lon', 'long']);
+
+    parsed.push({
+      index: idx,
+      rowId: `excel_row_${idx + 1}`,
+      nama: nama || 'Tanpa Nama',
+      telepon,
+      email: String(pickExcelCol(normalized, ['email'])).trim(),
+      alamat,
+      mitra: String(pickExcelCol(normalized, ['nama mitra', 'mitra'])).trim() || 'PT DESNARUM JAYA AKASHA',
+      provinsi: String(pickExcelCol(normalized, ['provinsi', 'province'])).trim(),
+      kota: String(pickExcelCol(normalized, ['kab/kota', 'kota', 'kabupaten/kota', 'kabupaten', 'city'])).trim(),
+      kecamatan: String(pickExcelCol(normalized, ['kecamatan', 'district'])).trim(),
+      kelurahan: String(pickExcelCol(normalized, ['kelurahan/desa', 'kelurahan', 'keluarahan', 'desa', 'village'])).trim(),
+      kodePos: String(pickExcelCol(normalized, ['kode pos', 'kodepos', 'postal code'])).trim(),
+      rt: String(pickExcelCol(normalized, ['rt'])).trim(),
+      rw: String(pickExcelCol(normalized, ['rw'])).trim(),
+      stasiun: String(pickExcelCol(normalized, ['stasiun', 'station'])).trim().toUpperCase(),
+      longitude: String(lngRaw || '').replace(',', '.').trim(),
+      latitude: String(latRaw || '').replace(',', '.').trim(),
+      status: String(pickExcelCol(normalized, ['status'])).trim(),
+      remarks: String(pickExcelCol(normalized, ['remarks', 'catatan', 'keterangan'])).trim(),
+      createdAt: String(pickExcelCol(normalized, ['created at', 'tanggal daftar'])).trim(),
+      terakhirDiupdate: String(pickExcelCol(normalized, ['terakhir diupdate', 'created at', 'updated at', 'tanggal'])).trim(),
+      riwayatStatus: String(pickExcelCol(normalized, ['riwayat status'])).trim(),
+      idPelanggan: String(pickExcelCol(normalized, ['id pelanggan', 'id'])).trim(),
+      statusCoverage: String(pickExcelCol(normalized, ['status coverage', 'coverage'])).trim(),
+      paymentStatus: String(pickExcelCol(normalized, ['payment status'])).trim(),
+      acquisitionChannel: String(pickExcelCol(normalized, ['acquisition channel'])).trim(),
+      referralCode: String(pickExcelCol(normalized, ['referral code'])).trim()
+    });
+  });
+  return parsed;
+}
+
+function savePreRegisterExcelCache(payload) {
+  try {
+    if (!payload) {
+      localStorage.removeItem(PRE_REGISTER_EXCEL_STORAGE_KEY);
+      return;
+    }
+    localStorage.setItem(PRE_REGISTER_EXCEL_STORAGE_KEY, JSON.stringify(payload));
+  } catch (e) {
+    console.warn('[PreRegisterExcel] Gagal menyimpan cache lokal:', e);
+  }
+}
+
+function buildPreRegisterLeadKey(item, idx = 0) {
+  const normPhone = normalizePhoneForMatch(item?.telepon);
+  if (normPhone && !/00000$/.test(normPhone)) {
+    return `hp_${normPhone}`;
+  }
+  const cleanName = String(item?.nama || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
+  const lat = String(item?.latitude || '').trim();
+  const lng = String(item?.longitude || '').trim();
+  if (cleanName && lat && lng) {
+    return `geo_${cleanName}_${lat}_${lng}`;
+  }
+  return `row_${cleanName || 'lead'}_${idx + 1}`;
+}
+
+function mapPreRegisterItemToDbRow(item, leadKey, sourceFile = '') {
+  const latNum = parseFloat(String(item.latitude || '').replace(',', '.'));
+  const lngNum = parseFloat(String(item.longitude || '').replace(',', '.'));
+  return {
+    lead_key: leadKey,
+    nama_mitra: item.mitra || 'PT DESNARUM JAYA AKASHA',
+    nama: item.nama || '',
+    no_hp: item.telepon || '',
+    email: item.email || '',
+    alamat: item.alamat || '',
+    kode_pos: item.kodePos || '',
+    rt: item.rt || '',
+    rw: item.rw || '',
+    kelurahan_desa: item.kelurahan || '',
+    kecamatan: item.kecamatan || '',
+    kab_kota: item.kota || '',
+    provinsi: item.provinsi || '',
+    latitude: Number.isFinite(latNum) ? latNum : null,
+    longitude: Number.isFinite(lngNum) ? lngNum : null,
+    status_coverage: item.statusCoverage || '',
+    created_at_excel: item.createdAt || '',
+    payment_status: item.paymentStatus || '',
+    acquisition_channel: item.acquisitionChannel || '',
+    referral_code: item.referralCode || '',
+    status: item.status || '',
+    remarks: item.remarks || '',
+    source_file: sourceFile || '',
+    updated_at: new Date().toISOString()
+  };
+}
+
+function mapDbRowToPreRegisterItem(row, idx = 0) {
+  return {
+    index: idx,
+    rowId: row.lead_key || `db_${row.id || idx}`,
+    dbId: row.id,
+    nama: row.nama || 'Tanpa Nama',
+    telepon: row.no_hp || '',
+    email: row.email || '',
+    alamat: row.alamat || '',
+    mitra: row.nama_mitra || 'PT DESNARUM JAYA AKASHA',
+    kodePos: row.kode_pos || '',
+    rt: row.rt || '',
+    rw: row.rw || '',
+    provinsi: row.provinsi || '',
+    kota: row.kab_kota || '',
+    kecamatan: row.kecamatan || '',
+    kelurahan: row.kelurahan_desa || '',
+    stasiun: row.stasiun || '',
+    longitude: row.longitude !== null && row.longitude !== undefined ? String(row.longitude) : '',
+    latitude: row.latitude !== null && row.latitude !== undefined ? String(row.latitude) : '',
+    statusCoverage: row.status_coverage || '',
+    createdAt: row.created_at_excel || '',
+    paymentStatus: row.payment_status || '',
+    acquisitionChannel: row.acquisition_channel || '',
+    referralCode: row.referral_code || '',
+    status: row.status || '',
+    remarks: row.remarks || '',
+    terakhirDiupdate: row.updated_at ? new Date(row.updated_at).toLocaleString('id-ID') : (row.created_at_excel || ''),
+    riwayatStatus: '',
+    idPelanggan: ''
+  };
 }
 
 function parseValidCoords(latRaw, lngRaw) {
@@ -166,8 +379,8 @@ function analyzePointCoverage(coords, indexedBoundaries, indexedOdps) {
   const availDist = nearestAvailableOdp ? nearestAvailableOdp.distance : Infinity;
   const distStr = nearestOdp ? formatDistanceLabel(nearestDist) : 'Tidak ada ODP';
 
-  // Kategori 1: Tercover ODP Tersedia <= 250m
-  if (nearestAvailableOdp && availDist <= 250) {
+  // Kategori 1: Tercover ODP Tersedia <= 150m
+  if (nearestAvailableOdp && availDist <= 150) {
     const odpCode = nearestAvailableOdp.kodeOdp || 'ODP';
     const stas = (nearestAvailableOdp.stasiun || '').toUpperCase();
     return {
@@ -190,8 +403,8 @@ function analyzePointCoverage(coords, indexedBoundaries, indexedOdps) {
     };
   }
 
-  // Kategori 2: ODP Terdekat <= 250m tetapi FULL
-  if (nearestOdp && nearestDist <= 250 && nearestOdp.isFull) {
+  // Kategori 2: ODP Terdekat <= 150m tetapi FULL
+  if (nearestOdp && nearestDist <= 150 && nearestOdp.isFull) {
     const odpCode = nearestOdp.kodeOdp || 'ODP';
     const stas = (nearestOdp.stasiun || '').toUpperCase();
     return {
@@ -214,8 +427,8 @@ function analyzePointCoverage(coords, indexedBoundaries, indexedOdps) {
     };
   }
 
-  // Kategori 3: ODP Tersedia dalam Radius Menengah (251m - 500m)
-  if (nearestAvailableOdp && availDist <= 500) {
+  // Kategori 3: ODP Jauh (151m - 300m)
+  if (nearestAvailableOdp && availDist <= 300) {
     const odpCode = nearestAvailableOdp.kodeOdp || 'ODP';
     const stas = (nearestAvailableOdp.stasiun || '').toUpperCase();
     const isNearEnough = availDist <= 300 && inBoundary;
@@ -227,7 +440,7 @@ function analyzePointCoverage(coords, indexedBoundaries, indexedOdps) {
       nearestOdp,
       nearestAvailableOdp,
       category: 'ODP_MEDIUM',
-      badgeLabel: `ODP ${availDist}m (${inBoundary ? 'Dalam Area' : 'Luar Area'})`,
+      badgeLabel: `ODP Jauh ${availDist}m (${inBoundary ? 'Dalam Area' : 'Luar Area'})`,
       badgeBg: 'bg-sky-50 text-sky-800 border-sky-300',
       dotColor: 'bg-sky-500',
       subText: `${odpCode} (Sisa ${nearestAvailableOdp.available}/${nearestAvailableOdp.cap}) • ${stas || '-'}`,
@@ -241,7 +454,7 @@ function analyzePointCoverage(coords, indexedBoundaries, indexedOdps) {
     };
   }
 
-  // Kategori 4: Masuk Poligon Boundary Pembangunan, tetapi ODP Terdekat > 500m
+  // Kategori 4: Masuk Poligon Boundary Pembangunan, tetapi ODP Terdekat > 300m
   if (inBoundary) {
     const odpCode = nearestOdp?.kodeOdp || 'ODP';
     const stas = (nearestOdp?.stasiun || '').toUpperCase();
@@ -265,7 +478,7 @@ function analyzePointCoverage(coords, indexedBoundaries, indexedOdps) {
     };
   }
 
-  // Kategori 5: Di Luar Boundary & ODP Terdekat > 500m (Di Luar Radius Pembangunan)
+  // Kategori 5: Di Luar Boundary & ODP Terdekat > 300m
   const odpCode = nearestOdp?.kodeOdp || '';
   const stas = (nearestOdp?.stasiun || '').toUpperCase();
   return {
@@ -276,7 +489,7 @@ function analyzePointCoverage(coords, indexedBoundaries, indexedOdps) {
     nearestOdp,
     nearestAvailableOdp,
     category: 'OUT_OF_RADIUS',
-    badgeLabel: `Di Luar Radius (${distStr})`,
+    badgeLabel: `Di Luar Boundary (${distStr})`,
     badgeBg: 'bg-rose-50 text-rose-800 border-rose-300',
     dotColor: 'bg-rose-500',
     subText: nearestOdp
@@ -317,7 +530,7 @@ function CoverageMapPopupModal({
         const parsed = JSON.parse(stored);
         if (Array.isArray(parsed?.data) && parsed.data.length > 0) return parsed.data;
       }
-    } catch (_e) {}
+    } catch (_e) { }
     return coverageBoundaries || [];
   });
   const [selectedOdp, setSelectedOdp] = useState(null);
@@ -633,10 +846,6 @@ function CoverageMapPopupModal({
                 <h3 className="text-sm sm:text-base font-extrabold truncate">
                   Cek Lokasi & ODP Coverage: {item.nama || item.namaMember || '-'}
                 </h3>
-                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${portalBadge.bg}`}>
-                  <span className={`w-1.5 h-1.5 rounded-full ${portalBadge.dot}`}></span>
-                  <span>Portal: {portalBadge.label}</span>
-                </span>
                 {opsInfo && (
                   <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${opsInfo.bg}`}>
                     <span className={`w-1.5 h-1.5 rounded-full ${opsInfo.dot}`}></span>
@@ -783,7 +992,7 @@ function CoverageMapPopupModal({
             {/* Footer Panel Kanan: Aksi Cepat Tindak Lanjut Tanpa Keluar Halaman */}
             <div className="p-3.5 bg-white border-t border-slate-200 space-y-2 shrink-0">
               <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Tindak Lanjut Langsung ke Portal
+                Tindak Lanjut &amp; Simpan ke Database
               </div>
 
               {activeSubTab === 'pre' && (
@@ -847,10 +1056,10 @@ function CoverageMapPopupModal({
                 <button
                   type="button"
                   onClick={() => onQuickUpdateFromMap(item, null)}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 min-h-[38px] rounded-xl text-xs font-bold bg-amber-500 text-white hover:bg-amber-600 shadow-xs transition-all cursor-pointer"
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 min-h-[38px] rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 transition-colors cursor-pointer"
                 >
                   <Icon name="edit-3" size={13} />
-                  <span>Update Status Pelanggan</span>
+                  <span>Update Status</span>
                 </button>
               </div>
             </div>
@@ -1047,22 +1256,46 @@ function getOpsTrackerStatusInfo(customer) {
 
 function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverage }) {
   const SUB_TABS = [
-    { id: 'pre', label: 'Pre-Register IRA', shortLabel: 'Pre-Register', icon: 'user-plus', desc: 'Data pre-register pelanggan potensial IRA dalam boundary operasional PT DESNARUM JAYA AKASHA' },
-    { id: 'wo', label: 'Data Work Order', shortLabel: 'Data WO', icon: 'clipboard-list', desc: 'Work Order pemasangan beserta tindak lanjut kunjungan dan kendala mitra' },
-    { id: 'mgm', label: 'Data MGM', shortLabel: 'Data MGM', icon: 'users', desc: 'Program referral Member Get Member pelanggan ke jaringan mitra' },
-    { id: 'pot', label: 'Data Potensial', shortLabel: 'Potensial', icon: 'sparkles', desc: 'Daftar calon pelanggan potensial untuk difollow-up oleh tim operasional' }
+    { id: 'pre', label: 'Pre-Register & Lead Pelanggan', shortLabel: 'Pre-Register', icon: 'user-plus', desc: 'Cek status database dan jangkauan ODP pelanggan Pre-Register.' }
   ];
 
   const [activeSubTab, setActiveSubTab] = useState('pre');
-  const [densityMode, setDensityMode] = useState('card'); // 'card' | 'table'
+  const [densityMode] = useState('table');
+  const excelUploadInputRef = useRef(null);
+  const [isDraggingExcel, setIsDraggingExcel] = useState(false);
+  const [uploadConfirmModal, setUploadConfirmModal] = useState(null);
+  const [isCommittingUpload, setIsCommittingUpload] = useState(false);
 
-  // State data ke-4 tab
-  const [tabState, setTabState] = useState({
-    pre: { items: [], loading: true, error: null, lastSync: null, namaMitra: 'PT DESNARUM JAYA AKASHA' },
+  const initialExcelCache = useMemo(() => {
+    try {
+      const raw = localStorage.getItem(PRE_REGISTER_EXCEL_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed?.items)) return parsed;
+      }
+    } catch (_e) { }
+    return null;
+  }, []);
+
+  const [uploadedExcelMeta, setUploadedExcelMeta] = useState(() => (
+    initialExcelCache
+      ? { fileName: initialExcelCache.fileName || 'Data Pelanggan.xlsx', uploadedAt: initialExcelCache.uploadedAt || null }
+      : null
+  ));
+
+  // State data tab Pre-Register (sumber: Upload Excel)
+  const [tabState, setTabState] = useState(() => ({
+    pre: {
+      items: initialExcelCache?.items || [],
+      loading: false,
+      error: null,
+      lastSync: initialExcelCache?.uploadedAt ? new Date(initialExcelCache.uploadedAt) : null,
+      namaMitra: 'PT DESNARUM JAYA AKASHA'
+    },
     wo: { items: [], loading: false, error: null, lastSync: null, diperbarui: '' },
     mgm: { items: [], loading: false, error: null, lastSync: null, diperbarui: '' },
     pot: { items: [], loading: false, error: null, lastSync: null, diperbarui: '' }
-  });
+  }));
 
   // Filter & Search
   const [searchQuery, setSearchQuery] = useState('');
@@ -1070,6 +1303,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
   const [kpiFilter, setKpiFilter] = useState('ALL'); // 'ALL' | 'UNUPDATED' | 'UPDATED' | 'ACTIVE' | 'MATCHED'
   const [opsSubFilter, setOpsSubFilter] = useState('ALL'); // 'ALL' | 'AKTIF' | 'NEED_SYNC' | 'KENDALA' | 'PROSES' | 'DISMANTLED'
   const [coverageFilter, setCoverageFilter] = useState('ALL'); // 'ALL' | 'TERCOVER_ODP' | 'ODP_MEDIUM' | 'ODP_FULL' | 'IN_BOUNDARY_NO_ODP' | 'OUT_OF_RADIUS' | 'NO_COORDS'
+  const [dateSortDir, setDateSortDir] = useState('none'); // 'none' | 'desc' | 'asc'
   const [statusFilter, setStatusFilter] = useState('');
   const [kotaFilter, setKotaFilter] = useState('');
   const [stasiunFilter, setStasiunFilter] = useState('');
@@ -1086,7 +1320,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
           return parsed.data;
         }
       }
-    } catch (_e) {}
+    } catch (_e) { }
     return coverageBoundaries || [];
   });
   useEffect(() => {
@@ -1204,10 +1438,11 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
     }, 4000);
   }, []);
 
-  // Indeks pencarian cepat ke database OpsTracker (pelangganData) berdasarkan Nomor HP & ID Pelanggan
+  // Indeks pencarian cepat ke database OpsTracker (pelangganData) berdasarkan Nomor HP, ID Pelanggan, & Nama
   const opsTrackerLookup = useMemo(() => {
     const byPhone = new Map();
     const byId = new Map();
+    const byName = new Map();
 
     (pelangganData || []).forEach(p => {
       if (!p) return;
@@ -1223,12 +1458,18 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
           byPhone.set(normPhone, p);
         }
       }
+
+      const normName = String(p.namaPelanggan || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      if (normName.length >= 4) {
+        if (!byName.has(normName)) byName.set(normName, []);
+        byName.get(normName).push(p);
+      }
     });
 
-    return { byPhone, byId };
+    return { byPhone, byId, byName };
   }, [pelangganData]);
 
-  // Fungsi pencocokan pintar baris portal dengan database OpsTracker
+  // Fungsi pencocokan pintar baris Excel dengan database OpsTracker
   const findOpsTrackerMatch = useCallback((item) => {
     if (!item) return null;
     const candidateIds = [item.idPelanggan, item.idPelangganAktif, item.idDidaftarkan].filter(Boolean);
@@ -1239,8 +1480,31 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
       }
     }
     const normPhone = normalizePhoneForMatch(item.telepon);
-    if (normPhone && opsTrackerLookup.byPhone.has(normPhone)) {
+    if (normPhone && !/00000$/.test(normPhone) && opsTrackerLookup.byPhone.has(normPhone)) {
       return opsTrackerLookup.byPhone.get(normPhone);
+    }
+
+    // Fallback aman jika No HP terpotong notasi ilmiah Excel (00000 di akhir): cocokkan Nama + (Koordinat <= 80m atau prefix HP)
+    const normName = String(item.nama || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (normName.length >= 4 && opsTrackerLookup.byName.has(normName)) {
+      const candidates = opsTrackerLookup.byName.get(normName);
+      const itemCoords = parseValidCoords(item.latitude, item.longitude);
+      const phonePrefix = normPhone ? normPhone.replace(/0+$/, '') : '';
+
+      for (const cand of candidates) {
+        if (itemCoords) {
+          const candCoords = parseValidCoords(cand.latitude, cand.longitude);
+          if (candCoords && calculateDistanceMeters(itemCoords.lat, itemCoords.lng, candCoords.lat, candCoords.lng) <= 80) {
+            return cand;
+          }
+        }
+        if (phonePrefix.length >= 4) {
+          const candPhone = normalizePhoneForMatch(cand.nomorHp);
+          if (candPhone && candPhone.startsWith(phonePrefix)) {
+            return cand;
+          }
+        }
+      }
     }
     return null;
   }, [opsTrackerLookup]);
@@ -1290,31 +1554,254 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
     }
   }, [showToast]);
 
-  // Muat tab Pre-Register di awal, lalu preload tab lainnya secara halus di background
+  // Muat data Pre-Register dari tabel Supabase pre_register_leads saat komponen dibuka
   useEffect(() => {
-    loadSubTabData('pre', false).then(() => {
-      fetchPortalWoData(false).then(res => {
-        setTabState(prev => ({
-          ...prev,
-          wo: { ...prev.wo, items: res.items || [], lastSync: res.lastSync, diperbarui: res.diperbarui || '' }
-        }));
-      }).catch(() => { });
-      fetchPortalMgmData(false).then(res => {
-        setTabState(prev => ({
-          ...prev,
-          mgm: { ...prev.mgm, items: res.items || [], lastSync: res.lastSync, diperbarui: res.diperbarui || '', serverWarning: res.serverWarning || '' }
-        }));
-      }).catch(() => { });
-      fetchPortalPotensialData(false).then(res => {
-        setTabState(prev => ({
-          ...prev,
-          pot: { ...prev.pot, items: res.items || [], lastSync: res.lastSync, diperbarui: res.diperbarui || '' }
-        }));
-      }).catch(() => { });
-    });
-  }, [loadSubTabData]);
+    let mounted = true;
+    const loadFromSupabase = async () => {
+      try {
+        const allRows = [];
+        const pageSizeDb = 1000;
+        let from = 0;
+        while (true) {
+          const { data, error } = await supabase
+            .from('pre_register_leads')
+            .select('*')
+            .order('id', { ascending: true })
+            .range(from, from + pageSizeDb - 1);
+          if (error) throw error;
+          if (!data || data.length === 0) break;
+          allRows.push(...data);
+          if (data.length < pageSizeDb) break;
+          from += pageSizeDb;
+        }
 
-  // Saat berpindah sub-tab, jika datanya belum pernah dimuat, panggil loadSubTabData
+        if (!mounted || allRows.length === 0) return;
+
+        const mappedItems = allRows.map((row, idx) => mapDbRowToPreRegisterItem(row, idx));
+        const sourceFile = allRows.find(r => r.source_file)?.source_file || 'Database Supabase (pre_register_leads)';
+        const uploadedAt = allRows[0]?.uploaded_at || new Date().toISOString();
+
+        savePreRegisterExcelCache({ fileName: sourceFile, uploadedAt, items: mappedItems });
+        setUploadedExcelMeta({ fileName: sourceFile, uploadedAt });
+        setTabState(prev => ({
+          ...prev,
+          pre: {
+            ...prev.pre,
+            items: mappedItems,
+            loading: false,
+            error: null,
+            lastSync: new Date(uploadedAt)
+          }
+        }));
+      } catch (_err) {
+        // Fallback diam-diam ke localStorage jika tabel pre_register_leads belum dibuat
+      }
+    };
+    loadFromSupabase();
+    return () => { mounted = false; };
+  }, []);
+
+  // Simpan hasil upload Excel ke state, localStorage, dan Supabase sesuai pilihan ('skip' | 'update')
+  const commitExcelUpload = useCallback(async (mode, payload) => {
+    if (!payload) return;
+    const { fileName, newItems, duplicateItems, existingItems } = payload;
+    setIsCommittingUpload(true);
+
+    try {
+      const itemsToSync = mode === 'skip' ? newItems : [...duplicateItems, ...newItems];
+
+      if (mode === 'skip' && newItems.length === 0) {
+        setUploadConfirmModal(null);
+        setIsCommittingUpload(false);
+        showToast(`Upload dilewati: seluruh ${duplicateItems.length.toLocaleString('id-ID')} data sudah ada di database.`, 'info');
+        return;
+      }
+
+      let finalItems = [];
+      if (mode === 'skip') {
+        finalItems = [...existingItems, ...newItems];
+      } else {
+        const updatedMap = new Map();
+        duplicateItems.forEach(it => updatedMap.set(it.rowId, it));
+        const mergedExisting = existingItems.map(ex => updatedMap.get(ex.rowId) || ex);
+        finalItems = [...mergedExisting, ...newItems];
+      }
+
+      const nowIso = new Date().toISOString();
+      savePreRegisterExcelCache({ fileName, uploadedAt: nowIso, items: finalItems });
+      setUploadedExcelMeta({ fileName, uploadedAt: nowIso });
+
+      setTabState(prev => ({
+        ...prev,
+        pre: {
+          ...prev.pre,
+          items: finalItems,
+          loading: false,
+          error: null,
+          lastSync: new Date(nowIso),
+          namaMitra: 'PT DESNARUM JAYA AKASHA'
+        }
+      }));
+
+      setSearchQuery('');
+      setKpiFilter('ALL');
+      setOpsSubFilter('ALL');
+      setCoverageFilter('ALL');
+      setStatusFilter('');
+      setKotaFilter('');
+      setStasiunFilter('');
+      setCurrentPage(1);
+
+      let dbSaved = false;
+      if (itemsToSync.length > 0) {
+        try {
+          const dbRows = itemsToSync.map(it => mapPreRegisterItemToDbRow(it, it.rowId, fileName));
+          const chunkSize = 200;
+          let hasDbError = false;
+          for (let i = 0; i < dbRows.length; i += chunkSize) {
+            const batch = dbRows.slice(i, i + chunkSize);
+            const { error } = await supabase
+              .from('pre_register_leads')
+              .upsert(batch, { onConflict: 'lead_key' });
+            if (error) {
+              hasDbError = true;
+              console.warn('[PreRegisterLeads] Upsert batch error:', error.message);
+              break;
+            }
+          }
+          dbSaved = !hasDbError;
+        } catch (dbErr) {
+          console.warn('[PreRegisterLeads] Supabase sync skipped:', dbErr);
+        }
+      }
+
+      setUploadConfirmModal(null);
+
+      if (dbSaved) {
+        if (mode === 'skip') {
+          showToast(`Berhasil menambahkan ${newItems.length.toLocaleString('id-ID')} data baru (${duplicateItems.length.toLocaleString('id-ID')} duplikat dilewati).`, 'success');
+        } else {
+          showToast(`Berhasil menyimpan ${newItems.length.toLocaleString('id-ID')} data baru & memperbarui ${duplicateItems.length.toLocaleString('id-ID')} data di database.`, 'success');
+        }
+      } else {
+        showToast(`Berhasil memuat ${itemsToSync.length.toLocaleString('id-ID')} data lokal. Jalankan SQL pre_register_leads_setup.sql di Supabase untuk simpan permanen.`, 'info');
+      }
+    } finally {
+      setIsCommittingUpload(false);
+    }
+  }, [showToast]);
+
+  // Handler Upload File Excel Pelanggan (deteksi duplikat -> konfirmasi lewati/perbarui)
+  const handleExcelFileUpload = useCallback(async (file) => {
+    if (!file) return;
+    setTabState(prev => ({
+      ...prev,
+      pre: { ...prev.pre, loading: true, error: null }
+    }));
+
+    try {
+      const buffer = await file.arrayBuffer();
+      const workbook = XLSX.read(buffer, { type: 'array' });
+      const targetSheetName = workbook.SheetNames.find(s => s.toLowerCase() === 'data') || workbook.SheetNames[0];
+      if (!targetSheetName) {
+        throw new Error('File Excel tidak memiliki sheet yang dapat dibaca.');
+      }
+
+      const rawRows = XLSX.utils.sheet_to_json(workbook.Sheets[targetSheetName], { defval: '' });
+      const parsedItems = parsePreRegisterExcelRows(rawRows);
+      if (parsedItems.length === 0) {
+        throw new Error('Tidak ada baris data pelanggan yang valid di dalam file Excel.');
+      }
+
+      const existingItems = tabState.pre.items || [];
+      const existingByKey = new Map();
+      existingItems.forEach(prevItem => {
+        if (prevItem?.rowId) existingByKey.set(prevItem.rowId, prevItem);
+      });
+
+      const seenKeys = new Set();
+      const newItems = [];
+      const duplicateItems = [];
+
+      parsedItems.forEach((it, idx) => {
+        let key = buildPreRegisterLeadKey(it, idx);
+        if (seenKeys.has(key)) {
+          key = `${key}_${idx + 1}`;
+        }
+        seenKeys.add(key);
+
+        const prevMatch = existingByKey.get(key);
+        const prepared = {
+          ...it,
+          rowId: key,
+          status: it.status || prevMatch?.status || '',
+          remarks: it.remarks || prevMatch?.remarks || ''
+        };
+
+        if (prevMatch) {
+          duplicateItems.push(prepared);
+        } else {
+          newItems.push(prepared);
+        }
+      });
+
+      const payload = {
+        fileName: file.name,
+        totalRead: parsedItems.length,
+        newItems,
+        duplicateItems,
+        existingItems
+      };
+
+      if (duplicateItems.length > 0) {
+        setTabState(prev => ({
+          ...prev,
+          pre: { ...prev.pre, loading: false, error: null }
+        }));
+        setUploadConfirmModal(payload);
+        return;
+      }
+
+      await commitExcelUpload('update', payload);
+    } catch (err) {
+      console.error('[PreRegisterExcel] Upload error:', err);
+      const errMsg = err?.message || 'Gagal membaca file Excel. Pastikan format .xlsx / .xls / .csv valid.';
+      setTabState(prev => ({
+        ...prev,
+        pre: { ...prev.pre, loading: false, error: errMsg }
+      }));
+      showToast(errMsg, 'error');
+    }
+  }, [commitExcelUpload, showToast, tabState.pre.items]);
+
+  const handleClearExcelData = useCallback(async () => {
+    savePreRegisterExcelCache(null);
+    setUploadedExcelMeta(null);
+    setTabState(prev => ({
+      ...prev,
+      pre: {
+        ...prev.pre,
+        items: [],
+        loading: false,
+        error: null,
+        lastSync: null
+      }
+    }));
+    setSearchQuery('');
+    setKpiFilter('ALL');
+    setOpsSubFilter('ALL');
+    setCoverageFilter('ALL');
+    setStatusFilter('');
+    setKotaFilter('');
+    setStasiunFilter('');
+    setCurrentPage(1);
+    try {
+      await supabase.from('pre_register_leads').delete().neq('id', 0);
+    } catch (_e) { }
+    showToast('Data Excel & database Pre-Register berhasil dibersihkan.', 'success');
+  }, [showToast]);
+
+  // Saat berpindah sub-tab
   const handleSelectSubTab = (tabKey) => {
     setActiveSubTab(tabKey);
     setSearchQuery('');
@@ -1325,10 +1812,6 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
     setKotaFilter('');
     setStasiunFilter('');
     setCurrentPage(1);
-    const current = tabState[tabKey];
-    if (!current.lastSync && !current.loading) {
-      loadSubTabData(tabKey, false);
-    }
   };
 
   // Reset halaman ke 1 saat filter berubah
@@ -1587,6 +2070,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
       const uid = getItemUniqueId(item);
       const matched = matchedCustomerMap.get(uid);
       if (kpiFilter === 'MATCHED' && !matched) return false;
+      if (kpiFilter === 'UNMATCHED' && matched) return false;
 
       if (opsSubFilter !== 'ALL') {
         if (!matched) return false;
@@ -1655,14 +2139,23 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
     return counts;
   }, [baseFilteredItems, getItemCoverage, activeSubTab]);
 
-  // Data akhir setelah filter Kategori Auto-Cek Coverage
+  // Data akhir setelah filter Kategori Auto-Cek Coverage & Sort Tanggal
   const filteredItems = useMemo(() => {
-    if (coverageFilter === 'ALL') return baseFilteredItems;
-    return baseFilteredItems.filter(item => {
-      const cov = getItemCoverage(item);
-      return cov.category === coverageFilter;
+    const list = coverageFilter === 'ALL'
+      ? baseFilteredItems
+      : baseFilteredItems.filter(item => {
+          const cov = getItemCoverage(item);
+          return cov.category === coverageFilter;
+        });
+
+    if (dateSortDir === 'none') return list;
+
+    return [...list].sort((a, b) => {
+      const ta = parsePreRegisterDateMs(a.createdAt || a.terakhirDiupdate);
+      const tb = parsePreRegisterDateMs(b.createdAt || b.terakhirDiupdate);
+      return dateSortDir === 'desc' ? tb - ta : ta - tb;
     });
-  }, [baseFilteredItems, coverageFilter, getItemCoverage]);
+  }, [baseFilteredItems, coverageFilter, getItemCoverage, dateSortDir]);
 
   const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
   const paginatedItems = useMemo(() => {
@@ -1821,13 +2314,12 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
     const { item } = editModalData;
     const { status, stasiun, idPelanggan, remarks } = editForm;
 
-    if (!status) {
-      setEditError('Silakan pilih status terlebih dahulu.');
+    if (!status && !String(remarks || '').trim()) {
+      setEditError('Silakan pilih status atau isi remarks terlebih dahulu.');
       return;
     }
 
     const requiresCustomerId =
-      (activeSubTab === 'pre' && status === 'Sudah Aktif') ||
       (activeSubTab === 'wo' && status === '14. AKTIF') ||
       (activeSubTab === 'mgm' && status === 'AKTIF') ||
       (activeSubTab === 'pot' && status === '07. AKTIF');
@@ -1842,28 +2334,46 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
 
     try {
       if (activeSubTab === 'pre') {
-        const res = await updatePreRegisterStatus({
-          rowId: item.rowId,
-          status,
-          remarks,
-          idPelanggan,
-          stasiun
-        });
-        setTabState(prev => ({
-          ...prev,
-          pre: {
-            ...prev.pre,
-            items: prev.pre.items.map(r => r.rowId === item.rowId ? {
-              ...r,
-              status,
-              remarks: String(remarks || '').trim(),
-              idPelanggan: status === 'Sudah Aktif' ? String(idPelanggan || '').trim() : '',
-              stasiun: String(stasiun || '').trim().toUpperCase() || r.stasiun,
-              terakhirDiupdate: res.terakhirDiupdate || r.terakhirDiupdate,
-              riwayatStatus: res.riwayatStatus || r.riwayatStatus
-            } : r)
+        const nowStr = new Date().toLocaleString('id-ID');
+        const cleanRemarks = String(remarks || '').trim();
+        const cleanStatus = String(status || '').trim();
+
+        // Update ke Supabase pre_register_leads
+        try {
+          await supabase
+            .from('pre_register_leads')
+            .update({
+              status: cleanStatus,
+              remarks: cleanRemarks,
+              updated_at: new Date().toISOString()
+            })
+            .eq('lead_key', item.rowId);
+        } catch (_dbErr) { }
+
+        setTabState(prev => {
+          const nextItems = prev.pre.items.map(r => r.rowId === item.rowId ? {
+            ...r,
+            status: cleanStatus,
+            remarks: cleanRemarks,
+            idPelanggan: cleanStatus === 'Sudah Aktif' ? String(idPelanggan || '').trim() : r.idPelanggan,
+            stasiun: String(stasiun || '').trim().toUpperCase() || r.stasiun,
+            terakhirDiupdate: nowStr
+          } : r);
+          if (uploadedExcelMeta) {
+            savePreRegisterExcelCache({
+              fileName: uploadedExcelMeta.fileName,
+              uploadedAt: uploadedExcelMeta.uploadedAt,
+              items: nextItems
+            });
           }
-        }));
+          return {
+            ...prev,
+            pre: {
+              ...prev.pre,
+              items: nextItems
+            }
+          };
+        });
       } else if (activeSubTab === 'wo') {
         const res = await updatePortalWoStatus({
           idPelanggan: item.idPelanggan,
@@ -1952,30 +2462,31 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
 
     let rowsData = [];
     if (activeSubTab === 'pre') {
-      rowsData = filteredItems.map((r, idx) => {
-        const cov = getItemCoverage(r);
-        const matched = findOpsTrackerMatch(r);
-        const opsInfo = getOpsTrackerStatusInfo(matched);
+      rowsData = filteredItems.map((r) => {
+        const latNum = r.latitude !== '' && r.latitude !== undefined && r.latitude !== null ? Number(String(r.latitude).replace(',', '.')) : NaN;
+        const lngNum = r.longitude !== '' && r.longitude !== undefined && r.longitude !== null ? Number(String(r.longitude).replace(',', '.')) : NaN;
         return {
-          'No': idx + 1,
-          'Nama Pelanggan': r.nama,
-          'Nomor Telepon': r.telepon,
-          'Alamat': r.alamat,
-          'Kota': r.kota,
-          'Kecamatan': r.kecamatan,
-          'Kelurahan': r.kelurahan,
-          'Stasiun': r.stasiun || cov?.recommendedStasiun || '',
-          'Latitude': r.latitude,
-          'Longitude': r.longitude,
-          'Status di OpsTracker': matched ? `${matched.idPelanggan} (${opsInfo?.label || '-'})` : 'Belum Terdaftar',
-          'Hasil Auto-Cek Coverage': cov?.badgeLabel || '-',
-          'ODP Terdekat': cov?.nearestOdp?.kodeOdp || '-',
-          'Jarak ODP (m)': cov?.nearestOdp?.distance ?? '-',
-          'Rekomendasi Status': cov?.recommendedPreStatus || '-',
-          'Status Portal': r.status || 'Belum Diupdate',
-          'ID Pelanggan': r.idPelanggan,
-          'Remarks': r.remarks,
-          'Terakhir Diupdate': r.terakhirDiupdate
+          'Nama Mitra': r.mitra || 'PT DESNARUM JAYA AKASHA',
+          'Nama': r.nama || '',
+          'No HP': r.telepon ? String(r.telepon) : '',
+          'Email': r.email || '',
+          'Alamat': r.alamat || '',
+          'Kode Pos': r.kodePos || '',
+          'RT': r.rt || '',
+          'RW': r.rw || '',
+          'Kelurahan/Desa': r.kelurahan || '',
+          'Kecamatan': r.kecamatan || '',
+          'Kab/Kota': r.kota || '',
+          'Provinsi': r.provinsi || '',
+          'Latitude': Number.isFinite(latNum) ? latNum : '',
+          'Longitude': Number.isFinite(lngNum) ? lngNum : '',
+          'Status Coverage': r.statusCoverage || '',
+          'Created At': r.createdAt || r.terakhirDiupdate || '',
+          'Payment Status': r.paymentStatus || '',
+          'Acquisition Channel': r.acquisitionChannel || '',
+          'Referral Code': r.referralCode || '',
+          'Status': r.status || '',
+          'Remarks': r.remarks || ''
         };
       });
     } else if (activeSubTab === 'wo' || activeSubTab === 'pot') {
@@ -2021,11 +2532,87 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
     }
 
     const ws = XLSX.utils.json_to_sheet(rowsData);
+
+    if (activeSubTab === 'pre' && rowsData.length > 0) {
+      const headers = Object.keys(rowsData[0]);
+      const colWidths = [
+        { wch: 24 }, // Nama Mitra
+        { wch: 26 }, // Nama
+        { wch: 16 }, // No HP
+        { wch: 28 }, // Email
+        { wch: 58 }, // Alamat
+        { wch: 10 }, // Kode Pos
+        { wch: 6 },  // RT
+        { wch: 6 },  // RW
+        { wch: 20 }, // Kelurahan/Desa
+        { wch: 20 }, // Kecamatan
+        { wch: 20 }, // Kab/Kota
+        { wch: 16 }, // Provinsi
+        { wch: 13 }, // Latitude
+        { wch: 13 }, // Longitude
+        { wch: 16 }, // Status Coverage
+        { wch: 22 }, // Created At
+        { wch: 16 }, // Payment Status
+        { wch: 19 }, // Acquisition Channel
+        { wch: 14 }, // Referral Code
+        { wch: 24 }, // Status
+        { wch: 38 }  // Remarks
+      ];
+      ws['!cols'] = colWidths;
+
+      const lastColLetter = XLSX.utils.encode_col(headers.length - 1);
+      const lastRowNum = rowsData.length + 1;
+      ws['!autofilter'] = { ref: `A1:${lastColLetter}${lastRowNum}` };
+      ws['!views'] = [{ state: 'frozen', ySplit: 1 }];
+      ws['!rows'] = [{ hpt: 22 }];
+
+      const headerStyle = {
+        font: { name: 'Calibri', sz: 11, bold: true, color: { rgb: '0F172A' } },
+        fill: { fgColor: { rgb: 'B4C6E7' } },
+        alignment: { vertical: 'center', horizontal: 'left' },
+        border: {
+          top: { style: 'thin', color: { rgb: '94A3B8' } },
+          bottom: { style: 'thin', color: { rgb: '94A3B8' } },
+          left: { style: 'thin', color: { rgb: 'CBD5E1' } },
+          right: { style: 'thin', color: { rgb: 'CBD5E1' } }
+        }
+      };
+
+      const bodyStyle = {
+        font: { name: 'Calibri', sz: 11, color: { rgb: '0F172A' } },
+        alignment: { vertical: 'center', horizontal: 'left' },
+        border: {
+          bottom: { style: 'thin', color: { rgb: 'E2E8F0' } },
+          right: { style: 'thin', color: { rgb: 'F1F5F9' } }
+        }
+      };
+
+      for (let r = 0; r < lastRowNum; r++) {
+        for (let c = 0; c < headers.length; c++) {
+          const cellRef = XLSX.utils.encode_cell({ r, c });
+          if (!ws[cellRef]) ws[cellRef] = { t: 's', v: '' };
+          if (r === 0) {
+            ws[cellRef].s = headerStyle;
+          } else {
+            if (c === 2 && ws[cellRef].v !== '') {
+              ws[cellRef].t = 's';
+              ws[cellRef].v = String(ws[cellRef].v);
+            }
+            ws[cellRef].s = bodyStyle;
+          }
+        }
+      }
+    }
+
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, currentTabInfo.shortLabel);
+    const sheetName = activeSubTab === 'pre' ? 'Data' : currentTabInfo.shortLabel;
+    XLSX.utils.book_append_sheet(wb, ws, sheetName);
     const dateStr = new Date().toISOString().slice(0, 10);
-    XLSX.writeFile(wb, `Data_${currentTabInfo.shortLabel.replace(/\s+/g, '_')}_${dateStr}.xlsx`);
-    showToast(`File Excel ${currentTabInfo.shortLabel} berhasil diunduh.`, 'success');
+    const fileName = activeSubTab === 'pre'
+      ? `DESNARUM JAYA AKASHA - Data Pelanggan ${dateStr}.xlsx`
+      : `Data_${currentTabInfo.shortLabel.replace(/\s+/g, '_')}_${dateStr}.xlsx`;
+    XLSX.writeFile(wb, fileName);
+    showToast(`File Excel (${filteredItems.length.toLocaleString('id-ID')} baris) berhasil diunduh.`, 'success');
   };
 
   // Export data terfilter ke Google Earth (.kmz) dikelompokkan per Folder Stasiun & warna status coverage
@@ -2202,12 +2789,12 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
     });
 
     const rootSnippetText =
-      'Pin Hijau: Tercover ODP | Pin Biru: ODP>250m | Pin Kuning: ODP Penuh | Pin Ungu: Tercover ODP > 500m | Pin Merah: Di Luar Radius Pembangunan';
+      'Pin Hijau: Tercover ODP <= 150m | Pin Biru: ODP Jauh 151-300m | Pin Kuning: ODP Penuh <= 150m | Pin Ungu: Dalam Boundary / ODP > 300m | Pin Merah: Di Luar Boundary > 300m';
 
     const rootDescriptionHtml = `<![CDATA[
       <div style="font-family:Arial,sans-serif;font-size:12px;color:#1e293b;min-width:340px;max-width:460px;">
         <div style="font-weight:bold;font-size:14px;color:#1e3a8a;margin-bottom:4px;">${escapeXml(docTitle)}</div>
-        <div style="font-size:11px;color:#475569;margin-bottom:10px;">Pin Hijau: Tercover ODP | Pin Biru: ODP&gt;250m | Pin Kuning: ODP Penuh | Pin Ungu: Tercover ODP &gt; 500m | Pin Merah: Di Luar Radius Pembangunan</div>
+        <div style="font-size:11px;color:#475569;margin-bottom:10px;">Pin Hijau: Tercover ODP &le; 150m | Pin Biru: ODP Jauh 151-300m | Pin Kuning: ODP Penuh &le; 150m | Pin Ungu: Dalam Boundary / ODP &gt; 300m | Pin Merah: Di Luar Boundary &gt; 300m</div>
         <table style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:10px;" border="1" cellpadding="5" cellspacing="0" bordercolor="#cbd5e1">
           <tr style="background:#f1f5f9;font-weight:bold;">
             <td style="width:28%;">Warna Pin</td>
@@ -2216,27 +2803,27 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
           </tr>
           <tr>
             <td><b style="color:#15803d;">Pin Hijau</b></td>
-            <td>Tercover ODP</td>
+            <td>Tercover ODP &le; 150m</td>
             <td style="text-align:right;font-weight:bold;">${globalCatCounts.TERCOVER_ODP}</td>
           </tr>
           <tr>
             <td><b style="color:#1d4ed8;">Pin Biru</b></td>
-            <td>ODP&gt;250m</td>
+            <td>ODP Jauh 151-300m</td>
             <td style="text-align:right;font-weight:bold;">${globalCatCounts.ODP_MEDIUM}</td>
           </tr>
           <tr>
             <td><b style="color:#b45309;">Pin Kuning</b></td>
-            <td>ODP Penuh</td>
+            <td>ODP Penuh &le; 150m</td>
             <td style="text-align:right;font-weight:bold;">${globalCatCounts.ODP_FULL}</td>
           </tr>
           <tr>
             <td><b style="color:#7e22ce;">Pin Ungu</b></td>
-            <td>Tercover ODP &gt; 500m</td>
+            <td>Dalam Boundary / ODP &gt; 300m</td>
             <td style="text-align:right;font-weight:bold;">${globalCatCounts.IN_BOUNDARY_NO_ODP}</td>
           </tr>
           <tr>
             <td><b style="color:#be123c;">Pin Merah</b></td>
-            <td>Di Luar Radius Pembangunan</td>
+            <td>Di Luar Boundary &gt; 300m</td>
             <td style="text-align:right;font-weight:bold;">${globalCatCounts.OUT_OF_RADIUS}</td>
           </tr>
         </table>
@@ -2886,23 +3473,9 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
 
       {/* BANNER HEADER & SUB-TAB NAVIGATION */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 sm:p-5">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-4 border-b border-slate-100">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                <span className="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
-                <span>PT DESNARUM JAYA AKASHA</span>
-              </span>
-              {currentTabData.lastSync && (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                  <span>
-                    Sinkron: {currentTabData.lastSync.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB
-                  </span>
-                </span>
-              )}
-            </div>
-            <h2 className="text-lg sm:text-xl font-extrabold text-slate-800 tracking-tight">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div className="space-y-1 min-w-0">
+            <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
               {currentTabInfo.label}
             </h2>
             <p className="text-xs sm:text-sm text-slate-500">
@@ -2912,22 +3485,34 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
 
           {/* TOMBOL AKSI UTAMA */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <input
+              ref={excelUploadInputRef}
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) handleExcelFileUpload(file);
+                e.target.value = '';
+              }}
+            />
+
             <button
               type="button"
-              onClick={() => loadSubTabData(activeSubTab, true)}
+              onClick={() => excelUploadInputRef.current?.click()}
               disabled={currentTabData.loading}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[40px] rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200/80 transition-all cursor-pointer disabled:opacity-50"
-              title="Perbarui data terbaru langsung dari portal"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 transition-colors cursor-pointer disabled:opacity-50"
+              title="Tambah atau perbarui data pelanggan ke database dari file Excel (.xlsx, .xls, .csv)"
             >
-              <Icon name="refresh-cw" size={14} className={currentTabData.loading ? 'animate-spin text-blue-600' : 'text-slate-600'} />
-              <span>Muat Ulang Data</span>
+              <Icon name="upload" size={14} />
+              <span>Upload Data Excel</span>
             </button>
 
             <button
               type="button"
               onClick={handleExportKmz}
               disabled={currentTabData.loading || !filteredItems.length}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[40px] rounded-xl text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs transition-all cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[40px] rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition-colors cursor-pointer disabled:opacity-50"
               title="Unduh titik koordinat pelanggan saat ini dalam format Google Earth (.kmz)"
             >
               <Icon name="map-pin" size={14} />
@@ -2938,7 +3523,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
               type="button"
               onClick={handleExportExcel}
               disabled={currentTabData.loading || !filteredItems.length}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[40px] rounded-xl text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 shadow-xs transition-all cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[40px] rounded-xl text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200/80 transition-colors cursor-pointer disabled:opacity-50"
               title="Unduh data saat ini dalam format Excel (.xlsx)"
             >
               <Icon name="file-spreadsheet" size={14} />
@@ -2946,51 +3531,23 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
             </button>
           </div>
         </div>
-
-        {/* 4 SUB-TABS */}
-        <div className="flex items-center gap-2 pt-3.5 overflow-x-auto custom-scrollbar">
-          {SUB_TABS.map(tab => {
-            const isAct = activeSubTab === tab.id;
-            const count = tabState[tab.id]?.items?.length || 0;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => handleSelectSubTab(tab.id)}
-                className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer border ${isAct
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                  : 'bg-slate-50 text-slate-600 border-slate-200/80 hover:bg-slate-100 hover:text-slate-800'
-                  }`}
-              >
-                <Icon name={tab.icon} size={15} className={isAct ? 'text-white' : 'text-slate-500'} />
-                <span>{tab.label}</span>
-                {count > 0 && (
-                  <span className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${isAct ? 'bg-blue-500 text-white' : 'bg-slate-200/80 text-slate-700'
-                    }`}>
-                    {count.toLocaleString('id-ID')}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
       </div>
 
       {/* KARTU KPI INTERAKTIF (KLIK UNTUK FILTER) */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
-        {/* 1. Total Pelanggan */}
+        {/* 1. Total Data Pelanggan */}
         <button
           type="button"
-          onClick={() => { setKpiFilter('ALL'); setOpsSubFilter('ALL'); }}
-          className={`text-left bg-white p-4 rounded-2xl border transition-all cursor-pointer ${kpiFilter === 'ALL' && opsSubFilter === 'ALL'
-            ? 'border-blue-500 ring-2 ring-blue-500/15 shadow-sm'
-            : 'border-slate-200/80 hover:border-slate-300 shadow-2xs'
+          onClick={() => { setKpiFilter('ALL'); setOpsSubFilter('ALL'); setCoverageFilter('ALL'); }}
+          className={`text-left bg-white p-4 rounded-2xl border transition-colors cursor-pointer ${kpiFilter === 'ALL' && opsSubFilter === 'ALL' && coverageFilter === 'ALL'
+            ? 'border-blue-500 ring-2 ring-blue-500/15'
+            : 'border-slate-200/80 hover:border-slate-300'
             }`}
         >
           <div className="flex items-center justify-between gap-2">
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Pelanggan</p>
-              <p className="text-2xl font-extrabold text-slate-800 mt-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Total Data Pelanggan</p>
+              <p className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
                 {kpiStats.total.toLocaleString('id-ID')}
               </p>
             </div>
@@ -2999,135 +3556,140 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
             </div>
           </div>
           <p className="text-[11px] text-slate-500 mt-2 font-medium">
-            Seluruh data pada tab {currentTabInfo.shortLabel}
+            Seluruh data tersimpan di database
           </p>
         </button>
 
-        {/* 2. Belum Diupdate */}
+        {/* 2. Terdaftar di OpsTracker */}
         <button
           type="button"
-          onClick={() => { setKpiFilter(kpiFilter === 'UNUPDATED' ? 'ALL' : 'UNUPDATED'); setOpsSubFilter('ALL'); }}
-          className={`text-left bg-white p-4 rounded-2xl border transition-all cursor-pointer ${kpiFilter === 'UNUPDATED'
-            ? 'border-amber-500 ring-2 ring-amber-500/15 shadow-sm'
-            : 'border-slate-200/80 hover:border-slate-300 shadow-2xs'
+          onClick={() => {
+            if (kpiFilter === 'MATCHED' && opsSubFilter === 'ALL') {
+              setKpiFilter('ALL');
+              setOpsSubFilter('ALL');
+            } else {
+              setKpiFilter('MATCHED');
+              setOpsSubFilter('ALL');
+            }
+          }}
+          className={`text-left bg-white p-4 rounded-2xl border transition-colors cursor-pointer ${kpiFilter === 'MATCHED' && opsSubFilter === 'ALL'
+            ? 'border-indigo-500 ring-2 ring-indigo-500/15'
+            : 'border-slate-200/80 hover:border-slate-300'
             }`}
         >
           <div className="flex items-center justify-between gap-2">
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Belum Diupdate</p>
-              <p className="text-2xl font-extrabold text-amber-600 mt-1">
-                {kpiStats.unupdated.toLocaleString('id-ID')}
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Terdaftar di OpsTracker</p>
+              <p className="text-2xl font-bold text-indigo-600 mt-1 tabular-nums">
+                {kpiStats.matchedOps.toLocaleString('id-ID')}
+              </p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 shrink-0">
+              <Icon name="database" size={20} />
+            </div>
+          </div>
+          <p className="text-[11px] text-indigo-700 mt-2 font-semibold tabular-nums">
+            {kpiStats.total > 0 ? Math.round((kpiStats.matchedOps / kpiStats.total) * 100) : 0}% cocok dengan database
+          </p>
+        </button>
+
+        {/* 3. Pelanggan Aktif */}
+        <button
+          type="button"
+          onClick={() => {
+            if (kpiFilter === 'MATCHED' && opsSubFilter === 'AKTIF') {
+              setKpiFilter('ALL');
+              setOpsSubFilter('ALL');
+            } else {
+              setKpiFilter('MATCHED');
+              setOpsSubFilter('AKTIF');
+            }
+          }}
+          className={`text-left bg-white p-4 rounded-2xl border transition-colors cursor-pointer ${kpiFilter === 'MATCHED' && opsSubFilter === 'AKTIF'
+            ? 'border-emerald-500 ring-2 ring-emerald-500/15'
+            : 'border-slate-200/80 hover:border-slate-300'
+            }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Pelanggan Aktif</p>
+              <p className="text-2xl font-bold text-emerald-600 mt-1 tabular-nums">
+                {kpiStats.matchedOpsAktif.toLocaleString('id-ID')}
+              </p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600 shrink-0">
+              <Icon name="user-check" size={20} />
+            </div>
+          </div>
+          <p className="text-[11px] text-emerald-700 mt-2 font-semibold">
+            Status aktif di OpsTracker
+          </p>
+        </button>
+
+        {/* 4. Pelanggan Kendala */}
+        <button
+          type="button"
+          onClick={() => {
+            if (kpiFilter === 'MATCHED' && opsSubFilter === 'KENDALA') {
+              setKpiFilter('ALL');
+              setOpsSubFilter('ALL');
+            } else {
+              setKpiFilter('MATCHED');
+              setOpsSubFilter('KENDALA');
+            }
+          }}
+          className={`text-left bg-white p-4 rounded-2xl border transition-colors cursor-pointer ${kpiFilter === 'MATCHED' && opsSubFilter === 'KENDALA'
+            ? 'border-rose-500 ring-2 ring-rose-500/15'
+            : 'border-slate-200/80 hover:border-slate-300'
+            }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Pelanggan Kendala</p>
+              <p className="text-2xl font-bold text-rose-600 mt-1 tabular-nums">
+                {kpiStats.matchedOpsKendala.toLocaleString('id-ID')}
+              </p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600 shrink-0">
+              <Icon name="alert-triangle" size={20} />
+            </div>
+          </div>
+          <p className="text-[11px] text-slate-500 mt-2 font-medium tabular-nums">
+            {kpiStats.matchedOpsProses > 0 ? `${kpiStats.matchedOpsProses} antrian / proses IKR` : 'Terkendala di OpsTracker'}
+          </p>
+        </button>
+
+        {/* 5. Pelanggan Jatuh Tempo */}
+        <button
+          type="button"
+          onClick={() => {
+            if (kpiFilter === 'MATCHED' && opsSubFilter === 'DISMANTLED') {
+              setKpiFilter('ALL');
+              setOpsSubFilter('ALL');
+            } else {
+              setKpiFilter('MATCHED');
+              setOpsSubFilter('DISMANTLED');
+            }
+          }}
+          className={`col-span-2 sm:col-span-1 text-left bg-white p-4 rounded-2xl border transition-colors cursor-pointer ${kpiFilter === 'MATCHED' && opsSubFilter === 'DISMANTLED'
+            ? 'border-amber-500 ring-2 ring-amber-500/15'
+            : 'border-slate-200/80 hover:border-slate-300'
+            }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Pelanggan Jatuh Tempo</p>
+              <p className="text-2xl font-bold text-amber-600 mt-1 tabular-nums">
+                {kpiStats.matchedOpsDismantled.toLocaleString('id-ID')}
               </p>
             </div>
             <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-600 shrink-0">
               <Icon name="clock" size={20} />
             </div>
           </div>
-          <p className="text-[11px] text-slate-500 mt-2 font-medium">
-            Menunggu update di Portal
+          <p className="text-[11px] text-slate-500 mt-2 font-medium truncate" title="Suspend / Ready Dismantle / Dismantled">
+            Suspend / Ready Dismantle / Dismantled
           </p>
-        </button>
-
-        {/* 3. Status Terupdate */}
-        <div
-          onClick={() => { setKpiFilter(kpiFilter === 'UPDATED' ? 'ALL' : 'UPDATED'); setOpsSubFilter('ALL'); }}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { setKpiFilter(kpiFilter === 'UPDATED' ? 'ALL' : 'UPDATED'); setOpsSubFilter('ALL'); } }}
-          className={`text-left bg-white p-4 rounded-2xl border transition-all cursor-pointer ${kpiFilter === 'UPDATED'
-            ? 'border-emerald-500 ring-2 ring-emerald-500/15 shadow-sm'
-            : 'border-slate-200/80 hover:border-slate-300 shadow-2xs'
-            }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Status Terupdate</p>
-              <p className="text-2xl font-extrabold text-emerald-600 mt-1">
-                {kpiStats.updated.toLocaleString('id-ID')}
-              </p>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600 shrink-0">
-              <Icon name="check-circle-2" size={20} />
-            </div>
-          </div>
-          <div className="flex items-center justify-between mt-2">
-            <span className="text-[11px] text-emerald-700 font-bold">
-              {kpiStats.pctUpdated}% selesai diupdate
-            </span>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setIsBreakdownOpen(true);
-              }}
-              className="text-[11px] font-bold text-blue-600 hover:underline px-1.5 py-0.5 rounded bg-blue-50"
-            >
-              Rincian
-            </button>
-          </div>
-        </div>
-
-        {/* 4. Pelanggan Aktif */}
-        <button
-          type="button"
-          onClick={() => { setKpiFilter(kpiFilter === 'ACTIVE' ? 'ALL' : 'ACTIVE'); setOpsSubFilter('ALL'); }}
-          className={`text-left bg-white p-4 rounded-2xl border transition-all cursor-pointer ${kpiFilter === 'ACTIVE'
-            ? 'border-indigo-500 ring-2 ring-indigo-500/15 shadow-sm'
-            : 'border-slate-200/80 hover:border-slate-300 shadow-2xs'
-            }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Aktif di Portal</p>
-              <p className="text-2xl font-extrabold text-indigo-600 mt-1">
-                {kpiStats.active.toLocaleString('id-ID')}
-              </p>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 shrink-0">
-              <Icon name="user-check" size={20} />
-            </div>
-          </div>
-          <p className="text-[11px] text-slate-500 mt-2 font-medium">
-            {kpiStats.pctActive}% konversi dari total
-          </p>
-        </button>
-
-        {/* 5. Cocok dengan Database OpsTracker */}
-        <button
-          type="button"
-          onClick={() => {
-            if (kpiFilter === 'MATCHED') {
-              setKpiFilter('ALL');
-              setOpsSubFilter('ALL');
-            } else {
-              setKpiFilter('MATCHED');
-            }
-          }}
-          className={`col-span-2 sm:col-span-1 text-left bg-gradient-to-br from-[#1e3a8a] to-[#172554] text-white p-4 rounded-2xl border transition-all cursor-pointer ${kpiFilter === 'MATCHED' || opsSubFilter !== 'ALL'
-            ? 'border-amber-400 ring-2 ring-amber-400/30 shadow-md'
-            : 'border-blue-800 hover:border-blue-600 shadow-xs'
-            }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-blue-200">Cocok di OpsTracker</p>
-              <p className="text-2xl font-extrabold text-white mt-1">
-                {kpiStats.matchedOps.toLocaleString('id-ID')}
-              </p>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center text-amber-300 shrink-0">
-              <Icon name="Zap" size={20} />
-            </div>
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-semibold">
-            <span className="text-emerald-300">{kpiStats.matchedOpsAktif} Aktif</span>
-            {kpiStats.matchedOpsKendala > 0 && (
-              <span className="text-rose-300">• {kpiStats.matchedOpsKendala} Kendala</span>
-            )}
-            {(kpiStats.matchedOpsProses + kpiStats.matchedOpsDismantled) > 0 && (
-              <span className="text-blue-200">• {kpiStats.matchedOpsProses + kpiStats.matchedOpsDismantled} Lainnya</span>
-            )}
-          </div>
         </button>
       </div>
 
@@ -3142,7 +3704,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari nama pelanggan, nomor telepon, alamat, kelurahan, atau ID..."
-              className="w-full pl-9 pr-8 py-2.5 min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:bg-white focus:border-blue-500 focus:outline-none transition-all"
+              className="w-full pl-9 pr-8 py-2.5 min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl text-base sm:text-sm text-slate-800 placeholder:text-slate-400 focus:bg-white focus:border-blue-500 focus:outline-none transition-colors"
             />
             {searchQuery && (
               <button
@@ -3158,20 +3720,6 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
 
           {/* Grup Filter Dropdown & Toggle Tampilan */}
           <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2 sm:gap-2.5 w-full xl:w-auto">
-            {/* Filter Status Portal */}
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              aria-label="Filter berdasarkan status portal"
-              className="w-full sm:w-auto px-3 py-2.5 min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer max-w-full sm:max-w-[200px]"
-            >
-              <option value="">Semua Status Portal</option>
-              <option value="__BELUM__">Belum Diupdate di Portal</option>
-              {filterOptions.statuses.map(st => (
-                <option key={st} value={st}>{st}</option>
-              ))}
-            </select>
-
             {/* Filter Kota */}
             <select
               value={kotaFilter}
@@ -3199,28 +3747,6 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
                 ))}
               </select>
             )}
-
-            {/* Toggle Mode Kartu vs Tabel */}
-            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 shrink-0 sm:ml-auto">
-              <button
-                type="button"
-                onClick={() => setDensityMode('card')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${densityMode === 'card' ? 'bg-white text-blue-700 shadow-2xs' : 'text-slate-500 hover:text-slate-700'
-                  }`}
-              >
-                <Icon name="layout-grid" size={13} />
-                <span>Kartu</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setDensityMode('table')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${densityMode === 'table' ? 'bg-white text-blue-700 shadow-2xs' : 'text-slate-500 hover:text-slate-700'
-                  }`}
-              >
-                <Icon name="list" size={13} />
-                <span>Tabel</span>
-              </button>
-            </div>
           </div>
         </div>
 
@@ -3232,11 +3758,6 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
                 <Icon name="zap" size={14} className="text-indigo-600 shrink-0" />
                 <span>Filter Berdasarkan Status Pelanggan di Database OpsTracker:</span>
               </div>
-              {kpiStats.matchedOpsNeedSync > 0 && (
-                <span className="text-[11px] font-semibold text-amber-800 bg-amber-100/80 border border-amber-300 px-2.5 py-0.5 rounded-full">
-                  Ada {kpiStats.matchedOpsNeedSync} pelanggan yang sudah AKTIF di OpsTracker namun belum diupdate Aktif di Portal
-                </span>
-              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -3262,20 +3783,6 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
                 <span className={`w-2 h-2 rounded-full ${opsSubFilter === 'AKTIF' ? 'bg-white' : 'bg-emerald-500'}`}></span>
                 <span>Sudah Aktif di OpsTracker ({kpiStats.matchedOpsAktif})</span>
               </button>
-
-              {kpiStats.matchedOpsNeedSync > 0 && (
-                <button
-                  type="button"
-                  onClick={() => { setKpiFilter('MATCHED'); setOpsSubFilter(opsSubFilter === 'NEED_SYNC' ? 'ALL' : 'NEED_SYNC'); }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${opsSubFilter === 'NEED_SYNC'
-                    ? 'bg-amber-600 text-white border-amber-600 shadow-2xs'
-                    : 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
-                    }`}
-                >
-                  <Icon name="alert-circle" size={13} className={opsSubFilter === 'NEED_SYNC' ? 'text-white' : 'text-amber-600'} />
-                  <span>Aktif di OpsTracker tapi Belum Update di Portal ({kpiStats.matchedOpsNeedSync})</span>
-                </button>
-              )}
 
               {kpiStats.matchedOpsKendala > 0 && (
                 <button
@@ -3327,61 +3834,25 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
           <div className="p-3.5 rounded-xl bg-slate-50/90 border border-slate-200/90 space-y-2.5">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
               <div className="space-y-0.5">
-                <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold text-slate-800">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-slate-800">
                   <Icon name="compass" size={15} className="text-blue-600 shrink-0" />
-                  <span>Auto-Cek Area Boundary Pembangunan & ODP Terdekat ({baseFilteredItems.length.toLocaleString('id-ID')} Pelanggan):</span>
+                  <span>Auto-Cek Area Boundary Pembangunan &amp; ODP Terdekat ({baseFilteredItems.length.toLocaleString('id-ID')} Pelanggan):</span>
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  Otomatis menghitung posisi setiap pelanggan terhadap poligon Area Pembangunan dan jarak ke titik ODP terdekat tanpa harus membuka peta satu per satu.
+                  Hitung otomatis jarak ke ODP terdekat dan batas area boundary.
                 </p>
               </div>
-
-              {/* Tombol Percepatan Pengisian Massal Berdasarkan Hasil Auto-Cek ODP */}
-              {activeSubTab !== 'mgm' && (
-                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleDownloadTemplate(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl text-[11px] font-bold bg-white text-slate-700 hover:bg-slate-100 border border-slate-300 shadow-2xs transition-all cursor-pointer"
-                    title="Unduh file Excel Template Update yang sudah otomatis diisi Status, Stasiun, dan Remarks sesuai hasil Auto-Cek ODP"
-                  >
-                    <Icon name="file-spreadsheet" size={13} className="text-emerald-600" />
-                    <span>Unduh Template Terisi ODP</span>
-                  </button>
-
-                  {coverageStats.unupdatedOutAndFull > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => handlePrepareAutoBulkUpdate('OUT_AND_FULL')}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl text-[11px] font-bold bg-rose-600 text-white hover:bg-rose-700 shadow-2xs transition-all cursor-pointer"
-                      title="Siapkan pengiriman massal untuk pelanggan belum diupdate yang berada Di Luar Radius Pembangunan atau ODP Penuh"
-                    >
-                      <Icon name="zap" size={13} />
-                      <span>Auto-Update Luar Radius & ODP Full ({coverageStats.unupdatedOutAndFull})</span>
-                    </button>
-                  )}
-
-                  {coverageStats.unupdatedTotalWithRec > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => handlePrepareAutoBulkUpdate('ALL_AUTO')}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl text-[11px] font-bold bg-blue-600 text-white hover:bg-blue-700 shadow-2xs transition-all cursor-pointer"
-                      title="Siapkan pengiriman massal untuk seluruh pelanggan belum diupdate sesuai rekomendasi ODP & OpsTracker"
-                    >
-                      <Icon name="check-circle-2" size={13} />
-                      <span>Auto-Update Semua Rekomendasi ({coverageStats.unupdatedTotalWithRec})</span>
-                    </button>
-                  )}
-                </div>
-              )}
             </div>
 
             {/* Barisan Tombol Filter Kategori Hasil Auto-Cek ODP */}
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
               <button
                 type="button"
-                onClick={() => setCoverageFilter('ALL')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${coverageFilter === 'ALL'
+                onClick={() => {
+                  setCoverageFilter('ALL');
+                  if (kpiFilter === 'UNMATCHED') setKpiFilter('ALL');
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${coverageFilter === 'ALL' && kpiFilter !== 'UNMATCHED'
                   ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
                   : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                   }`}
@@ -3398,7 +3869,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
                   }`}
               >
                 <span className={`w-2 h-2 rounded-full ${coverageFilter === 'TERCOVER_ODP' ? 'bg-white' : 'bg-emerald-500'}`}></span>
-                <span>Tercover ODP &le; 250m ({coverageStats.TERCOVER_ODP})</span>
+                <span>Tercover ODP &le; 150m ({coverageStats.TERCOVER_ODP})</span>
               </button>
 
               <button
@@ -3410,7 +3881,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
                   }`}
               >
                 <span className={`w-2 h-2 rounded-full ${coverageFilter === 'ODP_MEDIUM' ? 'bg-white' : 'bg-sky-500'}`}></span>
-                <span>ODP 251-500m ({coverageStats.ODP_MEDIUM})</span>
+                <span>ODP Jauh 151-300m ({coverageStats.ODP_MEDIUM})</span>
               </button>
 
               {coverageStats.ODP_FULL > 0 && (
@@ -3423,7 +3894,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
                     }`}
                 >
                   <span className={`w-2 h-2 rounded-full ${coverageFilter === 'ODP_FULL' ? 'bg-white' : 'bg-amber-500'}`}></span>
-                  <span>ODP Penuh &le; 250m ({coverageStats.ODP_FULL})</span>
+                  <span>ODP Penuh &le; 150m ({coverageStats.ODP_FULL})</span>
                 </button>
               )}
 
@@ -3437,7 +3908,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
                     }`}
                 >
                   <span className={`w-2 h-2 rounded-full ${coverageFilter === 'IN_BOUNDARY_NO_ODP' ? 'bg-white' : 'bg-purple-500'}`}></span>
-                  <span>Dalam Boundary / ODP &gt; 500m ({coverageStats.IN_BOUNDARY_NO_ODP})</span>
+                  <span>Dalam Boundary / ODP &gt; 300m ({coverageStats.IN_BOUNDARY_NO_ODP})</span>
                 </button>
               )}
 
@@ -3450,7 +3921,22 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
                   }`}
               >
                 <span className={`w-2 h-2 rounded-full ${coverageFilter === 'OUT_OF_RADIUS' ? 'bg-white' : 'bg-rose-500'}`}></span>
-                <span>Di Luar Radius &gt; 500m ({coverageStats.OUT_OF_RADIUS})</span>
+                <span>Di Luar Boundary &gt; 300m ({coverageStats.OUT_OF_RADIUS})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setKpiFilter(kpiFilter === 'UNMATCHED' ? 'ALL' : 'UNMATCHED');
+                  setOpsSubFilter('ALL');
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer tabular-nums ${kpiFilter === 'UNMATCHED'
+                  ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  }`}
+              >
+                <span className={`w-2 h-2 rounded-full ${kpiFilter === 'UNMATCHED' ? 'bg-white' : 'bg-slate-400'}`}></span>
+                <span>Belum Terdaftar ({Math.max(0, kpiStats.total - kpiStats.matchedOps)})</span>
               </button>
 
               {coverageStats.NO_COORDS > 0 && (
@@ -3538,16 +4024,43 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
           <div className="w-12 h-12 rounded-full bg-rose-50 border border-rose-100 text-rose-600 flex items-center justify-center mx-auto">
             <Icon name="alert-triangle" size={24} />
           </div>
-          <h3 className="text-base font-bold text-slate-800">Gagal Memuat Data Portal</h3>
+          <h3 className="text-base font-bold text-slate-800">Gagal Membaca File Excel</h3>
           <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto">{currentTabData.error}</p>
           <button
             type="button"
-            onClick={() => loadSubTabData(activeSubTab, true)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 cursor-pointer"
+            onClick={() => excelUploadInputRef.current?.click()}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 cursor-pointer"
           >
-            <Icon name="refresh-cw" size={14} />
-            <span>Coba Lagi</span>
+            <Icon name="upload" size={14} />
+            <span>Pilih File Excel Lain</span>
           </button>
+        </div>
+      ) : currentTabData.items.length === 0 ? (
+        <div
+          onDragOver={(e) => { e.preventDefault(); setIsDraggingExcel(true); }}
+          onDragLeave={() => setIsDraggingExcel(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDraggingExcel(false);
+            const file = e.dataTransfer?.files?.[0];
+            if (file) handleExcelFileUpload(file);
+          }}
+          onClick={() => excelUploadInputRef.current?.click()}
+          className={`bg-white rounded-2xl border-2 border-dashed p-10 text-center space-y-3 transition-colors cursor-pointer ${isDraggingExcel ? 'border-blue-500 bg-blue-50/40' : 'border-slate-200 hover:border-blue-400 hover:bg-slate-50/50'}`}
+        >
+          <div className="w-12 h-12 rounded-2xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center mx-auto">
+            <Icon name="file-spreadsheet" size={24} />
+          </div>
+          <h3 className="text-base font-bold text-slate-900">Upload File Excel Data Pelanggan</h3>
+          <p className="text-xs sm:text-sm text-slate-500 max-w-lg mx-auto">
+            Klik atau seret file <strong className="text-slate-700">.xlsx / .xls / .csv</strong> (seperti <em>DESNARUM JAYA AKASHA - Data Pelanggan.xlsx</em>) ke area ini untuk mencocokkan pelanggan dengan database OpsTracker dan mengecek coverage koordinat ODP.
+          </p>
+          <div className="pt-1">
+            <span className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700">
+              <Icon name="upload" size={14} />
+              <span>Pilih File Excel</span>
+            </span>
+          </div>
         </div>
       ) : filteredItems.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200/80 p-10 text-center space-y-3">
@@ -3658,38 +4171,19 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
                     </div>
                   </div>
 
-                  {/* Status Portal Badge & Tombol Update */}
+                  {/* Tombol Cek Peta & ODP */}
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <div className="flex flex-col items-end gap-1">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Status di Portal
-                      </span>
-                      <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${badge.bg}`}>
-                        <span className={`w-2 h-2 rounded-full ${badge.dot}`}></span>
-                        <span>{badge.label}</span>
-                      </span>
-                    </div>
-
-                    {!isUpd && covInfo?.hasCoords && activeSubTab !== 'mgm' && (
+                    {coords && (
                       <button
                         type="button"
-                        onClick={() => handleOpenEditModal(item, 'odp')}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl text-xs font-bold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 transition-all cursor-pointer"
-                        title="Buka form update yang langsung terisi otomatis berdasarkan hasil Auto-Cek ODP Terdekat"
+                        onClick={() => handleOpenMapModal(item, coords)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[36px] rounded-xl text-xs font-semibold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 transition-colors cursor-pointer"
+                        title="Buka pop-up peta interaktif & cek ODP terdekat"
                       >
-                        <Icon name="compass" size={13} />
-                        <span>Isi Sesuai ODP</span>
+                        <Icon name="map" size={13} />
+                        <span>Cek Peta &amp; ODP</span>
                       </button>
                     )}
-
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEditModal(item)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-300 transition-all cursor-pointer"
-                    >
-                      <Icon name="edit-3" size={13} />
-                      <span>Update</span>
-                    </button>
                   </div>
                 </div>
 
@@ -3859,28 +4353,44 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
           })}
         </div>
       ) : (
-        /* TAMPILAN TABEL PADAT (PAS 100% LEBAR LAYAR TANPA HORIZONTAL SCROLL & TANPA TERPOTONG) */
-        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+        /* TAMPILAN TABEL PADAT */
+        <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
           <div className="w-full">
             <table className="w-full text-left border-collapse text-xs" style={{ tableLayout: 'fixed', width: '100%' }}>
               <colgroup>
                 <col style={{ width: '3.5%' }} />
-                <col style={{ width: '15.5%' }} />
-                <col style={{ width: '20%' }} />
+                <col style={{ width: '16.5%' }} />
                 <col style={{ width: '22%' }} />
-                <col style={{ width: '11%' }} />
-                <col style={{ width: '12%' }} />
-                <col style={{ width: '16%' }} />
+                <col style={{ width: '18%' }} />
+                <col style={{ width: '19%' }} />
+                <col style={{ width: '12.5%' }} />
+                <col style={{ width: '8.5%' }} />
               </colgroup>
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
-                  <th className="py-3 pl-2.5 pr-1">No</th>
-                  <th className="py-3 px-2">Pelanggan & WA</th>
-                  <th className="py-3 px-2">Lokasi & Alamat</th>
-                  <th className="py-3 px-2">Auto-Cek Area & ODP</th>
+                <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="py-3 pl-3 pr-1">No</th>
+                  <th
+                    onClick={() => {
+                      setDateSortDir(prev => (prev === 'none' ? 'desc' : prev === 'desc' ? 'asc' : 'none'));
+                      setCurrentPage(1);
+                    }}
+                    title="Klik untuk mengurutkan berdasarkan tanggal Created At"
+                    className="py-3 px-2 cursor-pointer select-none hover:text-blue-600 transition-colors group"
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      <span>Pelanggan &amp; Kontak</span>
+                      <Icon
+                        name={dateSortDir === 'desc' ? 'arrow-down' : dateSortDir === 'asc' ? 'arrow-up' : 'arrow-up-down'}
+                        size={12}
+                        className={dateSortDir !== 'none' ? 'text-blue-600' : 'text-slate-400 group-hover:text-blue-500'}
+                      />
+                    </span>
+                  </th>
+                  <th className="py-3 px-2">Lokasi &amp; Alamat</th>
+                  <th className="py-3 px-2">Auto-Cek Coverage</th>
+                  <th className="py-3 px-2">Info Lead</th>
                   <th className="py-3 px-2">Status OpsTracker</th>
-                  <th className="py-3 px-2">Status Portal</th>
-                  <th className="py-3 pl-1.5 pr-2.5 text-right">Aksi</th>
+                  <th className="py-3 pl-1.5 pr-3 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -3906,79 +4416,81 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
                         {rowNumber}
                       </td>
 
-                      {/* 2. PELANGGAN & TELEPON/WA */}
-                      <td className="py-2.5 px-2 min-w-0">
-                        {activeSubTab === 'mgm' ? (
-                          <div className="space-y-0.5">
-                            <div className="font-bold text-slate-800 leading-snug truncate" title={item.namaMember}>
-                              {item.namaMember || '-'} <span className="font-mono text-[10px] text-slate-500">({item.idMember || '-'})</span>
-                            </div>
-                            <div className="text-[11px] text-blue-700 font-semibold truncate" title={item.namaDidaftarkan}>
-                              Ref: {item.namaDidaftarkan || '-'} <span className="font-mono font-bold">({item.idDidaftarkan || '-'})</span>
-                            </div>
+                      {/* 2. PELANGGAN & KONTAK */}
+                      <td className="py-3 px-2 min-w-0 align-top">
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="font-semibold text-slate-900 text-[12.5px] leading-snug truncate" title={item.nama}>
+                            {item.nama || '-'}
                           </div>
-                        ) : (
-                          <div className="space-y-0.5 min-w-0">
-                            <div className="font-bold text-slate-800 leading-snug truncate" title={item.nama || item.namaMember}>
-                              {item.nama || item.namaMember || '-'}
-                            </div>
-                            {(item.idPelanggan || item.idPelangganAktif || item.idMember) && (
-                              <div className="text-[10px] font-mono text-slate-500 truncate">
-                                ID: {item.idPelangganAktif || item.idPelanggan || item.idMember}
-                              </div>
-                            )}
+                          {waNumber ? (
+                            <a
+                              href={`https://wa.me/${waNumber}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-semibold text-[11px] text-emerald-700 hover:underline inline-flex items-center gap-1 max-w-full tabular-nums"
+                            >
+                              <Icon name="phone" size={11} className="shrink-0" />
+                              <span className="truncate">{effectivePhone}</span>
+                            </a>
+                          ) : effectivePhone ? (
+                            <div className="text-[11px] text-slate-500 truncate tabular-nums">{effectivePhone}</div>
+                          ) : null}
+                          <div className="text-[10.5px] text-slate-500 truncate" title={item.email || '-'}>
+                            {item.email || '-'}
                           </div>
-                        )}
-                        {waNumber ? (
-                          <a
-                            href={`https://wa.me/${waNumber}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="mt-0.5 font-bold text-[11px] text-emerald-700 hover:underline inline-flex items-center gap-1 max-w-full"
-                          >
-                            <Icon name="phone" size={11} className="shrink-0" />
-                            <span className="truncate">{effectivePhone}</span>
-                          </a>
-                        ) : effectivePhone ? (
-                          <div className="mt-0.5 text-[11px] text-slate-500 truncate">{effectivePhone}</div>
-                        ) : null}
+                          <div className="text-[10px] text-slate-400 tabular-nums truncate">
+                            Created At: {formatPreRegisterCreatedAt(item.createdAt || item.terakhirDiupdate)}
+                          </div>
+                        </div>
                       </td>
 
-                      {/* 3. LOKASI (KOTA • STASIUN) & ALAMAT */}
-                      <td className="py-2.5 px-2 min-w-0">
+                      {/* 3. LOKASI & ALAMAT */}
+                      <td className="py-3 px-2 min-w-0 align-top">
                         <div className="flex flex-wrap items-center gap-1 text-[11px] leading-tight">
-                          <span className="font-bold text-slate-700">{item.kota || '-'}</span>
+                          <span className="font-semibold text-slate-800">{item.kota || '-'}</span>
                           {effectiveStasiun && (
                             <>
                               <span className="text-slate-300">•</span>
-                              <span className="font-extrabold text-blue-600">{effectiveStasiun}</span>
+                              <span className="font-bold text-blue-600">{effectiveStasiun}</span>
                             </>
                           )}
                         </div>
+                        {(item.kecamatan || item.kelurahan || item.rt || item.rw || item.kodePos) && (
+                          <div className="text-[10.5px] text-slate-500 mt-0.5 truncate" title={`${item.kelurahan || '-'}, ${item.kecamatan || '-'}`}>
+                            {[item.kelurahan, item.kecamatan].filter(Boolean).join(', ')}
+                            {(item.rt || item.rw) ? ` • RT ${item.rt || '-'}/RW ${item.rw || '-'}` : ''}
+                            {item.kodePos ? ` (${item.kodePos})` : ''}
+                          </div>
+                        )}
                         <p
                           className="text-[11px] text-slate-600 mt-0.5 line-clamp-2 break-words leading-snug"
                           title={item.alamat || '-'}
                         >
                           {item.alamat || '-'}
                         </p>
+                        {coords && (
+                          <div className="text-[10px] font-mono text-slate-400 mt-0.5 tabular-nums truncate">
+                            {coords.lat.toFixed(6)}, {coords.lng.toFixed(6)}
+                          </div>
+                        )}
                       </td>
 
-                      {/* 4. AUTO-CEK AREA & ODP TERDEKAT */}
-                      <td className="py-2.5 px-2 min-w-0">
+                      {/* 4. AUTO-CEK ODP */}
+                      <td className="py-3 px-2 min-w-0 align-top">
                         {covInfo?.hasCoords ? (
                           <div className="space-y-1 min-w-0">
                             <div className="flex flex-wrap items-center gap-1">
-                              <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-extrabold border max-w-full ${covInfo.badgeBg}`}>
+                              <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold border max-w-full ${covInfo.badgeBg}`}>
                                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${covInfo.dotColor}`}></span>
                                 <span className="truncate">{covInfo.badgeLabel}</span>
                               </span>
                               {covInfo.inBoundary && (
-                                <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-sky-50 text-sky-800 border border-sky-200">
+                                <span className="px-1.5 py-0.5 rounded text-[9.5px] font-semibold bg-sky-50 text-sky-800 border border-sky-200">
                                   Boundary
                                 </span>
                               )}
                             </div>
-                            <div className="text-[10px] text-slate-600 font-medium line-clamp-2 break-words leading-tight" title={covInfo.subText}>
+                            <div className="text-[10.5px] text-slate-600 font-medium line-clamp-2 break-words leading-tight" title={covInfo.subText}>
                               {covInfo.subText}
                             </div>
                           </div>
@@ -3987,90 +4499,86 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
                         )}
                       </td>
 
-                      {/* 5. STATUS DI OPSTRACKER */}
-                      <td className="py-2.5 px-2 min-w-0">
-                        {matchedCustomer && opsInfo ? (
-                          <div className="space-y-0.5 min-w-0">
-                            <div className="flex flex-wrap items-center gap-1">
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-extrabold bg-indigo-50 text-indigo-800 border border-indigo-200">
-                                {matchedCustomer.idPelanggan}
-                              </span>
-                              <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-extrabold border max-w-full ${opsInfo.bg}`}>
-                                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${opsInfo.dot}`}></span>
-                                <span className="truncate">{opsInfo.label}</span>
-                              </span>
-                            </div>
-                            <div className="text-[10px] text-slate-500 truncate" title={opsInfo.subText}>
-                              {opsInfo.subText}
-                            </div>
+                      {/* 5. INFO LEAD (EXCEL) */}
+                      <td className="py-3 px-2 min-w-0 align-top">
+                        <div className="space-y-0.5 text-[10.5px] leading-snug">
+                          <div className="flex items-baseline gap-1 min-w-0" title={`Status Coverage: ${item.statusCoverage || '-'}`}>
+                            <span className="text-slate-400 font-medium shrink-0">Status Coverage:</span>
+                            <span className="text-slate-700 font-semibold truncate">{item.statusCoverage || '-'}</span>
                           </div>
-                        ) : (
-                          <span className="text-[11px] text-slate-400 italic">Belum terdaftar</span>
-                        )}
+                          <div className="flex items-baseline gap-1 min-w-0" title={`Payment Status: ${item.paymentStatus || '-'}`}>
+                            <span className="text-slate-400 font-medium shrink-0">Payment Status:</span>
+                            <span className="text-slate-700 font-medium truncate">{item.paymentStatus || '-'}</span>
+                          </div>
+                          <div className="flex items-baseline gap-1 min-w-0" title={`Acquisition Channel: ${item.acquisitionChannel || '-'}`}>
+                            <span className="text-slate-400 font-medium shrink-0">Acquisition Channel:</span>
+                            <span className="text-slate-700 font-medium truncate">{item.acquisitionChannel || '-'}</span>
+                          </div>
+                          <div className="flex items-baseline gap-1 min-w-0" title={`Referral Code: ${item.referralCode || '-'}`}>
+                            <span className="text-slate-400 font-medium shrink-0">Referral Code:</span>
+                            <span className="text-slate-700 font-medium truncate">{item.referralCode || '-'}</span>
+                          </div>
+                        </div>
                       </td>
 
-                      {/* 6. STATUS DI PORTAL STARLITE & REMARKS */}
-                      <td className="py-2.5 px-2 min-w-0">
-                        <div className="space-y-0.5 min-w-0">
-                          <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold border max-w-full ${badge.bg}`}>
-                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${badge.dot}`}></span>
-                            <span className="truncate" title={badge.label}>{badge.label}</span>
-                          </span>
-                          {isNeedSyncToPortal && (
-                            <div className="text-[10px] font-bold text-amber-700 flex items-center gap-1">
-                              <Icon name="alert-circle" size={10} className="text-amber-600 shrink-0" />
-                              <span className="truncate">Perlu update Aktif</span>
+                      {/* 6. STATUS OPSTRACKER & REMARKS */}
+                      <td className="py-3 px-2 min-w-0 align-top">
+                        <div className="space-y-1 min-w-0">
+                          {matchedCustomer && opsInfo ? (
+                            <div className="space-y-0.5 min-w-0">
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-extrabold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                                  {matchedCustomer.idPelanggan}
+                                </span>
+                                <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-extrabold border max-w-full ${opsInfo.bg}`}>
+                                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${opsInfo.dot}`}></span>
+                                  <span className="truncate">{opsInfo.label}</span>
+                                </span>
+                              </div>
+                              <div className="text-[10px] text-slate-500 truncate" title={opsInfo.subText}>
+                                {opsInfo.subText}
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-slate-400 italic block">Belum terdaftar</span>
+                          )}
+
+                          {item.status && (
+                            <div className="text-[10.5px] leading-snug min-w-0" title={`Status: ${item.status}`}>
+                              <span className="text-slate-400 font-medium">Status: </span>
+                              <span className="text-blue-700 font-semibold break-words">{item.status}</span>
                             </div>
                           )}
-                          {remarkText && (
-                            <p className="text-[10px] text-slate-500 line-clamp-2 break-words leading-tight" title={remarkText}>
-                              {remarkText}
-                            </p>
-                          )}
+
+                          <div className="text-[10.5px] leading-snug min-w-0" title={`Remarks: ${remarkText || '-'}`}>
+                            <span className="text-slate-400 font-medium">Remarks: </span>
+                            <span className="text-slate-600 font-medium break-words">{remarkText || '-'}</span>
+                          </div>
                         </div>
                       </td>
 
                       {/* 7. AKSI */}
-                      <td className="py-2.5 pl-1 pr-2.5 text-right">
-                        <div className="flex flex-wrap items-center justify-end gap-1">
+                      <td className="py-3 pl-1 pr-3 text-right align-top">
+                        <div className="flex flex-col items-end gap-1.5">
                           {coords && (
                             <button
                               type="button"
                               onClick={() => handleOpenMapModal(item, coords)}
-                              className="p-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 cursor-pointer shrink-0"
-                              title="Buka Pop-Up Peta & Cek ODP Coverage langsung di halaman ini"
+                              className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200/80 text-[11px] font-semibold cursor-pointer shrink-0 transition-colors"
+                              title="Buka Pop-Up Peta & Cek ODP Coverage"
                             >
                               <Icon name="map" size={12} />
+                              <span>Peta &amp; ODP</span>
                             </button>
                           )}
-                          {isNeedSyncToPortal ? (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditModal(item, true)}
-                              className="inline-flex items-center gap-1 px-1.5 py-1 rounded-lg text-[10px] font-bold bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer shrink-0"
-                              title="Isi otomatis status Aktif & ID Pelanggan dari OpsTracker"
-                            >
-                              <Icon name="zap" size={10} />
-                              <span>Sinkron</span>
-                            </button>
-                          ) : (!isUpd && covInfo?.hasCoords && activeSubTab !== 'mgm' && (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditModal(item, 'odp')}
-                              className="inline-flex items-center gap-1 px-1.5 py-1 rounded-lg text-[10px] font-bold bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-300 cursor-pointer shrink-0"
-                              title={`Isi otomatis: ${covInfo.recommendedPreStatus || covInfo.badgeLabel}`}
-                            >
-                              <Icon name="compass" size={10} className="text-emerald-600" />
-                              <span>Isi ODP</span>
-                            </button>
-                          ))}
                           <button
                             type="button"
                             onClick={() => handleOpenEditModal(item)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-300 cursor-pointer shrink-0"
+                            className="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-white text-slate-700 hover:bg-slate-50 border border-slate-200 text-[11px] font-semibold cursor-pointer shrink-0 transition-colors"
+                            title="Edit Status & Remarks pelanggan ini"
                           >
-                            <Icon name="edit-3" size={10} />
-                            <span>Update</span>
+                            <Icon name="edit-3" size={11} />
+                            <span>Remark</span>
                           </button>
                         </div>
                       </td>
@@ -4123,8 +4631,8 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
                   <Icon name="edit-3" size={18} />
                 </div>
                 <div>
-                  <h3 className="text-sm sm:text-base font-bold">Update Status {currentTabInfo.shortLabel}</h3>
-                  <p className="text-[11px] text-blue-200">Tersimpan langsung ke database pusat</p>
+                  <h3 className="text-sm sm:text-base font-bold">Update Status</h3>
+                  <p className="text-[11px] text-blue-200">Tersimpan langsung ke database OpsTracker</p>
                 </div>
               </div>
               <button
@@ -4218,7 +4726,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
               {/* Pilihan Status */}
               <div className="space-y-1.5">
                 <label className="block text-xs font-bold text-slate-700">
-                  Status Pelanggan <span className="text-rose-500">*</span>
+                  Status Pelanggan <span className="text-slate-400 font-medium">(Opsional)</span>
                 </label>
                 <select
                   value={editForm.status}
@@ -4384,6 +4892,97 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
                     </button>
                   );
                 })}
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* MODAL KONFIRMASI DUPLIKAT SAAT UPLOAD EXCEL */}
+      {uploadConfirmModal && ReactDOM.createPortal(
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6">
+          <div
+            className="absolute inset-0 bg-slate-950/70 animate-fade"
+            onClick={() => !isCommittingUpload && setUploadConfirmModal(null)}
+          ></div>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg relative z-10 animate-modal overflow-hidden">
+            <div className="p-5 border-b border-slate-100 flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-600 flex items-center justify-center shrink-0">
+                  <Icon name="alert-triangle" size={20} />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Terdeteksi Data Sudah Ada di Database</h3>
+                  <p className="text-xs text-slate-500 mt-0.5 truncate max-w-[340px]" title={uploadConfirmModal.fileName}>
+                    File: {uploadConfirmModal.fileName}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isCommittingUpload}
+                onClick={() => setUploadConfirmModal(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+                aria-label="Tutup konfirmasi"
+              >
+                <Icon name="x" size={18} />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="grid grid-cols-3 gap-2.5 text-center tabular-nums">
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                  <div className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-400">Total Dibaca</div>
+                  <div className="text-lg font-bold text-slate-800 mt-0.5">{uploadConfirmModal.totalRead.toLocaleString('id-ID')}</div>
+                </div>
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200/80">
+                  <div className="text-[10.5px] font-semibold uppercase tracking-wide text-emerald-700">Data Baru</div>
+                  <div className="text-lg font-bold text-emerald-700 mt-0.5">{uploadConfirmModal.newItems.length.toLocaleString('id-ID')}</div>
+                </div>
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200/80">
+                  <div className="text-[10.5px] font-semibold uppercase tracking-wide text-amber-700">Sudah Ada</div>
+                  <div className="text-lg font-bold text-amber-700 mt-0.5">{uploadConfirmModal.duplicateItems.length.toLocaleString('id-ID')}</div>
+                </div>
+              </div>
+
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Ditemukan <strong className="text-slate-800">{uploadConfirmModal.duplicateItems.length.toLocaleString('id-ID')} baris</strong> yang sudah tersimpan sebelumnya. Pilih tindakan yang diinginkan:
+              </p>
+
+              <div className="flex flex-col gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={isCommittingUpload}
+                  onClick={() => commitExcelUpload('skip', uploadConfirmModal)}
+                  className="w-full px-4 py-2.5 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white transition-colors cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  <Icon name="skip-forward" size={14} />
+                  <span>
+                    {uploadConfirmModal.newItems.length > 0
+                      ? `Lewati Duplikat (Hanya Tambah ${uploadConfirmModal.newItems.length.toLocaleString('id-ID')} Data Baru)`
+                      : 'Lewati Semua Duplikat (Tidak Ada Data Baru)'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isCommittingUpload}
+                  onClick={() => commitExcelUpload('update', uploadConfirmModal)}
+                  className="w-full px-4 py-2.5 rounded-xl text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 transition-colors cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  <Icon name="refresh-cw" size={14} className={isCommittingUpload ? 'animate-spin' : ''} />
+                  <span>Perbarui Data yang Ada &amp; Tambah Baru (Remark Tetap Aman)</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isCommittingUpload}
+                  onClick={() => setUploadConfirmModal(null)}
+                  className="w-full px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-600 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  Batal
+                </button>
+              </div>
             </div>
           </div>
         </div>,

@@ -1688,7 +1688,7 @@ export default function TeamPerformanceView({
       <div className="overflow-x-auto custom-scrollbar">
         <table className={`w-full text-left border-collapse text-xs font-sans ${isTwoCol ? 'min-w-[480px]' : 'min-w-[620px]'}`}>
           {/* THEAD LIGHT STASIUN */}
-          <thead className="sticky top-0 z-10 select-none bg-slate-50 text-slate-500 font-bold text-[10px] sm:text-[11px] uppercase tracking-wider border-b border-slate-200">
+          <thead className="sticky top-0 z-10 select-none bg-slate-50/80 text-slate-500 font-semibold text-[11px] uppercase tracking-wider border-b border-slate-200/80">
             <tr>
               <th className="w-9 min-w-[36px] max-w-[42px] px-1 py-2.5 text-center border-r border-slate-200/70 rounded-tl-xl" title="Wilayah Sektor"></th>
               {isTwoCol ? (
@@ -1778,7 +1778,7 @@ export default function TeamPerformanceView({
                                   className={`w-9 min-w-[36px] max-w-[42px] px-1 py-3 border-r border-slate-200/80 align-middle text-center select-none ${getSektorVerticalClass(sektor)}`}
                                 >
                                   <div className="flex items-center justify-center h-full min-h-[90px] mx-auto py-2">
-                                    <span className="[writing-mode:vertical-rl] rotate-180 uppercase tracking-[0.25em] font-black text-[10.5px] whitespace-nowrap">
+                                    <span className="[writing-mode:vertical-rl] rotate-180 uppercase tracking-[0.25em] font-bold text-[10.5px] whitespace-nowrap">
                                       SEKTOR {sektor}
                                     </span>
                                   </div>
@@ -1792,23 +1792,23 @@ export default function TeamPerformanceView({
                                     rowSpan={teams.length}
                                     className="px-2.5 py-2 border-r border-slate-100 bg-white align-top"
                                   >
-                                    <div className="font-bold text-slate-800 text-[11px] leading-tight break-words" title={sc.stasiun}>
+                                    <div className="font-semibold text-slate-800 text-[11.5px] leading-tight break-words" title={sc.stasiun}>
                                       {sc.stasiun}
                                     </div>
                                     <div className="mt-1">
                                       <span
-                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9.5px] font-bold rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200/70 max-w-full"
+                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200/70 max-w-full"
                                         title={`Team Leader: ${sc.teamLeader || '-'}`}
                                       >
-                                        <span className="text-[8.5px] uppercase tracking-wider font-black text-indigo-500 shrink-0">TL:</span>
+                                        <span className="text-[9.5px] uppercase tracking-wider font-bold text-indigo-500 shrink-0">TL:</span>
                                         <span className="truncate">{sc.teamLeader || '-'}</span>
                                       </span>
                                     </div>
-                                    <div className="mt-1 flex items-center gap-1 flex-wrap">
-                                      <span className="inline-block px-1.5 py-0.5 text-[9px] font-bold rounded bg-blue-50 text-blue-700 border border-blue-200/60" title={`Mencakup ${getStationList(sc).join(', ')}`}>
+                                    <div className="mt-1 flex items-center gap-1 flex-wrap tabular-nums">
+                                      <span className="inline-block px-1.5 py-0.5 text-[10px] font-semibold rounded bg-blue-50 text-blue-700 border border-blue-200/60" title={`Mencakup ${getStationList(sc).join(', ')}`}>
                                         {getStationList(sc).length} Stasiun
                                       </span>
-                                      <span className="inline-block px-1.5 py-0.5 text-[9px] font-bold rounded bg-slate-100 text-slate-600 border border-slate-200/50">
+                                      <span className="inline-block px-1.5 py-0.5 text-[10px] font-semibold rounded bg-slate-100 text-slate-600 border border-slate-200/60">
                                         {teams.length} Tim
                                       </span>
                                     </div>
@@ -1823,10 +1823,10 @@ export default function TeamPerformanceView({
                                       className="px-2.5 py-2 border-r border-slate-100 bg-slate-50/40 align-top"
                                     >
                                       <span
-                                        className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200/70"
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-semibold rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200/70"
                                         title={`Team Leader: ${sc.teamLeader || '-'}`}
                                       >
-                                        <span className="text-[8.5px] uppercase tracking-wider font-black text-indigo-500 shrink-0">TL:</span>
+                                        <span className="text-[9.5px] uppercase tracking-wider font-bold text-indigo-500 shrink-0">TL:</span>
                                         <span>{sc.teamLeader || '-'}</span>
                                       </span>
                                     </td>
@@ -1837,14 +1837,14 @@ export default function TeamPerformanceView({
                                       rowSpan={teams.length}
                                       className="px-2.5 py-2 border-r border-slate-100 bg-white align-top"
                                     >
-                                      <div className="font-bold text-slate-800 text-[11px] break-words" title={sc.stasiun}>
+                                      <div className="font-semibold text-slate-800 text-[11.5px] break-words" title={sc.stasiun}>
                                         {sc.stasiun}
                                       </div>
-                                      <div className="mt-0.5 flex items-center gap-1 flex-wrap">
-                                        <span className="inline-block px-1.5 py-0.5 text-[9px] font-bold rounded bg-blue-50 text-blue-700 border border-blue-200/60" title={`Mencakup ${getStationList(sc).join(', ')}`}>
+                                      <div className="mt-0.5 flex items-center gap-1 flex-wrap tabular-nums">
+                                        <span className="inline-block px-1.5 py-0.5 text-[10px] font-semibold rounded bg-blue-50 text-blue-700 border border-blue-200/60" title={`Mencakup ${getStationList(sc).join(', ')}`}>
                                           {getStationList(sc).length} Stasiun
                                         </span>
-                                        <span className="inline-block px-1.5 py-0.5 text-[9px] font-bold rounded bg-slate-100 text-slate-600 border border-slate-200/50">
+                                        <span className="inline-block px-1.5 py-0.5 text-[10px] font-semibold rounded bg-slate-100 text-slate-600 border border-slate-200/60">
                                           {teams.length} Tim
                                         </span>
                                       </div>
@@ -1855,11 +1855,11 @@ export default function TeamPerformanceView({
 
                               {/* TIM TEKNISI - USERNAME TEKNISI */}
                               <td className="px-2.5 py-2 border-r border-slate-100">
-                                <div className="font-bold text-slate-800 text-[11px] uppercase tracking-tight break-words" title={tm.nama}>
+                                <div className="font-semibold text-slate-800 text-[11.5px] uppercase tracking-tight break-words" title={tm.nama}>
                                   {tm.nama}
                                 </div>
                                 <div
-                                  className="text-[9.5px] font-medium text-slate-400 leading-snug mt-0.5 break-words"
+                                  className="text-[10.5px] font-medium text-slate-500 leading-snug mt-0.5 break-words"
                                   title={(tm.anggota || []).map(a => a.nama).filter(Boolean).join(' • ')}
                                 >
                                   {(tm.anggota || []).map(getMemberUsername).filter(Boolean).join(' • ')}
@@ -1867,12 +1867,12 @@ export default function TeamPerformanceView({
                               </td>
 
                               {/* TOTAL WO (KLIK UNTUK LIHAT RINCIAN TUGAS) */}
-                              <td className="px-1 py-2 text-center border-r border-slate-100 font-bold text-xs">
+                              <td className="px-1 py-2 text-center border-r border-slate-100 font-semibold text-xs tabular-nums">
                                 {m.totalWO > 0 ? (
                                   <button
                                     type="button"
                                     onClick={() => setDetailModal({ isOpen: true, teamData: { ...tm, ...m, stasiun: sc.stasiun, teamLeader: sc.teamLeader, sektor }, activeTab: 'semua' })}
-                                    className="inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 rounded-md bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white font-black text-[10px] border border-blue-200 hover:border-blue-600 transition-all cursor-pointer shadow-2xs hover:scale-105 active:scale-95"
+                                    className="inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 rounded-md bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white font-bold text-[10.5px] border border-blue-200/80 hover:border-blue-600 transition-colors cursor-pointer"
                                     title="Klik untuk melihat rincian tugas / WO hari ini"
                                   >
                                     {m.totalWO}
@@ -1883,24 +1883,24 @@ export default function TeamPerformanceView({
                               </td>
 
                               {/* AKTIVASI */}
-                              <td className="px-1 py-2 text-center border-r border-slate-100 font-bold text-emerald-600 text-xs">
+                              <td className="px-1 py-2 text-center border-r border-slate-100 font-semibold text-emerald-600 text-xs tabular-nums">
                                 {m.aktivasi > 0 ? m.aktivasi : <span className="text-slate-300 font-normal">-</span>}
                               </td>
 
                               {/* VISIT */}
-                              <td className="px-1 py-2 text-center border-r border-slate-100 font-bold text-indigo-600 text-xs">
+                              <td className="px-1 py-2 text-center border-r border-slate-100 font-semibold text-indigo-600 text-xs tabular-nums">
                                 {m.visit > 0 ? m.visit : <span className="text-slate-300 font-normal">-</span>}
                               </td>
 
                               {/* DISMANTLE */}
-                              <td className="px-1 py-2 text-center border-r border-slate-100 font-bold text-rose-600 text-xs">
+                              <td className="px-1 py-2 text-center border-r border-slate-100 font-semibold text-rose-600 text-xs tabular-nums">
                                 {m.dismantle > 0 ? m.dismantle : <span className="text-slate-300 font-normal">-</span>}
                               </td>
 
                               {/* PENDING */}
-                              <td className="px-1 py-2 text-center border-r border-slate-100 font-bold text-amber-600 text-xs">
+                              <td className="px-1 py-2 text-center border-r border-slate-100 font-semibold text-amber-600 text-xs tabular-nums">
                                 {m.pending > 0 ? (
-                                  <span className="inline-flex items-center justify-center min-w-[18px] h-4 px-1 rounded bg-amber-50 text-amber-700 font-bold text-[10px] border border-amber-200/60">
+                                  <span className="inline-flex items-center justify-center min-w-[18px] h-4 px-1 rounded bg-amber-50 text-amber-700 font-semibold text-[10.5px] border border-amber-200/60">
                                     {m.pending}
                                   </span>
                                 ) : (
@@ -1909,9 +1909,9 @@ export default function TeamPerformanceView({
                               </td>
 
                               {/* KENDALA (KDL) */}
-                              <td className="px-1 py-2 text-center border-r border-slate-100 font-bold text-rose-600 text-xs">
+                              <td className="px-1 py-2 text-center border-r border-slate-100 font-semibold text-rose-600 text-xs tabular-nums">
                                 {m.kendala > 0 ? (
-                                  <span className="inline-flex items-center justify-center min-w-[18px] h-4 px-1 rounded bg-rose-50 text-rose-700 font-bold text-[10px] border border-rose-200/60">
+                                  <span className="inline-flex items-center justify-center min-w-[18px] h-4 px-1 rounded bg-rose-50 text-rose-700 font-semibold text-[10.5px] border border-rose-200/60">
                                     {m.kendala}
                                   </span>
                                 ) : (
@@ -1920,9 +1920,9 @@ export default function TeamPerformanceView({
                               </td>
 
                               {/* OUTSTANDING */}
-                              <td className="px-1 py-2 text-center border-r border-slate-100 font-bold text-slate-700 text-xs">
+                              <td className="px-1 py-2 text-center border-r border-slate-100 font-semibold text-slate-700 text-xs tabular-nums">
                                 {m.outstanding > 0 ? (
-                                  <span className="inline-flex items-center justify-center min-w-[18px] h-4 px-1 rounded bg-slate-100 text-slate-700 font-bold text-[10px] border border-slate-200/60">
+                                  <span className="inline-flex items-center justify-center min-w-[18px] h-4 px-1 rounded bg-slate-100 text-slate-700 font-semibold text-[10.5px] border border-slate-200/60">
                                     {m.outstanding}
                                   </span>
                                 ) : (
@@ -1931,13 +1931,13 @@ export default function TeamPerformanceView({
                               </td>
 
                               {/* PERFORMANSI */}
-                              <td className="px-1 py-2 text-center font-bold text-xs">
+                              <td className="px-1 py-2 text-center font-semibold text-xs tabular-nums">
                                 {isHighProd ? (
-                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold text-[10px] border border-emerald-200/70">
+                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold text-[10.5px] border border-emerald-200/70">
                                     {m.prodStr}
                                   </span>
                                 ) : (
-                                  <span className="text-slate-400 font-medium text-[10px]">{m.prodStr}</span>
+                                  <span className="text-slate-400 font-medium text-[10.5px]">{m.prodStr}</span>
                                 )}
                               </td>
 
@@ -1946,7 +1946,7 @@ export default function TeamPerformanceView({
                         })}
 
                         {/* BARIS SUBTOTAL PER STASIUN */}
-                        <tr className="bg-slate-50/80 text-slate-700 font-bold text-[11px] border-y border-slate-200/80">
+                        <tr className="bg-slate-50/80 text-slate-700 font-semibold text-[11.5px] border-y border-slate-200/80 tabular-nums">
                           <td colSpan={isTwoCol ? 2 : 3} className="px-2.5 py-1.5 font-bold text-slate-700 text-left border-r border-slate-200/60 uppercase tracking-tight">
                             Subtotal {sc.stasiun}
                           </td>
@@ -2175,31 +2175,31 @@ export default function TeamPerformanceView({
 
 
       {/* HEADER UTAMA & TOOLBAR NAVIGASI */}
-      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 flex flex-col md:flex-row md:items-center justify-between gap-4">
 
         {/* Judul & Info */}
-        <div className="flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20 shrink-0">
-            <Icon name="users" size={22} />
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center shrink-0">
+            <Icon name="users" size={20} />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-base sm:text-lg font-black text-slate-800 tracking-tight">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
                 Monitoring Performansi Tim Lapangan
               </h2>
               {isDataActuallyLoading ? (
-                <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded-md bg-blue-50 text-blue-700 border border-blue-200/70 animate-pulse">
+                <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide rounded-full bg-blue-50 text-blue-700 border border-blue-200/80 animate-pulse">
                   <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-ping"></span>
                   Memuat Data...
                 </span>
               ) : (
-                <span className="hidden sm:inline-flex items-center px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded-md bg-blue-50 text-blue-700 border border-blue-200/70">
+                <span className="hidden sm:inline-flex items-center px-2.5 py-0.5 text-[11px] font-semibold tabular-nums rounded-full bg-slate-100 text-slate-700 border border-slate-200/80">
                   {totalUniqueStationCount} Stasiun ({totalTeamLeadersCount} TL) • {allTeamsFlat.length} Tim
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-500 font-medium mt-0.5">
-              Rekapitulasi harian tugas & produktivitas teknisi per stasiun secara real-time
+            <p className="text-xs text-slate-500 mt-0.5">
+              Rekapitulasi harian tugas &amp; produktivitas teknisi per stasiun secara real-time
             </p>
           </div>
         </div>
@@ -2210,7 +2210,7 @@ export default function TeamPerformanceView({
           {isAdmin && (
             <button
               onClick={() => setIsPantauTimOpen(true)}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer"
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
               title="Pantau Lokasi Live & Baterai Teknisi di Peta"
             >
               <Icon name="map-pin" size={14} />
@@ -2221,7 +2221,7 @@ export default function TeamPerformanceView({
           {/* Tombol Kelola Petugas */}
           <button
             onClick={() => setIsManagePetugasOpen(true)}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-700 hover:bg-slate-800 active:scale-95 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-700 hover:bg-slate-800 active:scale-95 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
             title="Kelola Master Data Petugas & Akun IKR"
           >
             <Icon name="user-check" size={14} />
@@ -2231,7 +2231,7 @@ export default function TeamPerformanceView({
           {/* Tombol Kelola Tim */}
           <button
             onClick={handleOpenManageModal}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
             title="Kelola Team Leader & Plotting Tim"
           >
             <Icon name="users" size={14} />
@@ -2242,13 +2242,13 @@ export default function TeamPerformanceView({
       </div>
 
       {/* FILTER & DATE NAVIGATOR BAR */}
-      <div className="bg-white rounded-2xl p-3 sm:px-4 sm:py-3 border border-slate-200/80 shadow-xs flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white rounded-2xl p-3 sm:px-4 sm:py-3 border border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
 
         {/* Navigasi Tanggal Harian */}
-        <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200/80 p-1 rounded-xl">
+        <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200/80 p-1 rounded-xl tabular-nums">
           <button
             onClick={() => shiftDate(-1)}
-            className="p-1.5 hover:bg-white rounded-lg text-slate-600 transition-all cursor-pointer"
+            className="p-1.5 hover:bg-white rounded-lg text-slate-600 transition-colors cursor-pointer"
             title="Hari Sebelumnya"
           >
             <Icon name="chevron-left" size={15} />
@@ -2259,16 +2259,16 @@ export default function TeamPerformanceView({
               type="date"
               value={selectedDateYMD}
               onChange={(e) => e.target.value && setSelectedDateYMD(e.target.value)}
-              className="text-xs font-bold text-slate-800 bg-transparent border-none cursor-pointer focus:outline-none"
+              className="text-xs font-semibold text-slate-800 bg-transparent border-none cursor-pointer focus:outline-none"
             />
-            <span className="hidden lg:inline text-xs font-bold text-blue-600">
+            <span className="hidden lg:inline text-xs font-semibold text-blue-600">
               ({formattedSelectedDate})
             </span>
           </div>
 
           <button
             onClick={() => shiftDate(1)}
-            className="p-1.5 hover:bg-white rounded-lg text-slate-600 transition-all cursor-pointer"
+            className="p-1.5 hover:bg-white rounded-lg text-slate-600 transition-colors cursor-pointer"
             title="Hari Berikutnya"
           >
             <Icon name="chevron-right" size={15} />
@@ -2277,7 +2277,7 @@ export default function TeamPerformanceView({
           {selectedDateYMD !== todayYMD && (
             <button
               onClick={() => setSelectedDateYMD(todayYMD)}
-              className="ml-1 px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold rounded-lg transition-all cursor-pointer"
+              className="ml-1 px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold rounded-lg transition-colors cursor-pointer"
             >
               Hari Ini
             </button>
@@ -2289,7 +2289,7 @@ export default function TeamPerformanceView({
           <select
             value={stationFilter}
             onChange={(e) => setStationFilter(e.target.value)}
-            className="text-xs font-bold bg-slate-50 border border-slate-200 text-slate-700 rounded-xl px-3 py-1.5 cursor-pointer focus:outline-none"
+            className="text-xs font-semibold bg-slate-50/70 border border-slate-200 text-slate-700 rounded-xl px-3 py-2 cursor-pointer focus:outline-none focus:border-blue-500"
           >
             <option value="ALL">Semua Stasiun ({totalUniqueStationCount} Stasiun • {totalTeamLeadersCount} TL)</option>
             <optgroup label="Filter Berdasarkan Sektor">
@@ -2322,7 +2322,7 @@ export default function TeamPerformanceView({
               placeholder="Cari teknisi / tim..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-7 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 w-36 sm:w-48"
+              className="pl-7 pr-3 py-2 text-base sm:text-xs bg-slate-50/70 border border-slate-200 rounded-xl text-slate-800 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 w-36 sm:w-48 transition-colors"
             />
             <Icon name="search" size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
           </div>
@@ -2337,29 +2337,30 @@ export default function TeamPerformanceView({
       >
 
         {/* Banner Identitas Snapshot (Menampilkan Header & Tanggal di atas tangkapan layar) */}
-        <div className="bg-white rounded-xl px-4 py-3 border border-slate-200 shadow-2xs flex items-center justify-between gap-4">
-          {/* SISI KIRI: JUDUL MONITORING (MURNI TANPA BADGE, RUANG LEGA & BEBAS TERTUTUP) */}
+        <div className="bg-white rounded-xl px-4 py-3 border border-slate-200/80 flex items-center justify-between gap-4">
+          {/* SISI KIRI: JUDUL MONITORING */}
           <div className="flex items-center gap-2.5">
             <span className="w-2.5 h-2.5 rounded-full bg-blue-600 shrink-0 inline-block"></span>
-            <span className="font-extrabold text-slate-900 text-xs sm:text-sm tracking-tight uppercase whitespace-nowrap">
+            <span className="font-bold text-slate-900 text-xs sm:text-sm tracking-tight uppercase whitespace-nowrap">
               Monitoring Performansi Tim Lapangan
             </span>
           </div>
 
-          {/* SISI KANAN: BADGE TOTAL STASIUN & TANGGAL (BERDAMPINGAN DENGAN RAPI) */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* SISI KANAN: BADGE TOTAL STASIUN & TANGGAL */}
+          <div className="flex items-center gap-2 shrink-0 tabular-nums">
             {isDataActuallyLoading ? (
-              <span className="text-[10px] font-bold px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200/70 whitespace-nowrap animate-pulse flex items-center gap-1.5">
+              <span className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200/70 whitespace-nowrap animate-pulse flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-ping"></span>
                 Memuat Data...
               </span>
             ) : (
-              <span className="text-[10px] font-bold px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200/70 whitespace-nowrap">
+              <span className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 border border-slate-200/80 whitespace-nowrap">
                 {totalUniqueStationCount} Stasiun ({totalTeamLeadersCount} TL) • {allTeamsFlat.length} Tim
               </span>
             )}
-            <div className="text-xs font-bold text-blue-700 bg-blue-50/80 px-2.5 py-1 rounded-lg border border-blue-200/60 whitespace-nowrap">
-              📅 {formattedSelectedDate}
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200/70 whitespace-nowrap">
+              <Icon name="calendar" size={13} className="text-blue-600 shrink-0" />
+              <span>{formattedSelectedDate}</span>
             </div>
           </div>
         </div>
@@ -2431,53 +2432,53 @@ export default function TeamPerformanceView({
             </div>
           </div>
         ) : (
-          <div className="bg-white rounded-2xl p-3 sm:px-5 border border-slate-200/80 shadow-xs flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="bg-white rounded-2xl p-3 sm:px-5 border border-slate-200/80 flex flex-wrap items-center justify-between gap-3 shrink-0">
             <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-amber-500/10 text-amber-600 flex items-center justify-center font-bold shrink-0">
+              <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 border border-amber-100 flex items-center justify-center font-bold shrink-0">
                 <Icon name="award" size={17} />
               </div>
               <div>
-                <div className="text-xs font-black text-slate-800 uppercase tracking-tight">
+                <div className="text-xs font-bold text-slate-900 uppercase tracking-tight">
                   Total Keseluruhan ({totalUniqueStationCount} Stasiun • {totalTeamLeadersCount} Team Leader)
                 </div>
-                <div className="text-[10px] text-slate-400 font-medium">
+                <div className="text-[11px] text-slate-500">
                   Rekapitulasi performansi {allTeamsFlat.length} tim operasional di {totalUniqueStationCount} stasiun hari ini
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5 sm:gap-4 flex-wrap">
+            <div className="flex items-center gap-2.5 sm:gap-4 flex-wrap tabular-nums">
               <div className="flex items-center gap-1.5 text-xs">
-                <span className="text-slate-400 font-bold text-[11px]">Total WO:</span>
-                <span className="font-black text-blue-700 px-2 py-0.5 rounded-lg bg-blue-50 border border-blue-200/60 text-xs">{grandTotal.wo}</span>
+                <span className="text-slate-500 font-semibold text-[11px]">Total WO:</span>
+                <span className="font-bold text-blue-700 px-2 py-0.5 rounded-lg bg-blue-50 border border-blue-200/60 text-xs">{grandTotal.wo}</span>
               </div>
               <div className="flex items-center gap-1 text-xs">
-                <span className="text-slate-400 font-bold text-[11px]">Aktivasi:</span>
-                <span className="font-black text-emerald-600 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-100 text-xs">{grandTotal.akt}</span>
+                <span className="text-slate-500 font-semibold text-[11px]">Aktivasi:</span>
+                <span className="font-bold text-emerald-600 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-100 text-xs">{grandTotal.akt}</span>
               </div>
               <div className="flex items-center gap-1 text-xs">
-                <span className="text-slate-400 font-bold text-[11px]">Visit:</span>
-                <span className="font-black text-indigo-600 px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-100 text-xs">{grandTotal.vis}</span>
+                <span className="text-slate-500 font-semibold text-[11px]">Visit:</span>
+                <span className="font-bold text-indigo-600 px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-100 text-xs">{grandTotal.vis}</span>
               </div>
               <div className="flex items-center gap-1 text-xs">
-                <span className="text-slate-400 font-bold text-[11px]">Dismantle:</span>
-                <span className="font-black text-rose-600 px-1.5 py-0.5 rounded bg-rose-50 border border-rose-100 text-xs">{grandTotal.dis}</span>
+                <span className="text-slate-500 font-semibold text-[11px]">Dismantle:</span>
+                <span className="font-bold text-rose-600 px-1.5 py-0.5 rounded bg-rose-50 border border-rose-100 text-xs">{grandTotal.dis}</span>
               </div>
               <div className="flex items-center gap-1 text-xs">
-                <span className="text-slate-400 font-bold text-[11px]">Pending:</span>
-                <span className="font-black text-amber-600 px-1.5 py-0.5 rounded bg-amber-50 border border-amber-100 text-xs">{grandTotal.pnd}</span>
+                <span className="text-slate-500 font-semibold text-[11px]">Pending:</span>
+                <span className="font-bold text-amber-600 px-1.5 py-0.5 rounded bg-amber-50 border border-amber-100 text-xs">{grandTotal.pnd}</span>
               </div>
               <div className="flex items-center gap-1 text-xs">
-                <span className="text-slate-400 font-bold text-[11px]">Kendala:</span>
-                <span className="font-black text-rose-700 px-1.5 py-0.5 rounded bg-rose-50 border border-rose-200 text-xs">{grandTotal.kdl || 0}</span>
+                <span className="text-slate-500 font-semibold text-[11px]">Kendala:</span>
+                <span className="font-bold text-rose-700 px-1.5 py-0.5 rounded bg-rose-50 border border-rose-200 text-xs">{grandTotal.kdl || 0}</span>
               </div>
               <div className="flex items-center gap-1 text-xs">
-                <span className="text-slate-400 font-bold text-[11px]">Outstanding:</span>
-                <span className="font-black text-slate-700 px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-xs">{grandTotal.out}</span>
+                <span className="text-slate-500 font-semibold text-[11px]">Outstanding:</span>
+                <span className="font-bold text-slate-700 px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-xs">{grandTotal.out}</span>
               </div>
-              <div className="flex items-center gap-1.5 text-xs font-black ml-1">
-                <span className="text-slate-500 text-[11px]">Performansi:</span>
-                <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-black text-xs border border-emerald-300">
+              <div className="flex items-center gap-1.5 text-xs font-bold ml-1">
+                <span className="text-slate-500 text-[11px] font-semibold">Performansi:</span>
+                <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-bold text-xs border border-emerald-300/80">
                   {grandTotal.prodStr}
                 </span>
               </div>

@@ -1816,24 +1816,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
                   />
                 </div>
               )}
-              {/* 1. Tombol Apa yang Baru (Ringkas dengan Tooltip) */}
-              <button
-                type="button"
-                onClick={() => setIsWhatsNewOpen(true)}
-                className="flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200/80 hover:border-amber-300 hover:shadow-xs transition-all relative cursor-pointer active:scale-95 shrink-0"
-                title="Lihat Pembaruan Fitur Baru (v2.8)"
-                aria-label="Apa yang Baru?"
-              >
-                <Icon name="sparkles" size={15} className="text-amber-500" />
-                {hasUnseenFeatures && (
-                  <>
-                    <span className="w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white absolute -top-0.5 -right-0.5 animate-ping"></span>
-                    <span className="w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white absolute -top-0.5 -right-0.5"></span>
-                  </>
-                )}
-              </button>
-
-              {/* 2. Tombol Pintar Sinkronisasi & Auto-Sync (Ringkas & Simpel) */}
+              {/* Tombol Pintar Sinkronisasi & Auto-Sync (Ringkas & Simpel) */}
               <button
                 type="button"
                 onClick={() => fetchData(true)}
