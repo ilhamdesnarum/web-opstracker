@@ -523,6 +523,77 @@ async function main() {
     stationIndex++;
   }
 
+  // =========================================================================
+  // SINKRONISASI PAKET & TAGIHAN PELANGGAN FASUM (/mitra/fasum/active)
+  // =========================================================================
+  console.log("\n🏛️ Memproses Paket Pelanggan FASUM (/mitra/fasum/active)...");
+  let fasumPage = 1;
+  let fasumUpdated = 0;
+  while (true) {
+    try {
+      const fRes = await fetchWithRetry(`https://api-mitra.starliteindonesia.com/mitra/fasum/active?page=${fasumPage}&page_size=10`, { headers });
+      if (!fRes.ok) break;
+      const fJson = await fRes.json();
+      const fItems = fJson?.data || [];
+      if (fItems.length === 0) break;
+
+      for (const fItem of fItems) {
+        const custObj = (Array.isArray(fItem.fasum_evidence_id) && fItem.fasum_evidence_id[0]?.customer_id)
+          || fItem.customer_id
+          || null;
+        const idPelanggan = String(
+          typeof custObj === 'object' ? (custObj?.customer_id || '') : (custObj || '')
+        ).trim();
+        if (!idPelanggan) continue;
+
+        const extraInfo = extractPartnerExtraInfo({
+          ...fItem,
+          ...(typeof custObj === 'object' ? custObj : {}),
+          billing_id: fItem.billing_id || custObj?.billing_id || []
+        });
+        if (!extraInfo.nama_paket && !extraInfo.expire_date_bill) continue;
+
+        const patchBody = {
+          updated_at: new Date().toISOString()
+        };
+        if (extraInfo.nama_paket) patchBody.nama_paket = extraInfo.nama_paket;
+        if (extraInfo.harga_paket !== null && extraInfo.harga_paket !== undefined) patchBody.harga_paket = extraInfo.harga_paket;
+        if (extraInfo.kecepatan_paket) patchBody.kecepatan_paket = extraInfo.kecepatan_paket;
+        if (extraInfo.masa_berlaku !== null && extraInfo.masa_berlaku !== undefined) patchBody.masa_berlaku = extraInfo.masa_berlaku;
+        if (extraInfo.tgl_bayar) patchBody.tgl_bayar = extraInfo.tgl_bayar;
+        if (extraInfo.tgl_terbit) patchBody.tgl_terbit = extraInfo.tgl_terbit;
+        if (extraInfo.tgl_jatuh_tempo) patchBody.tgl_jatuh_tempo = extraInfo.tgl_jatuh_tempo;
+        if (extraInfo.expire_date_bill) patchBody.tanggal_berakhir = extraInfo.expire_date_bill;
+        if (extraInfo.pembayaran_ke !== null && extraInfo.pembayaran_ke !== undefined) patchBody.pembayaran_ke = extraInfo.pembayaran_ke;
+        if (extraInfo.status_pembayaran) patchBody.status_pembayaran = extraInfo.status_pembayaran;
+        if (extraInfo.no_invoice) patchBody.no_invoice = extraInfo.no_invoice;
+        if (extraInfo.total_tagihan !== null && extraInfo.total_tagihan !== undefined) patchBody.total_tagihan = extraInfo.total_tagihan;
+
+        try {
+          const pRes = await fetch(`${SUPABASE_URL}/rest/v1/data_pelanggan?id_pelanggan=eq.${encodeURIComponent(idPelanggan)}`, {
+            method: 'PATCH',
+            headers: {
+              "apikey": SUPABASE_KEY,
+              "Authorization": `Bearer ${SUPABASE_KEY}`,
+              "Content-Type": "application/json",
+              "Prefer": "return=minimal"
+            },
+            body: JSON.stringify(patchBody)
+          });
+          if (pRes.ok) fasumUpdated++;
+        } catch (_e) {}
+      }
+
+      if (fItems.length < 10) break;
+      fasumPage++;
+      await new Promise(r => setTimeout(r, 150));
+    } catch (_err) {
+      break;
+    }
+  }
+  console.log(`   💾 Total Pelanggan FASUM diperbarui: ${fasumUpdated} baris data.`);
+  grandTotalUpserted += fasumUpdated;
+
   const durationMin = ((Date.now() - t0) / 60000).toFixed(2);
   console.log("\n=================================================================");
   console.log(`🎉 SINKRONISASI PELANGGAN AKTIF SELESAI DALAM ${durationMin} MENIT!`);

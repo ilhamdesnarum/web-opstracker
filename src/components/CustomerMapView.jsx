@@ -14,9 +14,9 @@ const ICON_BASE_URL = 'https://jtmferyskpbnacluyafs.supabase.co/storage/v1/objec
 
 const STATUS_ICONS = {
   AKTIF: {
-    iconUrl: makeHouseIconUrl('#2563eb'), // Biru
-    badgeClass: 'bg-blue-50 text-blue-700 border-blue-200',
-    color: '#2563eb',
+    iconUrl: makeHouseIconUrl('#00e5ff'), // Bright Cyan
+    badgeClass: 'bg-cyan-50 text-cyan-700 border-cyan-200',
+    color: '#00e5ff',
     label: 'Aktif'
   },
   KENDALA: {
@@ -26,9 +26,9 @@ const STATUS_ICONS = {
     label: 'Kendala'
   },
   PENDING: {
-    iconUrl: makeHouseIconUrl('#ec4899'), // Pink
+    iconUrl: makeHouseIconUrl('#ff4da6'), // Bright Pink
     badgeClass: 'bg-pink-50 text-pink-700 border-pink-200',
-    color: '#ec4899',
+    color: '#ff4da6',
     label: 'Pending'
   },
   WAITING: {
@@ -1313,7 +1313,7 @@ export default function CustomerMapView({ data, currentUser }) {
         const isFull = statusStr === 'FULL' || (cap > 0 && used >= cap);
 
         const iconUrl = isFull ? ODP_FULL_ICON_URL : ODP_IDLE_ICON_URL;
-        const statusColor = isFull ? '#ea580c' : '#0000ff';
+        const statusColor = isFull ? '#ea580c' : '#2563eb';
         const statusBg = isFull ? '#fff7ed' : '#eff6ff';
         const statusBorder = isFull ? '#fdba74' : '#bfdbfe';
         const statusText = isFull ? 'PORT FULL' : 'TERSEDIA / IDLE';
@@ -1374,6 +1374,12 @@ export default function CustomerMapView({ data, currentUser }) {
           </div>
 
           <div className="flex items-center gap-2 flex-wrap justify-end">
+            {isLoaded && renderedCount > 0 && (
+              <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 py-1.5 rounded-xl border border-slate-200 flex items-center gap-1.5">
+                <Icon name="users" size={12} className="text-slate-500" />
+                Tampil: <strong className="tabular-nums">{renderedCount.toLocaleString('id-ID')}</strong>
+              </span>
+            )}
             {/* Tombol Pop-up Master KML */}
             <button
               onClick={() => setShowMasterKmlModal(true)}
@@ -1383,46 +1389,42 @@ export default function CustomerMapView({ data, currentUser }) {
               <Icon name="layers" size={14} />
               <span>Master KML</span>
             </button>
-
-            {/* Indikator Status Data Tampil dengan Icon Asli Supabase */}
-            {isLoaded && renderedCount > 0 && (
-              <>
-                <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200 flex items-center gap-1.5">
-                  <Icon name="users" size={12} className="text-slate-500" />
-                  Tampil: <strong>{renderedCount.toLocaleString('id-ID')}</strong>
-                </span>
-                <span className="text-[10.5px] font-bold text-blue-700 bg-blue-50 px-2 py-1 rounded-lg border border-blue-200 inline-flex items-center gap-1.5">
-                  <img src={STATUS_ICONS.AKTIF.iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
-                  Aktif: {renderedStats.aktif.toLocaleString('id-ID')}
-                </span>
-                <span className="text-[10.5px] font-bold text-red-700 bg-red-50 px-2 py-1 rounded-lg border border-red-200 inline-flex items-center gap-1.5">
-                  <img src={STATUS_ICONS.KENDALA.iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
-                  Kendala: {renderedStats.kendala.toLocaleString('id-ID')}
-                </span>
-                <span className="text-[10.5px] font-bold text-pink-700 bg-pink-50 px-2 py-1 rounded-lg border border-pink-200 inline-flex items-center gap-1.5">
-                  <img src={STATUS_ICONS.PENDING.iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
-                  Pending: {(renderedStats.pending || 0).toLocaleString('id-ID')}
-                </span>
-                <span className="text-[10.5px] font-bold text-yellow-700 bg-yellow-50 px-2 py-1 rounded-lg border border-yellow-300 inline-flex items-center gap-1.5">
-                  <img src={STATUS_ICONS.WAITING.iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
-                  Waiting: {renderedStats.waiting.toLocaleString('id-ID')}
-                </span>
-                <span className="text-[10.5px] font-bold text-emerald-700 bg-emerald-50 px-2 py-1 rounded-lg border border-emerald-200 inline-flex items-center gap-1.5">
-                  <img src={STATUS_ICONS.SUSPEND.iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
-                  IKR / Suspend: {renderedStats.suspend.toLocaleString('id-ID')}
-                </span>
-                <span className="text-[10.5px] font-bold text-orange-700 bg-orange-50 px-2 py-1 rounded-lg border border-orange-200 inline-flex items-center gap-1.5">
-                  <img src={STATUS_ICONS['READY TO DISMANTLE'].iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
-                  Ready Dismantle: {(renderedStats.ready || 0).toLocaleString('id-ID')}
-                </span>
-                <span className="text-[10.5px] font-bold text-slate-600 bg-slate-100 px-2 py-1 rounded-lg border border-slate-200 inline-flex items-center gap-1.5">
-                  <img src={STATUS_ICONS.DISMANTLED.iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
-                  Dismantled: {renderedStats.dismantle.toLocaleString('id-ID')}
-                </span>
-              </>
-            )}
           </div>
         </div>
+
+        {/* Baris 1B: Ringkasan Status Data Tampil */}
+        {isLoaded && renderedCount > 0 && (
+          <div className="flex items-center gap-2 flex-wrap py-2.5 border-b border-slate-100">
+            <span className="text-[10.5px] font-bold text-cyan-700 bg-cyan-50 px-2 py-1 rounded-lg border border-cyan-200 inline-flex items-center gap-1.5 tabular-nums">
+              <img src={STATUS_ICONS.AKTIF.iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
+              Aktif: {renderedStats.aktif.toLocaleString('id-ID')}
+            </span>
+            <span className="text-[10.5px] font-bold text-red-700 bg-red-50 px-2 py-1 rounded-lg border border-red-200 inline-flex items-center gap-1.5 tabular-nums">
+              <img src={STATUS_ICONS.KENDALA.iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
+              Kendala: {renderedStats.kendala.toLocaleString('id-ID')}
+            </span>
+            <span className="text-[10.5px] font-bold text-pink-700 bg-pink-50 px-2 py-1 rounded-lg border border-pink-200 inline-flex items-center gap-1.5 tabular-nums">
+              <img src={STATUS_ICONS.PENDING.iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
+              Pending: {(renderedStats.pending || 0).toLocaleString('id-ID')}
+            </span>
+            <span className="text-[10.5px] font-bold text-yellow-700 bg-yellow-50 px-2 py-1 rounded-lg border border-yellow-300 inline-flex items-center gap-1.5 tabular-nums">
+              <img src={STATUS_ICONS.WAITING.iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
+              Waiting: {renderedStats.waiting.toLocaleString('id-ID')}
+            </span>
+            <span className="text-[10.5px] font-bold text-emerald-700 bg-emerald-50 px-2 py-1 rounded-lg border border-emerald-200 inline-flex items-center gap-1.5 tabular-nums">
+              <img src={STATUS_ICONS.SUSPEND.iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
+              IKR / Suspend: {renderedStats.suspend.toLocaleString('id-ID')}
+            </span>
+            <span className="text-[10.5px] font-bold text-orange-700 bg-orange-50 px-2 py-1 rounded-lg border border-orange-200 inline-flex items-center gap-1.5 tabular-nums">
+              <img src={STATUS_ICONS['READY TO DISMANTLE'].iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
+              Ready Dismantle: {(renderedStats.ready || 0).toLocaleString('id-ID')}
+            </span>
+            <span className="text-[10.5px] font-bold text-slate-600 bg-slate-100 px-2 py-1 rounded-lg border border-slate-200 inline-flex items-center gap-1.5 tabular-nums">
+              <img src={STATUS_ICONS.DISMANTLED.iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
+              Dismantled: {renderedStats.dismantle.toLocaleString('id-ID')}
+            </span>
+          </div>
+        )}
 
         {/* Baris 2: Kontrol Filter & Tombol Eksekusi */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 pt-3 items-center">
@@ -1563,7 +1565,7 @@ export default function CustomerMapView({ data, currentUser }) {
             {/* Legend ODP Aktif */}
             {showOdpLayer && filterStation && (
               <div className="flex items-center gap-2 text-[10.5px] font-medium text-slate-500 bg-slate-50 px-2 py-0.5 rounded-lg border border-slate-200">
-                <span className="inline-flex items-center gap-1 font-semibold" style={{ color: '#0000ff' }}>
+                <span className="inline-flex items-center gap-1 font-semibold" style={{ color: '#2563eb' }}>
                   <img src={ODP_IDLE_ICON_URL} className="w-3.5 h-3.5 object-contain" alt="" />
                   Idle/Tersedia
                 </span>
