@@ -1305,6 +1305,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
   const [coverageFilter, setCoverageFilter] = useState('ALL'); // 'ALL' | 'TERCOVER_ODP' | 'ODP_MEDIUM' | 'ODP_FULL' | 'IN_BOUNDARY_NO_ODP' | 'OUT_OF_RADIUS' | 'NO_COORDS'
   const [dateSortDir, setDateSortDir] = useState('none'); // 'none' | 'desc' | 'asc'
   const [statusFilter, setStatusFilter] = useState('');
+  const [remarkFilter, setRemarkFilter] = useState(''); // '' | 'BELUM' | 'SUDAH'
   const [kotaFilter, setKotaFilter] = useState('');
   const [stasiunFilter, setStasiunFilter] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
@@ -2088,6 +2089,12 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
         if (statusFilter !== '__BELUM__' && st !== statusFilter) return false;
       }
 
+      if (remarkFilter) {
+        const hasRemark = Boolean(String(item.remarks || item.updRemarks || '').trim());
+        if (remarkFilter === 'BELUM' && hasRemark) return false;
+        if (remarkFilter === 'SUDAH' && !hasRemark) return false;
+      }
+
       if (kotaFilter && String(item.kota || '').toUpperCase() !== kotaFilter) return false;
       if (stasiunFilter) {
         const effectiveStas = getEffectiveItemStation(item);
@@ -2101,7 +2108,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
 
       return true;
     });
-  }, [rawItems, activeSubTab, deferredSearch, kpiFilter, opsSubFilter, statusFilter, kotaFilter, stasiunFilter, matchedCustomerMap, searchIndexMap, getItemUniqueId, getEffectiveItemStation]);
+  }, [rawItems, activeSubTab, deferredSearch, kpiFilter, opsSubFilter, statusFilter, remarkFilter, kotaFilter, stasiunFilter, matchedCustomerMap, searchIndexMap, getItemUniqueId, getEffectiveItemStation]);
 
   // Statistik Hasil Auto-Cek Coverage & ODP pada baris yang sedang tampil (baseFilteredItems)
   const coverageStats = useMemo(() => {
@@ -2144,9 +2151,9 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
     const list = coverageFilter === 'ALL'
       ? baseFilteredItems
       : baseFilteredItems.filter(item => {
-          const cov = getItemCoverage(item);
-          return cov.category === coverageFilter;
-        });
+        const cov = getItemCoverage(item);
+        return cov.category === coverageFilter;
+      });
 
     if (dateSortDir === 'none') return list;
 
@@ -2169,6 +2176,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
     opsSubFilter !== 'ALL' ||
     coverageFilter !== 'ALL' ||
     statusFilter ||
+    remarkFilter ||
     kotaFilter ||
     stasiunFilter
   );
@@ -2179,6 +2187,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
     setOpsSubFilter('ALL');
     setCoverageFilter('ALL');
     setStatusFilter('');
+    setRemarkFilter('');
     setKotaFilter('');
     setStasiunFilter('');
     setCurrentPage(1);
@@ -3720,6 +3729,18 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
 
           {/* Grup Filter Dropdown & Toggle Tampilan */}
           <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2 sm:gap-2.5 w-full xl:w-auto">
+            {/* Filter Status Remark */}
+            <select
+              value={remarkFilter}
+              onChange={(e) => { setRemarkFilter(e.target.value); setCurrentPage(1); }}
+              aria-label="Filter berdasarkan status remark"
+              className="w-full sm:w-auto px-3 py-2.5 min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer max-w-full sm:max-w-[185px]"
+            >
+              <option value="">Semua Status</option>
+              <option value="BELUM">Belum Diupdate</option>
+              <option value="SUDAH">Sudah Diupdate</option>
+            </select>
+
             {/* Filter Kota */}
             <select
               value={kotaFilter}

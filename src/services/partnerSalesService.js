@@ -56,11 +56,10 @@ export function extractSalesName(c) {
     s = typeof vs === 'object' ? vs?.name : vs;
   }
 
-  if (!s) return null;
+  if (!s) return 'Daftar Mandiri';
   const cleaned = String(s).trim();
-  if (!cleaned) return null;
-  if (cleaned === '-' || cleaned.toLowerCase() === 'daftar mandiri') {
-    return '-'; // "-" means Daftar Mandiri via web
+  if (!cleaned || cleaned === '-' || cleaned.toLowerCase() === 'daftar mandiri') {
+    return 'Daftar Mandiri';
   }
   return cleaned;
 }
@@ -236,13 +235,14 @@ export async function syncSalesFromPartnerApi({
     ]);
 
     // Gabungkan hasil dari active, new, dan fasum
+    const fasumIds = new Set(fasumBatches.flat().map(extractCustomerId).filter(Boolean).map(id => id.toUpperCase()));
     const allFetched = [...activeBatches.flat(), ...newBatches.flat(), ...fasumBatches.flat()];
 
     for (const item of allFetched) {
       const cid = extractCustomerId(item);
       if (!cid) continue;
       const cidUpper = cid.toUpperCase();
-      const sales = extractSalesName(item);
+      const sales = fasumIds.has(cidUpper) ? 'FASUM' : extractSalesName(item);
       if (sales) {
         partnerSalesMap.set(cidUpper, sales);
       }
