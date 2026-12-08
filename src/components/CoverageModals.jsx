@@ -643,8 +643,8 @@ function QuickScanCoverageModal({
   onClose,
   onLocalPelangganUpdate
 }) {
-  const [optimalRadius, setOptimalRadius] = useState(150); // 150m standar drop core ideal
-  const [maxRadius, setMaxRadius] = useState(150); // 150m default ketat tercover
+  const [optimalRadius, setOptimalRadius] = useState(150); // 150m standar tercover mobile
+  const [maxRadius, setMaxRadius] = useState(200); // 200m batas toleransi (151-200m) sesuai mobile
   const [activeTab, setActiveTab] = useState('ALL'); // 'ALL' | 'COVERED' | 'NEARING' | 'OUT_OF_RANGE' | 'PORT_FULL' | 'NO_COORDS'
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStation, setSelectedStation] = useState('');
@@ -831,11 +831,11 @@ function QuickScanCoverageModal({
           }
         } else if (effectiveDist <= maxRadius) {
           status = 'NEARING';
-          statusLabel = 'Mendekati';
+          statusLabel = 'Toleransi';
           statusColor = 'amber';
         } else {
           status = 'OUT_OF_RANGE';
-          statusLabel = effectiveDist !== Infinity ? 'Jauh' : 'Tidak Tercover';
+          statusLabel = effectiveDist !== Infinity ? 'Di Luar Coverage' : 'Tidak Tercover';
           statusColor = 'rose';
         }
 
@@ -1034,12 +1034,12 @@ function QuickScanCoverageModal({
             {/* Radius Selector */}
             <div className="flex items-center gap-1 bg-white border border-slate-200 px-2 py-1 rounded-xl shadow-sm text-xs">
               <span className="text-[11px] font-bold text-slate-400 mr-1 hidden sm:inline">Radius Max:</span>
-              {[150, 300, 500].map(r => (
+              {[150, 200, 300, 500].map(r => (
                 <button
                   key={r}
                   type="button"
                   onClick={() => {
-                    setOptimalRadius(r === 150 ? 150 : r === 300 ? 150 : 300);
+                    setOptimalRadius(r === 500 ? 300 : 150);
                     setMaxRadius(r);
                   }}
                   className={`px-2 py-0.5 rounded-lg font-bold transition-all text-xs cursor-pointer ${maxRadius === r ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}
@@ -1113,24 +1113,24 @@ function QuickScanCoverageModal({
                 <span className="text-[9px] text-emerald-600 mt-0.5">Jarak &le; {optimalRadius}m &amp; Ada Port</span>
               </div>
 
-              {/* Card 3: Mendekati */}
+              {/* Card 3: Toleransi */}
               <div className="bg-amber-50/60 p-3 rounded-xl border border-amber-200 shadow-sm flex flex-col justify-between">
                 <span className="text-[11px] font-bold text-amber-800 flex items-center gap-1.5">
-                  <Icon name="alert-triangle" size={13} className="text-amber-600" /> Mendekati
+                  <Icon name="alert-triangle" size={13} className="text-amber-600" /> Toleransi
                 </span>
                 <div className="flex items-baseline justify-between mt-1">
                   <span className="text-xl font-black text-amber-700">{stats.nearing}</span>
                   <span className="text-[10px] text-amber-700 font-medium">Pelanggan</span>
                 </div>
                 <span className="text-[9px] text-amber-600 mt-0.5">
-                  {optimalRadius === maxRadius ? `Mode ketat (≤ ${maxRadius}m)` : `Jarak ${optimalRadius}m - ${maxRadius}m`}
+                  {optimalRadius === maxRadius ? `Mode ketat (≤ ${maxRadius}m)` : `Jarak ${optimalRadius + 1}m - ${maxRadius}m`}
                 </span>
               </div>
 
-              {/* Card 4: Luar Jangkauan */}
+              {/* Card 4: Di Luar Coverage */}
               <div className="bg-rose-50/60 p-3 rounded-xl border border-rose-200 shadow-sm flex flex-col justify-between">
                 <span className="text-[11px] font-bold text-rose-800 flex items-center gap-1.5">
-                  <Icon name="x-circle" size={13} className="text-rose-600" /> Luar Jangkauan
+                  <Icon name="x-circle" size={13} className="text-rose-600" /> Di Luar Coverage
                 </span>
                 <div className="flex items-baseline justify-between mt-1">
                   <span className="text-xl font-black text-rose-700">{stats.outOfRange}</span>
@@ -1190,7 +1190,7 @@ function QuickScanCoverageModal({
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${activeTab === 'NEARING' ? 'bg-amber-600 text-white shadow-sm' : 'bg-amber-50 text-amber-700 hover:bg-amber-100'}`}
                 >
                   <Icon name="alert-triangle" size={13} className={activeTab === 'NEARING' ? 'text-white' : 'text-amber-600'} />
-                  <span>Mendekati ({stats.nearing})</span>
+                  <span>Toleransi ({stats.nearing})</span>
                 </button>
                 <button
                   type="button"
@@ -1198,7 +1198,7 @@ function QuickScanCoverageModal({
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${activeTab === 'OUT_OF_RANGE' ? 'bg-rose-600 text-white shadow-sm' : 'bg-rose-50 text-rose-700 hover:bg-rose-100'}`}
                 >
                   <Icon name="x-circle" size={13} className={activeTab === 'OUT_OF_RANGE' ? 'text-white' : 'text-rose-600'} />
-                  <span>Luar Jangkauan ({stats.outOfRange})</span>
+                  <span>Di Luar Coverage ({stats.outOfRange})</span>
                 </button>
                 {stats.portFull > 0 && (
                   <button

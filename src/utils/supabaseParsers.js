@@ -30,6 +30,8 @@ const parseSupabaseDocument = (fields) => {
     tanggalKendala: fields.tanggal_kendala || "",
     petugasAktivasi: fields.petugas_aktivasi || "",
     petugasIkr: fields.petugas_ikr || "",
+    petugasEmail: fields.petugas_email || "",
+    petugasNik: fields.petugas_nik || "",
     reporterKendala: fields.reporter_kendala || "",
     kabelPrecon: fields.pemakaian_precon || fields.kabel_precon || fields.precon || "",
     snOnt: fields.sn_ont || fields.sn || "",

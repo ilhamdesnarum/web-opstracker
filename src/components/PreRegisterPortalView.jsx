@@ -427,11 +427,11 @@ function analyzePointCoverage(coords, indexedBoundaries, indexedOdps) {
     };
   }
 
-  // Kategori 3: ODP Jauh (151m - 300m)
-  if (nearestAvailableOdp && availDist <= 300) {
+  // Kategori 3: ODP Jauh (151m - 200m)
+  if (nearestAvailableOdp && availDist <= 200) {
     const odpCode = nearestAvailableOdp.kodeOdp || 'ODP';
     const stas = (nearestAvailableOdp.stasiun || '').toUpperCase();
-    const isNearEnough = availDist <= 300 && inBoundary;
+    const isNearEnough = availDist <= 200 && inBoundary;
     return {
       hasCoords: true,
       coords,
@@ -454,7 +454,7 @@ function analyzePointCoverage(coords, indexedBoundaries, indexedOdps) {
     };
   }
 
-  // Kategori 4: Masuk Poligon Boundary Pembangunan, tetapi ODP Terdekat > 300m
+  // Kategori 4: Masuk Poligon Boundary Pembangunan, tetapi ODP Terdekat > 200m
   if (inBoundary) {
     const odpCode = nearestOdp?.kodeOdp || 'ODP';
     const stas = (nearestOdp?.stasiun || '').toUpperCase();
@@ -478,7 +478,7 @@ function analyzePointCoverage(coords, indexedBoundaries, indexedOdps) {
     };
   }
 
-  // Kategori 5: Di Luar Boundary & ODP Terdekat > 300m
+  // Kategori 5: Di Luar Boundary & ODP Terdekat > 200m
   const odpCode = nearestOdp?.kodeOdp || '';
   const stas = (nearestOdp?.stasiun || '').toUpperCase();
   return {
@@ -2798,12 +2798,12 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
     });
 
     const rootSnippetText =
-      'Pin Hijau: Tercover ODP <= 150m | Pin Biru: ODP Jauh 151-300m | Pin Kuning: ODP Penuh <= 150m | Pin Ungu: Dalam Boundary / ODP > 300m | Pin Merah: Di Luar Boundary > 300m';
+      'Pin Hijau: Tercover ODP <= 150m | Pin Biru: ODP Jauh 151-200m | Pin Kuning: ODP Penuh <= 150m | Pin Ungu: Dalam Boundary / ODP > 200m | Pin Merah: Di Luar Boundary > 200m';
 
     const rootDescriptionHtml = `<![CDATA[
       <div style="font-family:Arial,sans-serif;font-size:12px;color:#1e293b;min-width:340px;max-width:460px;">
         <div style="font-weight:bold;font-size:14px;color:#1e3a8a;margin-bottom:4px;">${escapeXml(docTitle)}</div>
-        <div style="font-size:11px;color:#475569;margin-bottom:10px;">Pin Hijau: Tercover ODP &le; 150m | Pin Biru: ODP Jauh 151-300m | Pin Kuning: ODP Penuh &le; 150m | Pin Ungu: Dalam Boundary / ODP &gt; 300m | Pin Merah: Di Luar Boundary &gt; 300m</div>
+        <div style="font-size:11px;color:#475569;margin-bottom:10px;">Pin Hijau: Tercover ODP &le; 150m | Pin Biru: ODP Jauh 151-200m | Pin Kuning: ODP Penuh &le; 150m | Pin Ungu: Dalam Boundary / ODP &gt; 200m | Pin Merah: Di Luar Boundary &gt; 200m</div>
         <table style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:10px;" border="1" cellpadding="5" cellspacing="0" bordercolor="#cbd5e1">
           <tr style="background:#f1f5f9;font-weight:bold;">
             <td style="width:28%;">Warna Pin</td>
@@ -2817,7 +2817,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
           </tr>
           <tr>
             <td><b style="color:#1d4ed8;">Pin Biru</b></td>
-            <td>ODP Jauh 151-300m</td>
+            <td>ODP Jauh 151-200m</td>
             <td style="text-align:right;font-weight:bold;">${globalCatCounts.ODP_MEDIUM}</td>
           </tr>
           <tr>
@@ -2827,12 +2827,12 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
           </tr>
           <tr>
             <td><b style="color:#7e22ce;">Pin Ungu</b></td>
-            <td>Dalam Boundary / ODP &gt; 300m</td>
+            <td>Dalam Boundary / ODP &gt; 200m</td>
             <td style="text-align:right;font-weight:bold;">${globalCatCounts.IN_BOUNDARY_NO_ODP}</td>
           </tr>
           <tr>
             <td><b style="color:#be123c;">Pin Merah</b></td>
-            <td>Di Luar Boundary &gt; 300m</td>
+            <td>Di Luar Boundary &gt; 200m</td>
             <td style="text-align:right;font-weight:bold;">${globalCatCounts.OUT_OF_RADIUS}</td>
           </tr>
         </table>
@@ -3902,7 +3902,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
                   }`}
               >
                 <span className={`w-2 h-2 rounded-full ${coverageFilter === 'ODP_MEDIUM' ? 'bg-white' : 'bg-sky-500'}`}></span>
-                <span>ODP Jauh 151-300m ({coverageStats.ODP_MEDIUM})</span>
+                <span>ODP Jauh 151-200m ({coverageStats.ODP_MEDIUM})</span>
               </button>
 
               {coverageStats.ODP_FULL > 0 && (
@@ -3929,7 +3929,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
                     }`}
                 >
                   <span className={`w-2 h-2 rounded-full ${coverageFilter === 'IN_BOUNDARY_NO_ODP' ? 'bg-white' : 'bg-purple-500'}`}></span>
-                  <span>Dalam Boundary / ODP &gt; 300m ({coverageStats.IN_BOUNDARY_NO_ODP})</span>
+                  <span>Dalam Boundary / ODP &gt; 200m ({coverageStats.IN_BOUNDARY_NO_ODP})</span>
                 </button>
               )}
 
@@ -3942,7 +3942,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
                   }`}
               >
                 <span className={`w-2 h-2 rounded-full ${coverageFilter === 'OUT_OF_RADIUS' ? 'bg-white' : 'bg-rose-500'}`}></span>
-                <span>Di Luar Boundary &gt; 300m ({coverageStats.OUT_OF_RADIUS})</span>
+                <span>Di Luar Boundary &gt; 200m ({coverageStats.OUT_OF_RADIUS})</span>
               </button>
 
               <button

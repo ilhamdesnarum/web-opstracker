@@ -77,7 +77,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
   const [isDateTypeDropdownOpen, setIsDateTypeDropdownOpen] = useState(false);
 
   const [filterStation, setFilterStation] = useState(initialStationFilter);
-  const [filterSales, setFilterSales] = useState('');
+  const [filterSales, setFilterSales] = useState([]);
   const [filterPaket, setFilterPaket] = useState('');
   const [filterStatus, setFilterStatus] = useState(initialStatusFilter ? [initialStatusFilter] : []);
   const [dismantleWoFilter, setDismantleWoFilter] = useState('ALL'); // 'ALL' | 'WITH_WO' | 'WITHOUT_WO'
@@ -260,7 +260,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
   const [filterDateType, setFilterDateType] = useState('AUTO'); // 'AUTO' | 'AKTIVASI' | 'REGISTRASI' | 'IKR' | 'DISMANTLE'
 
   const [tempFilterStation, setTempFilterStation] = useState('');
-  const [tempFilterSales, setTempFilterSales] = useState('');
+  const [tempFilterSales, setTempFilterSales] = useState([]);
   const [tempFilterPaket, setTempFilterPaket] = useState('');
   const [tempFilterStatus, setTempFilterStatus] = useState([]);
   const [tempFilterStartDate, setTempFilterStartDate] = useState('');
@@ -627,14 +627,14 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
     }
 
     const normStation = filterStation ? String(filterStation).toLowerCase().trim() : '';
-    const normSales = filterSales ? String(filterSales).toLowerCase().trim() : '';
+    const normSalesSet = filterSales && filterSales.length > 0 ? new Set(filterSales.map(s => String(s).toLowerCase().trim()).filter(Boolean)) : null;
     const normPaket = filterPaket ? String(filterPaket).toLowerCase().trim() : '';
     const hasDateFilter = Boolean(filterStartDate || filterEndDate);
 
     for (let i = 0; i < indexedPelangganData.length; i++) {
       const item = indexedPelangganData[i];
       if (normStation && item._stasiunNorm !== normStation) continue;
-      if (normSales && item._salesNorm !== normSales) continue;
+      if (normSalesSet && !normSalesSet.has(item._salesNorm)) continue;
       if (normPaket) {
         if (normPaket === 'tanpa paket') {
           if (item._paketNorm) continue;
@@ -717,13 +717,13 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
     if (!indexedPelangganData || !filterStatus?.includes('SUSPEND')) return res;
 
     const normStation = filterStation ? String(filterStation).toLowerCase().trim() : '';
-    const normSales = filterSales ? String(filterSales).toLowerCase().trim() : '';
+    const normSalesSet = filterSales && filterSales.length > 0 ? new Set(filterSales.map(s => String(s).toLowerCase().trim()).filter(Boolean)) : null;
 
     for (let i = 0; i < indexedPelangganData.length; i++) {
       const item = indexedPelangganData[i];
       if (item._finalStatus !== 'SUSPEND') continue;
       if (normStation && item._stasiunNorm !== normStation) continue;
-      if (normSales && item._salesNorm !== normSales) continue;
+      if (normSalesSet && !normSalesSet.has(item._salesNorm)) continue;
 
       res.all++;
       const bc = getCustomerBroadcastSummary(item._custPhone);
@@ -745,13 +745,13 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
     if (!indexedPelangganData || !filterStatus?.includes('READY TO DISMANTLE')) return res;
 
     const normStation = filterStation ? String(filterStation).toLowerCase().trim() : '';
-    const normSales = filterSales ? String(filterSales).toLowerCase().trim() : '';
+    const normSalesSet = filterSales && filterSales.length > 0 ? new Set(filterSales.map(s => String(s).toLowerCase().trim()).filter(Boolean)) : null;
 
     for (let i = 0; i < indexedPelangganData.length; i++) {
       const item = indexedPelangganData[i];
       if (item._finalStatus !== 'READY TO DISMANTLE') continue;
       if (normStation && item._stasiunNorm !== normStation) continue;
-      if (normSales && item._salesNorm !== normSales) continue;
+      if (normSalesSet && !normSalesSet.has(item._salesNorm)) continue;
 
       res.all++;
       const bc = getCustomerBroadcastSummary(item._custPhone);
@@ -773,7 +773,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
     if (!indexedPelangganData || indexedPelangganData.length === 0) return [];
 
     const normStation = filterStation ? String(filterStation).toLowerCase().trim() : '';
-    const normSales = filterSales ? String(filterSales).toLowerCase().trim() : '';
+    const normSalesSet = filterSales && filterSales.length > 0 ? new Set(filterSales.map(s => String(s).toLowerCase().trim()).filter(Boolean)) : null;
     const normPaket = filterPaket ? String(filterPaket).toLowerCase().trim() : '';
     const cleanSearch = (deferredSearchTerm || '').toLowerCase().trim();
     const cleanSearchDigits = cleanSearch && /^[\d\s+\-()]+$/.test(cleanSearch) ? cleanSearch.replace(/\D/g, '') : '';
@@ -851,7 +851,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
       if (normStation && item._stasiunNorm !== normStation) continue;
 
       // 3. SALES FILTER (O(1) comparison)
-      if (normSales && item._salesNorm !== normSales) continue;
+      if (normSalesSet && !normSalesSet.has(item._salesNorm)) continue;
 
       // 3b. PAKET FILTER
       if (normPaket) {
@@ -1156,7 +1156,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
     return map;
   }, [currentData, parsedOdpsForCoverage]);
 
-  const activeFilterCount = (filterStation ? 1 : 0) + (filterSales ? 1 : 0) + (filterPaket ? 1 : 0) + (filterStatus && filterStatus.length > 0 ? 1 : 0) + (filterStartDate || filterEndDate ? 1 : 0);
+  const activeFilterCount = (filterStation ? 1 : 0) + (filterSales && filterSales.length > 0 ? 1 : 0) + (filterPaket ? 1 : 0) + (filterStatus && filterStatus.length > 0 ? 1 : 0) + (filterStartDate || filterEndDate ? 1 : 0);
   const isWaitingFilterActive = Boolean(
     Array.isArray(filterStatus) &&
     filterStatus.length === 1 &&
@@ -1530,11 +1530,11 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
           nameParts.push(customLabel);
         } else {
           if (filterStation) nameParts.push(String(filterStation).trim().replace(/\s+/g, '_'));
-          if (filterSales) nameParts.push(String(filterSales).trim().replace(/\s+/g, '_'));
+          if (filterSales && filterSales.length > 0) nameParts.push(filterSales.map(s => String(s).trim().replace(/\s+/g, '_')).join('_'));
           if (filterStatus && filterStatus.length > 0) nameParts.push(filterStatus.join('_').replace(/\s+/g, '-'));
           if (filterStartDate || filterEndDate) nameParts.push(`${filterStartDate || 'Awal'}_sd_${filterEndDate || 'Akhir'}`);
           if (searchTerm) nameParts.push('Search');
-          if (!filterStation && !filterSales && (!filterStatus || filterStatus.length === 0) && !filterStartDate && !filterEndDate && !searchTerm) {
+          if (!filterStation && (!filterSales || filterSales.length === 0) && (!filterStatus || filterStatus.length === 0) && !filterStartDate && !filterEndDate && !searchTerm) {
             nameParts = ['Data_Semua_Pelanggan'];
           }
         }
@@ -2029,14 +2029,14 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                     type="button"
                     onClick={() => {
                       setTempFilterStation('');
-                      setTempFilterSales('');
+                      setTempFilterSales([]);
                       setTempFilterPaket('');
                       setTempFilterStatus([]);
                       setTempFilterStartDate('');
                       setTempFilterEndDate('');
                       setTempFilterDateType('AUTO');
                       setFilterStation('');
-                      setFilterSales('');
+                      setFilterSales([]);
                       setFilterPaket('');
                       setFilterStatus([]);
                       setFilterStartDate('');
@@ -2072,7 +2072,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                         onClose={() => setIsStationDropdownOpen(false)}
                         onSelect={(st) => {
                           setTempFilterStation(st);
-                          setTempFilterSales('');
+                          setTempFilterSales([]);
                         }}
                       />
                     </div>
@@ -2095,6 +2095,8 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                         allLabel="Semua Sales"
                         searchPlaceholder="Ketik nama sales..."
                         emptyMessage={`Tidak ada data sales ${tempFilterStation ? `di ${tempFilterStation}` : ''}`}
+                        multiSelect={true}
+                        multiLabel="Sales Terpilih"
                         isOpen={isSalesDropdownOpen}
                         onOpen={() => {
                           setIsSalesDropdownOpen(true);
@@ -2166,7 +2168,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                                   }
                                 }
                               }}
-                              className={`px-3 sm:px-4 py-1.5 sm:py-2.5 text-[11px] sm:text-sm cursor-pointer transition-colors flex items-center ${(opt.val === '' && tempFilterStatus.length === 0) || tempFilterStatus.includes(opt.val) ? 'bg-blue-50 text-blue-600 font-bold' : 'text-slate-600 hover:bg-slate-50'}`}
+                              className={`px-3 sm:px-3.5 py-2 text-[11px] sm:text-xs cursor-pointer transition-colors flex items-center ${(opt.val === '' && tempFilterStatus.length === 0) || tempFilterStatus.includes(opt.val) ? 'bg-blue-50 text-blue-600 font-bold' : 'text-slate-600 hover:bg-slate-50'}`}
                             >
                               {opt.label}
                               {((opt.val === '' && tempFilterStatus.length === 0) || tempFilterStatus.includes(opt.val)) && <Icon name="check" size={12} className="ml-auto sm:w-3.5 sm:h-3.5" />}
@@ -2221,7 +2223,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                                 setTempFilterDateType(opt.val);
                                 setIsDateTypeDropdownOpen(false);
                               }}
-                              className={`px-3 sm:px-4 py-1.5 sm:py-2.5 text-[11px] sm:text-sm cursor-pointer transition-colors flex items-center ${tempFilterDateType === opt.val ? 'bg-blue-50 text-blue-600 font-bold' : 'text-slate-600 hover:bg-slate-50'}`}
+                              className={`px-3 sm:px-3.5 py-2 text-[11px] sm:text-xs cursor-pointer transition-colors flex items-center ${tempFilterDateType === opt.val ? 'bg-blue-50 text-blue-600 font-bold' : 'text-slate-600 hover:bg-slate-50'}`}
                             >
                               <span className="truncate">{opt.label}</span>
                               {tempFilterDateType === opt.val && <Icon name="check" size={12} className="ml-auto sm:w-3.5 sm:h-3.5 shrink-0" />}
