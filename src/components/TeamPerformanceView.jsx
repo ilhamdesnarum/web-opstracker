@@ -1948,7 +1948,7 @@ export default function TeamPerformanceView({
 
                               {/* TIM TEKNISI - USERNAME TEKNISI */}
                               <td className="px-2.5 py-2 border-r border-slate-100">
-                                <div className="flex items-center gap-1.5 flex-wrap">
+                                <div className="flex items-center gap-1.5 flex-wrap min-h-[21px]">
                                   <span className="font-semibold text-slate-800 text-[11.5px] uppercase tracking-tight break-words" title={tm.nama}>
                                     {tm.nama}
                                   </span>
@@ -1987,7 +1987,7 @@ export default function TeamPerformanceView({
                                     {m.totalWO}
                                   </button>
                                 ) : (
-                                  <span className="text-slate-300 font-normal">-</span>
+                                  <span className="inline-flex items-center justify-center min-w-[22px] h-5 text-slate-300 font-normal">-</span>
                                 )}
                               </td>
 
@@ -2013,7 +2013,7 @@ export default function TeamPerformanceView({
                                     {m.pending}
                                   </span>
                                 ) : (
-                                  <span className="text-slate-300 font-normal">-</span>
+                                  <span className="inline-flex items-center justify-center min-w-[22px] h-5 text-slate-300 font-normal">-</span>
                                 )}
                               </td>
 
@@ -2024,7 +2024,7 @@ export default function TeamPerformanceView({
                                     {m.kendala}
                                   </span>
                                 ) : (
-                                  <span className="text-slate-300 font-normal">-</span>
+                                  <span className="inline-flex items-center justify-center min-w-[22px] h-5 text-slate-300 font-normal">-</span>
                                 )}
                               </td>
 
@@ -2035,7 +2035,7 @@ export default function TeamPerformanceView({
                                     {m.outstanding}
                                   </span>
                                 ) : (
-                                  <span className="text-slate-300 font-normal">-</span>
+                                  <span className="inline-flex items-center justify-center min-w-[22px] h-5 text-slate-300 font-normal">-</span>
                                 )}
                               </td>
 
