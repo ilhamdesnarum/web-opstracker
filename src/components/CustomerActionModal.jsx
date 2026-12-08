@@ -563,14 +563,17 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
     if (matches.length > 0) {
       return matches.find(t => Boolean(t.chatId || t.chat_id)) || matches[0];
     }
-    // Fallback: pencocokan parsial jika ada perbedaan nama panggilan atau format username
+    // Fallback: pencocokan parsial berdasarkan kata utuh agar tidak salah cocokkan substring (mis. "setyo" vs "prasetyo")
+    const firstWordRegex = firstWord.length >= 3
+      ? new RegExp(`\\b${firstWord.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')
+      : null;
     const partialMatches = effectivePetugasList.filter(t => {
       const tNama = String(t.nama || '').toLowerCase();
       const tUser = String(t.username || '').replace(/^@/, '').toLowerCase();
       return (
         (tNama && cleanP && (tNama.includes(cleanP) || cleanP.includes(tNama))) ||
         (tUser && cleanP && (tUser.includes(cleanP) || cleanP.includes(tUser))) ||
-        (firstWord.length >= 3 && (tNama.includes(firstWord) || tUser.includes(firstWord)))
+        (firstWordRegex && (firstWordRegex.test(tNama) || firstWordRegex.test(tUser)))
       );
     });
     if (partialMatches.length > 0) {

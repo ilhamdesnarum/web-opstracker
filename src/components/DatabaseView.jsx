@@ -2818,13 +2818,26 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                 {(() => {
                   const activeDispatch = item.activeWo || (activeWoMap && activeWoMap.get(String(item.idPelanggan || '').trim().toUpperCase()));
                   if (activeDispatch) {
-                    const techUsername = activeDispatch.username || (activeDispatch.petugas?.startsWith('@') ? activeDispatch.petugas : `@${activeDispatch.petugas}`);
+                    const rawTech = String(activeDispatch.petugas || activeDispatch.username || '').trim();
+                    const techLabel = rawTech ? (rawTech.includes(' ') ? rawTech.replace(/^@/, '') : rawTech) : '-';
+                    const confirmMatch = String(activeDispatch.catatan || activeDispatch.catatan_kendala || '').match(/\[Terkonfirmasi\s*[:•\-]\s*([^\]]+)\]/i);
+                    const rawConfirm = confirmMatch ? confirmMatch[1].trim() : '';
+                    const confirmedSchedule = rawConfirm
+                      ? rawConfirm.replace(/\s*•\s*Jam\s*/gi, ' - ').replace(/\s*•\s*/g, ' - ').replace(/\b(\d{1,2}:\d{2})$/, '$1 WIB')
+                      : '';
                     const badgeProps = getWoDispatchBadgeProps(activeDispatch, item);
                     if (badgeProps) {
                       return (
-                        <div className={`flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded ml-6 w-fit shadow-2xs border ${badgeProps.badgeClass}`} title={badgeProps.title}>
-                          <Icon name={badgeProps.icon} size={10} className={`${badgeProps.iconClass} shrink-0`} />
-                          <span>WO: {techUsername}</span>
+                        <div className="flex flex-col gap-1 ml-6">
+                          <div className={`inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-md w-fit border ${badgeProps.badgeClass}`} title={badgeProps.title}>
+                            <span>WO: {techLabel}</span>
+                          </div>
+                          {confirmedSchedule && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200/80 w-fit" title={`Jadwal terkonfirmasi: ${confirmedSchedule}`}>
+                              <Icon name="check" size={10} className="text-emerald-600 shrink-0" />
+                              <span><strong className="font-bold">Terkonfirmasi:</strong> <span className="font-medium">{confirmedSchedule}</span></span>
+                            </span>
+                          )}
                         </div>
                       );
                     }
@@ -3372,7 +3385,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                     </td>
 
                     {/* 5. SALES & IKR */}
-                    <td className="px-4 py-3 min-w-[145px] max-w-[190px] align-top">
+                    <td className="px-4 py-3 min-w-[165px] max-w-[230px] align-top">
                       <div className="flex flex-col gap-0.5 text-[11px] leading-snug">
                         <div className="truncate" title={item.stasiun}>
                           <span className="text-slate-400">Stasiun: </span>
@@ -3384,10 +3397,41 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                             {(item.namaSales === '-' || item.namaSales === 'Daftar Mandiri') ? 'Daftar Mandiri' : (item.namaSales || '-')}
                           </span>
                         </div>
-                        <div className="truncate" title={item.ikrPartner || '-'}>
-                          <span className="text-slate-400">IKR: </span>
-                          <span className="text-slate-700 font-medium">{item.ikrPartner || '-'}</span>
-                        </div>
+                        {(() => {
+                          const activeDispatch = item.activeWo || (activeWoMap && activeWoMap.get(String(item.idPelanggan || '').trim().toUpperCase()));
+                          const badgeProps = activeDispatch ? getWoDispatchBadgeProps(activeDispatch, item) : null;
+                          if (badgeProps) {
+                            const rawTech = String(activeDispatch.petugas || activeDispatch.username || '').trim();
+                            const techLabel = rawTech ? (rawTech.includes(' ') ? rawTech.replace(/^@/, '') : rawTech) : '-';
+                            const confirmMatch = String(activeDispatch.catatan || activeDispatch.catatan_kendala || '').match(/\[Terkonfirmasi\s*[:•\-]\s*([^\]]+)\]/i);
+                            const rawConfirm = confirmMatch ? confirmMatch[1].trim() : '';
+                            const confirmedSchedule = rawConfirm
+                              ? rawConfirm.replace(/\s*•\s*Jam\s*/gi, ' - ').replace(/\s*•\s*/g, ' - ').replace(/\b(\d{1,2}:\d{2})$/, '$1 WIB')
+                              : '';
+                            return (
+                              <div className="mt-0.5 flex flex-col gap-1">
+                                <div className="flex items-center gap-1 flex-wrap">
+                                  <span className="text-slate-400">IKR:</span>
+                                  <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold border ${badgeProps.badgeClass}`} title={badgeProps.title}>
+                                    <span>WO: {techLabel}</span>
+                                  </span>
+                                </div>
+                                {confirmedSchedule && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200/80 w-fit" title={`Jadwal terkonfirmasi: ${confirmedSchedule}`}>
+                                    <Icon name="check" size={10} className="text-emerald-600 shrink-0" />
+                                    <span><strong className="font-bold">Terkonfirmasi:</strong> <span className="font-medium">{confirmedSchedule}</span></span>
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          }
+                          return (
+                            <div className="truncate" title={item.ikrPartner || '-'}>
+                              <span className="text-slate-400">IKR: </span>
+                              <span className="text-slate-700 font-medium">{item.ikrPartner || '-'}</span>
+                            </div>
+                          );
+                        })()}
                       </div>
                     </td>
                     <td className="px-4 py-3 min-w-[210px] max-w-[270px] align-top">
@@ -3409,21 +3453,6 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                               {item.telatBayarHari} Hari
                             </span>
                           )}
-
-                          {/* ACTIVE WO DISPATCH */}
-                          {(() => {
-                            const activeDispatch = item.activeWo || (activeWoMap && activeWoMap.get(String(item.idPelanggan || '').trim().toUpperCase()));
-                            if (!activeDispatch) return null;
-                            const techUsername = activeDispatch.username || (activeDispatch.petugas?.startsWith('@') ? activeDispatch.petugas : `@${activeDispatch.petugas}`);
-                            const badgeProps = getWoDispatchBadgeProps(activeDispatch, item);
-                            if (!badgeProps) return null;
-                            return (
-                              <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-semibold border ${badgeProps.badgeClass}`} title={badgeProps.title}>
-                                <Icon name={badgeProps.icon} size={9} className={`${badgeProps.iconClass} shrink-0`} />
-                                <span className="truncate max-w-[100px]">WO: {techUsername}</span>
-                              </span>
-                            );
-                          })()}
                         </div>
 
                         {/* BARIS 2: KETERANGAN BERSIH (TANPA KOTAK CARD & TANPA ODP) */}
