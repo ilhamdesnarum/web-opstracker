@@ -1,7 +1,8 @@
-import React, { useState, useMemo, useDeferredValue } from 'react';
+import React, { useState, useEffect, useMemo, useDeferredValue } from 'react';
 import Icon from './Icon';
 import CustomerActionModal from './CustomerActionModal';
 import { CustomerCoverageModal } from './CoverageModals';
+import { supabase } from '../supabaseClient';
 import {
   toProperCase,
   getGlobalStatusStr,
@@ -81,6 +82,34 @@ export default function WorkOrderView({
   const [selectedCustomerForCoverage, setSelectedCustomerForCoverage] = useState(null);
   const [copiedId, setCopiedId] = useState('');
   const [copiedSummary, setCopiedSummary] = useState(false);
+  const [waitingActivityMap, setWaitingActivityMap] = useState(() => new Map());
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadWaitingActivity = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('activity_logs')
+          .select('created_at,username,user_name,action,metadata')
+          .in('action', ['UPDATE_PELANGGAN', 'TAMBAH_PELANGGAN'])
+          .order('created_at', { ascending: false })
+          .limit(500);
+        if (cancelled || error || !Array.isArray(data)) return;
+        const map = new Map();
+        for (const row of data) {
+          const idPel = String(row?.metadata?.idPelanggan || '').trim().toUpperCase();
+          if (!idPel || map.has(idPel)) continue;
+          const actorName = String(row.user_name || row.username || '').trim();
+          if (actorName || row.created_at) {
+            map.set(idPel, { user: actorName || '-', date: row.created_at || '' });
+          }
+        }
+        setWaitingActivityMap(map);
+      } catch (_e) {}
+    };
+    loadWaitingActivity();
+    return () => { cancelled = true; };
+  }, [pelangganData]);
 
   const todayYMD = useMemo(() => {
     const d = new Date();
@@ -741,8 +770,13 @@ export default function WorkOrderView({
                             ? 'bg-[#8657f1] text-white border-transparent'
                             : 'bg-[#0070d2] text-white border-transparent');
 
-                      const metaUser = item.petugasIkr || item.petugasAktivasi || item.reporterPending || item.reporterKendala || '';
-                      const metaDate = formatDateDisplay(item.updatedAt || item.createdAt || '');
+                      const actLog = waitingActivityMap.get(String(item.idPelanggan || '').trim().toUpperCase());
+                      const metaUser = statusStr === 'PENDING'
+                        ? (item.reporterPending || item.reporter_pending || actLog?.user || '-')
+                        : statusStr === 'KENDALA'
+                          ? (item.reporterKendala || item.reporter_kendala || actLog?.user || '-')
+                          : (actLog?.user || item.petugasIkr || item.petugasAktivasi || item.reporterPending || item.reporterKendala || '-');
+                      const metaDate = formatDateDisplay(actLog?.date || item.updatedAt || item.createdAt || '');
 
                       return (
                         <tr key={item.idPelanggan || idx} className="hover:bg-slate-50 transition-colors">
