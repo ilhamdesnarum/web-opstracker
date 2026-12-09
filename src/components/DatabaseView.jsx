@@ -11,7 +11,7 @@ import SearchableFilterDropdown from './SearchableFilterDropdown';
 import { supabase } from '../supabaseClient';
 import { getCachedData } from '../utils/cacheManager';
 import { toProperCase, cleanOdpStr, formatDateDisplay, standardizeDate, getWoDispatchBadgeProps, getWoActionProps, getWoDismantleInfo } from '../utils';
-import { getGlobalStatusStr, extractKendalaData, extractPendingData, extractDismantleData, extractSuspendData, getExpDateDisplay } from '../utils/customerHelpers';
+import { getGlobalStatusStr, extractKendalaData, extractPendingData, extractDismantleData, extractSuspendData, getExpDateDisplay, buildCustomerWaLink } from '../utils/customerHelpers';
 import { syncDismantlingFast } from '../services/partnerDismantleService';
 import { syncCanceledCustomersFast } from '../services/partnerCancelService';
 import { syncSuspendCustomersFast } from '../services/partnerSuspendService';
@@ -2516,12 +2516,10 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
               statusColor = "bg-slate-100 text-slate-500 border-slate-300 opacity-80 line-through";
             }
 
-            let waLink = "";
-            if (item.nomorHp) {
-              let no = String(item.nomorHp).replace(/\D/g, '');
-              if (no.startsWith('0')) no = '62' + no.substring(1);
-              waLink = `https://wa.me/${no}`;
-            }
+            const activeDispatchForWa = item.activeWo || (activeWoMap && activeWoMap.get(String(item.idPelanggan || '').trim().toUpperCase()));
+            const confirmMatchForWa = String(activeDispatchForWa?.catatan || item.catatanWaiting || item.catatan || '').match(/\[Terkonfirmasi\s*[:•\-]\s*([^\]]+)\]/i);
+            const confirmedLabelForWa = confirmMatchForWa ? confirmMatchForWa[1].trim().replace(/\s*•\s*Jam\s*/gi, ' - ').replace(/\s*•\s*/g, ' - ').replace(/\b(\d{1,2}:\d{2})$/, '$1 WIB') : '';
+            const waLink = buildCustomerWaLink(item, displayStatusStr, currentUser, confirmedLabelForWa);
 
             const isSelected = selectedIds.includes(item.idPelanggan);
 
@@ -3136,12 +3134,10 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                   statusColor = "bg-slate-100 text-slate-500 border-slate-300 opacity-80 line-through";
                 }
 
-                let waLink = "";
-                if (item.nomorHp) {
-                  let no = String(item.nomorHp).replace(/\D/g, '');
-                  if (no.startsWith('0')) no = '62' + no.substring(1);
-                  waLink = `https://wa.me/${no}`;
-                }
+                const activeDispatchForWa = item.activeWo || (activeWoMap && activeWoMap.get(String(item.idPelanggan || '').trim().toUpperCase()));
+                const confirmMatchForWa = String(activeDispatchForWa?.catatan || item.catatanWaiting || item.catatan || '').match(/\[Terkonfirmasi\s*[:•\-]\s*([^\]]+)\]/i);
+                const confirmedLabelForWa = confirmMatchForWa ? confirmMatchForWa[1].trim().replace(/\s*•\s*Jam\s*/gi, ' - ').replace(/\s*•\s*/g, ' - ').replace(/\b(\d{1,2}:\d{2})$/, '$1 WIB') : '';
+                const waLink = buildCustomerWaLink(item, displayStatusStr, currentUser, confirmedLabelForWa);
 
                 const isSelected = selectedIds.includes(item.idPelanggan);
 

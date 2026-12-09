@@ -10,7 +10,7 @@ import {
   cleanOdpStr,
   formatDateDisplay
 } from '../utils';
-import { getExpDateDisplay } from '../utils/customerHelpers';
+import { getExpDateDisplay, buildCustomerWaLink } from '../utils/customerHelpers';
 
 const getStatusBadgeColor = (statusStr) => {
   const s = String(statusStr || '').toUpperCase();
@@ -748,8 +748,7 @@ export default function WorkOrderView({
                     {filteredItems.map(({ item, statusStr, activeDispatch, isAssigned, techLabel, confirmed, scheduleTag, daysDiff, cleanNote }, idx) => {
                       const statusColor = getStatusBadgeColor(statusStr);
                       const badgeProps = activeDispatch ? getWoDispatchBadgeProps(activeDispatch, item) : null;
-                      const cleanHp = String(item.nomorHp || '').replace(/\D/g, '');
-                      const waUrl = cleanHp ? `https://wa.me/${cleanHp.startsWith('0') ? '62' + cleanHp.slice(1) : cleanHp}` : '';
+                      const waUrl = buildCustomerWaLink(item, statusStr, currentUser, confirmed?.label || '');
                       const tglReg = formatDateDisplay(item.tanggalRegistrasi || item.createdAt || '');
                       const hasCoords = Boolean(item.latitude && item.longitude);
                       const latLongStr = hasCoords ? `${String(item.latitude).trim()}, ${String(item.longitude).trim()}` : '';

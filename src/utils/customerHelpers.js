@@ -250,6 +250,51 @@ const getGlobalStatusStr = (item) => {
   return "WAITING";
 };
 
+const buildCustomerWaLink = (item, statusStr = '', currentUser = null, confirmedLabel = '') => {
+  const rawHp = String(item?.nomorHp || item?.nomor_hp || '').replace(/\D/g, '');
+  if (!rawHp) return '';
+  const waPhone = rawHp.startsWith('0') ? `62${rawHp.slice(1)}` : rawHp;
+
+  const hour = new Date().getHours();
+  const greeting = hour >= 4 && hour < 11
+    ? 'Selamat Pagi'
+    : hour >= 11 && hour < 15
+      ? 'Selamat Siang'
+      : hour >= 15 && hour < 18
+        ? 'Selamat Sore'
+        : 'Selamat Malam';
+
+  const rawCustName = String(item?.namaPelanggan || '').trim();
+  const custName = rawCustName ? toProperCase(rawCustName) : 'Pelanggan';
+  const custId = String(item?.idPelanggan || '').trim() || '-';
+  const rawSender = String(currentUser?.nama || currentUser?.name || currentUser?.full_name || currentUser?.username || '').trim();
+  const intro = (rawSender && rawSender.toLowerCase() !== 'superuser')
+    ? `Perkenalkan, saya ${toProperCase(rawSender)} dari tim Starlite.`
+    : 'Perkenalkan, kami dari tim Starlite.';
+
+  const s = String(statusStr || getGlobalStatusStr(item || {})).toUpperCase();
+  let body = '';
+
+  if (confirmedLabel && (s === 'WAITING' || s === 'PENDING')) {
+    body = `Kami ingin mengonfirmasi kembali jadwal pemasangan layanan internet Starlite (ID Pelanggan: ${custId}) pada ${confirmedLabel}. Mohon kesediaannya menginformasikan apakah Bapak/Ibu berada di lokasi pada jadwal tersebut agar tim teknisi kami dapat hadir tepat waktu. Terima kasih.`;
+  } else if (s === 'WAITING') {
+    body = `Kami ingin mengonfirmasi jadwal pemasangan layanan internet Starlite (ID Pelanggan: ${custId}). Mohon informasinya, hari dan jam berapa Bapak/Ibu berkenan dan berada di lokasi untuk proses pemasangan agar dapat segera kami jadwalkan. Terima kasih.`;
+  } else if (s === 'PENDING') {
+    body = `Menindaklanjuti penjadwalan ulang pemasangan layanan internet Starlite (ID Pelanggan: ${custId}). Mohon informasinya, hari dan jam berapa Bapak/Ibu berkenan dan berada di lokasi agar pemasangan dapat segera kami jadwalkan kembali. Terima kasih.`;
+  } else if (s.includes('KENDALA')) {
+    body = `Terkait pemasangan layanan internet Starlite (ID Pelanggan: ${custId}), kami ingin berkoordinasi mengenai kendala di lokasi sebelumnya agar dapat segera kami tindak lanjuti. Mohon kesediaannya untuk kami konfirmasi lebih lanjut. Terima kasih.`;
+  } else if (s === 'SUSPEND' || s.includes('DISMANTLE')) {
+    body = `Kami ingin menginformasikan terkait status layanan internet Starlite (ID Pelanggan: ${custId}) yang saat ini sedang isolir/nonaktif sementara. Mohon informasinya apakah layanan masih berkenan dilanjutkan atau ada kendala dalam proses pembayaran. Terima kasih.`;
+  } else if (s.includes('AKTIF') || s === 'DONE') {
+    body = `Kami ingin menyapa Bapak/Ibu terkait layanan internet Starlite (ID Pelanggan: ${custId}). Apakah koneksi internet saat ini berjalan lancar atau ada kendala yang perlu kami bantu? Terima kasih.`;
+  } else {
+    body = `Kami ingin mengonfirmasi terkait layanan internet Starlite (ID Pelanggan: ${custId}). Terima kasih.`;
+  }
+
+  const text = `${greeting} Bapak/Ibu ${custName}, ${intro} ${body}`;
+  return `https://wa.me/${waPhone}?text=${encodeURIComponent(text)}`;
+};
+
 export {
   standardizeDate,
   formatDateDisplay,
@@ -260,5 +305,6 @@ export {
   cleanDbDate,
   extractSuspendData,
   extractDismantleData,
-  getGlobalStatusStr
+  getGlobalStatusStr,
+  buildCustomerWaLink
 };
