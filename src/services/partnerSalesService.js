@@ -367,47 +367,57 @@ export async function syncSalesFromPartnerApi({
     if (onProgress) onProgress(`Memperbarui ${updates.length} sales & IKR partner ke database...`);
 
     // 4. Batch Upsert ke Supabase menggunakan resolution=merge-duplicates (Sangat cepat & aman)
+    // Kelompokkan berdasarkan kombinasi key agar setiap batch memiliki key identik (hindari HTTP 400 PGRST102)
     const CHUNK_SIZE = 50;
     let successCount = 0;
 
-    for (let i = 0; i < updates.length; i += CHUNK_SIZE) {
-      const chunk = updates.slice(i, i + CHUNK_SIZE);
-      let res = await fetch(`${SUPABASE_URL}/rest/v1/data_pelanggan`, {
-        method: 'POST',
-        headers: {
-          'apikey': SUPABASE_KEY,
-          'Authorization': `Bearer ${SUPABASE_KEY}`,
-          'Content-Type': 'application/json',
-          'Prefer': 'resolution=merge-duplicates'
-        },
-        body: JSON.stringify(chunk)
-      });
+    const groupedByShape = new Map();
+    updates.forEach(item => {
+      const shapeKey = Object.keys(item).sort().join(',');
+      if (!groupedByShape.has(shapeKey)) groupedByShape.set(shapeKey, []);
+      groupedByShape.get(shapeKey).push(item);
+    });
 
-      if (res.ok) {
-        successCount += chunk.length;
-      } else {
-        const errText = await res.text();
-        console.warn('[SALES/IKR SYNC] Gagal update batch Supabase:', errText);
-        // Fallback jika kolom ikr_partner belum ditambahkan di database
-        if (errText.includes('ikr_partner') || errText.includes('PGRST204')) {
-          const fallbackChunk = chunk.map(item => {
-            const copy = { ...item };
-            delete copy.ikr_partner;
-            return copy;
-          }).filter(item => Object.keys(item).length > 1);
+    for (const groupItems of groupedByShape.values()) {
+      for (let i = 0; i < groupItems.length; i += CHUNK_SIZE) {
+        const chunk = groupItems.slice(i, i + CHUNK_SIZE);
+        let res = await fetch(`${SUPABASE_URL}/rest/v1/data_pelanggan`, {
+          method: 'POST',
+          headers: {
+            'apikey': SUPABASE_KEY,
+            'Authorization': `Bearer ${SUPABASE_KEY}`,
+            'Content-Type': 'application/json',
+            'Prefer': 'resolution=merge-duplicates'
+          },
+          body: JSON.stringify(chunk)
+        });
 
-          if (fallbackChunk.length > 0) {
-            const fallbackRes = await fetch(`${SUPABASE_URL}/rest/v1/data_pelanggan`, {
-              method: 'POST',
-              headers: {
-                'apikey': SUPABASE_KEY,
-                'Authorization': `Bearer ${SUPABASE_KEY}`,
-                'Content-Type': 'application/json',
-                'Prefer': 'resolution=merge-duplicates'
-              },
-              body: JSON.stringify(fallbackChunk)
-            });
-            if (fallbackRes.ok) successCount += fallbackChunk.length;
+        if (res.ok) {
+          successCount += chunk.length;
+        } else {
+          const errText = await res.text();
+          console.warn('[SALES/IKR SYNC] Gagal update batch Supabase:', errText);
+          // Fallback jika kolom ikr_partner belum ditambahkan di database
+          if (errText.includes('ikr_partner') || errText.includes('PGRST204')) {
+            const fallbackChunk = chunk.map(item => {
+              const copy = { ...item };
+              delete copy.ikr_partner;
+              return copy;
+            }).filter(item => Object.keys(item).length > 1);
+
+            if (fallbackChunk.length > 0) {
+              const fallbackRes = await fetch(`${SUPABASE_URL}/rest/v1/data_pelanggan`, {
+                method: 'POST',
+                headers: {
+                  'apikey': SUPABASE_KEY,
+                  'Authorization': `Bearer ${SUPABASE_KEY}`,
+                  'Content-Type': 'application/json',
+                  'Prefer': 'resolution=merge-duplicates'
+                },
+                body: JSON.stringify(fallbackChunk)
+              });
+              if (fallbackRes.ok) successCount += fallbackChunk.length;
+            }
           }
         }
       }

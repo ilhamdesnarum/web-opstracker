@@ -20,6 +20,7 @@ import { fetchAllOspTickets } from './services/ospTicketService.js';
 import LoginView from './components/LoginView';
 import DashboardView from './components/DashboardView';
 import DatabaseView from './components/DatabaseView';
+import WorkOrderView from './components/WorkOrderView';
 import { OverviewView } from './components/OverviewView.jsx';
 import OkupansiView from './components/OkupansiView';
 import DataGangguanView from './components/DataGangguanView';
@@ -159,6 +160,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
     'performansi': '/performansi',
     'overview': '/overview',
     'database': '/data-pelanggan',
+    'work-order': '/data-work-order',
     'peta-pelanggan': '/peta-pelanggan',
     'okupansi': '/data-okupansi',
     'gangguan': '/data-gangguan',
@@ -174,6 +176,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
     ...Object.fromEntries(Object.entries(tabToPath).map(([k, v]) => [v, k])),
     '/pre_register': 'pre-register',
     '/pre-register': 'pre-register',
+    '/data_work_order': 'work-order',
     '/user-management': 'user-management',
     '/user_management': 'user-management',
     '/management-user': 'user-management'
@@ -889,19 +892,19 @@ function App({ currentUser: propCurrentUser, onLogout }) {
             try {
               return await fetchAllSupabaseData('data_pelanggan', pelangganColumnsWithSuspend, 'id_pelanggan');
             } catch (_errSuspend) {
-            try {
-              return await fetchAllSupabaseData('data_pelanggan', pelangganColumnsWithIkrPartner, 'id_pelanggan');
-            } catch (_errIkr) {
               try {
-                return await fetchAllSupabaseData('data_pelanggan', pelangganColumnsWithDismantle, 'id_pelanggan');
-              } catch (colErr) {
+                return await fetchAllSupabaseData('data_pelanggan', pelangganColumnsWithIkrPartner, 'id_pelanggan');
+              } catch (_errIkr) {
                 try {
-                  return await fetchAllSupabaseData('data_pelanggan', pelangganColumnsWithPending, 'id_pelanggan');
-                } catch (_e) {
-                  return await fetchAllSupabaseData('data_pelanggan', pelangganColumnsBase, 'id_pelanggan');
+                  return await fetchAllSupabaseData('data_pelanggan', pelangganColumnsWithDismantle, 'id_pelanggan');
+                } catch (colErr) {
+                  try {
+                    return await fetchAllSupabaseData('data_pelanggan', pelangganColumnsWithPending, 'id_pelanggan');
+                  } catch (_e) {
+                    return await fetchAllSupabaseData('data_pelanggan', pelangganColumnsBase, 'id_pelanggan');
+                  }
                 }
               }
-            }
             }
           }
         };
@@ -1678,6 +1681,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
             { id: 'performansi', icon: 'bar-chart-2', label: 'Performansi' },
             { id: 'overview', icon: 'line-chart', label: 'Overview' },
             { id: 'database', icon: 'database', label: 'Data Pelanggan' },
+            { id: 'work-order', icon: 'clipboard-check', label: 'Data Work Order' },
             { id: 'peta-pelanggan', icon: 'map-pin', label: 'Peta Pelanggan' },
             { id: 'okupansi', icon: 'server', label: 'Data Okupansi' },
             { id: 'gangguan', icon: 'headset', label: 'Data Gangguan' },
@@ -1698,11 +1702,10 @@ function App({ currentUser: propCurrentUser, onLogout }) {
                   setInitialDatabaseStationFilter('');
                   if (window.innerWidth < 1024) setIsSidebarOpen(false);
                 }}
-                className={`w-full flex items-center py-2.5 px-3 rounded-lg transition-[background-color,color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group relative cursor-pointer ${
-                  !isSidebarOpen ? 'lg:justify-center lg:px-0' : ''
-                } ${isActive
-                  ? 'bg-[#2554C7] text-white font-semibold'
-                  : 'text-blue-100/85 hover:text-white hover:bg-white/[0.08] font-medium'
+                className={`w-full flex items-center py-2.5 px-3 rounded-lg transition-[background-color,color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group relative cursor-pointer ${!isSidebarOpen ? 'lg:justify-center lg:px-0' : ''
+                  } ${isActive
+                    ? 'bg-[#2554C7] text-white font-semibold'
+                    : 'text-blue-100/85 hover:text-white hover:bg-white/[0.08] font-medium'
                   }`}
                 title={item.label}
               >
@@ -1792,6 +1795,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
                 {activeTab === 'performansi' && 'Performansi & Aktivasi Homeconnect'}
                 {activeTab === 'overview' && 'Analisis Tren & Pipeline'}
                 {activeTab === 'database' && 'Database & Manajemen Pelanggan'}
+                {activeTab === 'work-order' && 'Data Work Order Terkonfirmasi'}
                 {activeTab === 'peta-pelanggan' && 'Visualisasi Sebaran Pelanggan'}
                 {activeTab === 'okupansi' && 'Data Okupansi ODC & ODP'}
                 {activeTab === 'gangguan' && 'Data Gangguan & Tiket Visit'}
@@ -2032,7 +2036,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
         )}
 
         {/* WADAH UTAMA KONTEN */}
-        <div className={`flex-1 w-full ${activeTab === 'aidece' ? 'p-0 overflow-hidden flex flex-col' : (activeTab === 'peta-pelanggan' || activeTab === 'database') ? 'p-2 sm:p-3 md:p-4 overflow-hidden flex flex-col h-full' : 'overflow-auto p-2.5 sm:p-4 md:p-6 pb-6 sm:pb-8'}`}>
+        <div className={`flex-1 w-full ${activeTab === 'aidece' ? 'p-0 overflow-hidden flex flex-col' : (activeTab === 'peta-pelanggan' || activeTab === 'database' || activeTab === 'work-order') ? 'p-2 sm:p-3 md:p-4 overflow-hidden flex flex-col h-full' : 'overflow-auto p-2.5 sm:p-4 md:p-6 pb-6 sm:pb-8'}`}>
           {fetchError && !isLoading && (
             <div className="max-w-7xl mx-auto mb-6 p-4 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl flex items-start shadow-sm animate-in slide-in-from-top-4">
               <Icon name="alert-circle" className="mr-3 shrink-0 mt-0.5 text-rose-500" size={20} />
@@ -2043,7 +2047,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
             </div>
           )}
 
-          <div className={`w-full ${(activeTab === 'peta-pelanggan' || activeTab === 'database') ? 'flex-1 flex flex-col h-full min-h-0' : 'min-h-full'}`}>
+          <div className={`w-full ${(activeTab === 'peta-pelanggan' || activeTab === 'database' || activeTab === 'work-order') ? 'flex-1 flex flex-col h-full min-h-0' : 'min-h-full'}`}>
             {(visitedTabs.has('dashboard') || visitedTabs.has('performansi')) && (
               <div className={(activeTab === 'dashboard' || activeTab === 'performansi') ? 'w-full' : 'hidden'}>
                 <DashboardView
@@ -2093,6 +2097,23 @@ function App({ currentUser: propCurrentUser, onLogout }) {
                   onLocalWoDispatchDelete={handleLocalWoDispatchDelete}
                   initialStatusFilter={initialDatabaseStatusFilter}
                   initialStationFilter={initialDatabaseStationFilter}
+                  currentUser={currentUser}
+                />
+              </div>
+            )}
+            {visitedTabs.has('work-order') && (
+              <div className={activeTab === 'work-order' ? 'w-full flex-1 flex flex-col h-full min-h-0' : 'hidden'}>
+                <WorkOrderView
+                  pelangganData={data.pelangganData}
+                  woDispatchData={data.woDispatchData}
+                  odpData={data.odpData}
+                  petugasList={data.teknisiData}
+                  isLoading={isLoading || (isBackgroundSyncing && (!data.pelangganData || data.pelangganData.length === 0))}
+                  onRefresh={() => fetchData(true)}
+                  onGoToCoverage={handleGoToCoverage}
+                  onLocalPelangganUpdate={handleLocalPelangganUpdate}
+                  onLocalWoDispatchAdd={handleLocalWoDispatchAdd}
+                  onLocalWoDispatchDelete={handleLocalWoDispatchDelete}
                   currentUser={currentUser}
                 />
               </div>

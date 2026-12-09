@@ -617,8 +617,12 @@ export default function DataGangguanView({
       tipe_visit: cleanTipeVisit
     };
 
-    // Kirim notifikasi DM Telegram langsung ke teknisi yang ditugaskan
-    sendTelegramVisitDM(payload, listTeknisi);
+    // Kirim notifikasi DM Telegram langsung ke teknisi yang ditugaskan (non-blocking)
+    try {
+      sendTelegramVisitDM(payload, listTeknisi);
+    } catch (tgErr) {
+      console.warn("Telegram DM notification warning:", tgErr);
+    }
 
     try {
       if (onLocalVisitUpdate) {
@@ -1574,22 +1578,32 @@ export default function DataGangguanView({
             </div>
 
             {/* Footer Modal */}
-            <div className="p-5 border-t border-slate-100 flex items-center justify-end gap-3 bg-white shrink-0">
-              <button
-                onClick={() => { setShowNewTicketModal(false); resetNewTicketModal(); }}
-                disabled={newTicketIsSaving}
-                className="px-5 py-2.5 text-sm font-bold text-slate-500 hover:bg-slate-100 rounded-xl transition-colors disabled:opacity-50"
-              >
-                Batal
-              </button>
-              <button
-                onClick={handleNewTicketSubmit}
-                disabled={newTicketIsSaving || !newTicketSelectedPelanggan || !newTicketKeluhan || !newTicketCatatan.trim() || (!newTicketNoWo && !newTicketEvidenceFile && !newTicketEvidencePreview)}
-                className="px-6 py-2.5 text-sm font-bold text-white bg-amber-500 hover:bg-amber-600 rounded-xl shadow-md shadow-amber-500/30 transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
-              >
-                <Icon name="save" size={16} />
-                Buat Tiket
-              </button>
+            <div className="p-4 sm:p-5 border-t border-slate-100 bg-white shrink-0 space-y-3">
+              {newTicketError && (
+                <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2.5 animate-fade">
+                  <Icon name="alert-circle" size={15} className="text-rose-500 shrink-0 mt-0.5" />
+                  <p className="text-xs font-semibold text-rose-700 leading-snug">{newTicketError}</p>
+                </div>
+              )}
+              <div className="flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => { setShowNewTicketModal(false); resetNewTicketModal(); }}
+                  disabled={newTicketIsSaving}
+                  className="px-5 py-2.5 text-sm font-bold text-slate-500 hover:bg-slate-100 rounded-xl transition-colors disabled:opacity-50 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={handleNewTicketSubmit}
+                  disabled={newTicketIsSaving || newTicketIsCompressing}
+                  className="px-6 py-2.5 text-sm font-bold text-white bg-amber-500 hover:bg-amber-600 rounded-xl shadow-md shadow-amber-500/30 transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 cursor-pointer"
+                >
+                  <Icon name={newTicketIsSaving ? 'loader-2' : 'save'} size={16} className={newTicketIsSaving ? 'animate-spin' : ''} />
+                  {newTicketIsSaving ? 'Menyimpan...' : 'Buat Tiket'}
+                </button>
+              </div>
             </div>
 
           </div>

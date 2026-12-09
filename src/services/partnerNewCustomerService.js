@@ -624,6 +624,13 @@ export async function syncNewCustomersFast({
       const CHUNK_SIZE = 50;
       for (let i = 0; i < newCustomersToInsert.length; i += CHUNK_SIZE) {
         const chunk = newCustomersToInsert.slice(i, i + CHUNK_SIZE);
+        // PostgREST mensyaratkan semua objek dalam 1 batch array memiliki key yang identik (hindari HTTP 400 PGRST102)
+        const allKeys = Array.from(new Set(chunk.flatMap(obj => Object.keys(obj))));
+        const normalizedChunk = chunk.map(obj => {
+          const row = {};
+          allKeys.forEach(k => { row[k] = obj[k] !== undefined ? obj[k] : null; });
+          return row;
+        });
         try {
           await fetch(`${SUPABASE_URL}/rest/v1/data_pelanggan`, {
             method: 'POST',
@@ -633,7 +640,7 @@ export async function syncNewCustomersFast({
               'Content-Type': 'application/json',
               'Prefer': 'resolution=merge-duplicates'
             },
-            body: JSON.stringify(chunk)
+            body: JSON.stringify(normalizedChunk)
           });
         } catch (saveErr) {
           console.warn('[FAST NEW SYNC] Gagal simpan batch new:', saveErr);

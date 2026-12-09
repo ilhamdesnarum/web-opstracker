@@ -100,15 +100,90 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
     if (rawAkt === 'ready to dismantle' || rawAkt === 'suspend' || rawAkt === 'dismantled' || globalStat.includes('DISMANTLE') || globalStat.includes('SUSPEND')) {
       return 'dismantle';
     }
-    if (rawAkt === 'belum' || rawAkt === 'waiting' || rawAkt === 'kendala' || globalStat.includes('KENDALA')) {
+    if (rawAkt === 'belum' || rawAkt === 'waiting' || rawAkt === 'pending' || rawAkt === 'kendala' || globalStat === 'WAITING' || globalStat === 'PENDING' || globalStat.includes('KENDALA')) {
       return 'aktivasi';
     }
     return 'visit';
   }, [initialTask, data, activeDispatch]);
 
-  const [woTaskType, setWoTaskType] = useState(initialWoTask);
+  const isWaitingOrPendingCustomer = useMemo(() => {
+    const rawAkt = String(data?.aktivasi || '').trim().toLowerCase();
+    const globalStat = String(getGlobalStatusStr(data || {})).trim().toUpperCase();
+    return (
+      rawAkt === 'belum' ||
+      rawAkt === 'waiting' ||
+      rawAkt === 'pending' ||
+      globalStat === 'WAITING' ||
+      globalStat === 'PENDING'
+    );
+  }, [data]);
+
+  const isActiveCustomer = useMemo(() => {
+    const rawAkt = String(data?.aktivasi || '').trim().toLowerCase();
+    const globalStat = String(getGlobalStatusStr(data || {})).trim().toUpperCase();
+    return (
+      rawAkt === 'sudah' ||
+      rawAkt === 'aktif' ||
+      globalStat === 'AKTIF' ||
+      globalStat === 'DONE'
+    );
+  }, [data]);
+
+  const isReadyToDismantleCustomer = useMemo(() => {
+    const rawAkt = String(data?.aktivasi || '').trim().toLowerCase();
+    const globalStat = String(getGlobalStatusStr(data || {})).trim().toUpperCase();
+    return (
+      rawAkt === 'ready to dismantle' ||
+      rawAkt === 'dismantle' ||
+      rawAkt === 'suspend' ||
+      globalStat === 'READY TO DISMANTLE' ||
+      globalStat === 'DISMANTLE' ||
+      globalStat === 'DISMANTLING' ||
+      globalStat === 'SUSPEND'
+    );
+  }, [data]);
+
+  const [woTaskType, setWoTaskType] = useState(
+    isWaitingOrPendingCustomer
+      ? 'aktivasi'
+      : (isActiveCustomer ? 'visit' : (isReadyToDismantleCustomer ? 'dismantle' : initialWoTask))
+  );
 
   useEffect(() => {
+    if (isWaitingOrPendingCustomer) {
+      setWoTaskType('aktivasi');
+      if (activeDispatch?.petugas) {
+        setFormData(prev => ({
+          ...prev,
+          petugas: activeDispatch.petugas,
+          catatanAktivasi: activeDispatch.catatan || prev.catatanAktivasi
+        }));
+      }
+      return;
+    }
+    if (isActiveCustomer) {
+      setWoTaskType('visit');
+      if (activeDispatch?.petugas) {
+        setFormData(prev => ({
+          ...prev,
+          petugas: activeDispatch.petugas
+        }));
+      }
+      return;
+    }
+    if (isReadyToDismantleCustomer) {
+      setWoTaskType('dismantle');
+      if (activeDispatch?.petugas) {
+        setFormData(prev => ({
+          ...prev,
+          petugas: activeDispatch.petugas,
+          tanggalDismantle: activeDispatch.tanggal ? (activeDispatch.tanggal.includes('T') ? activeDispatch.tanggal.split('T')[0] : activeDispatch.tanggal.split(' ')[0]) : prev.tanggalDismantle,
+          alasanDismantle: activeDispatch.alasanDismantle || prev.alasanDismantle,
+          catatanDismantle: activeDispatch.catatan || prev.catatanDismantle
+        }));
+      }
+      return;
+    }
     if (activeDispatch) {
       if (activeDispatch.tipe) {
         const t = activeDispatch.tipe.toLowerCase();
@@ -139,7 +214,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
         setWoTaskType('visit');
       }
     }
-  }, [initialTask, data, activeDispatch]);
+  }, [initialTask, data, activeDispatch, isWaitingOrPendingCustomer, isActiveCustomer, isReadyToDismantleCustomer]);
 
   const initialPendingInfo = useMemo(() => extractPendingData(data), [data]);
   const initialKendalaInfo = useMemo(() => extractKendalaData(data), [data]);
@@ -157,6 +232,69 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
     if (globalStat.includes('WAITING')) return 'Belum';
     return data?.aktivasi || '';
   };
+
+  const getLocalYMD = (offsetDays = 0) => {
+    const d = new Date();
+    d.setDate(d.getDate() + offsetDays);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+
+  const stripWaitingConfirmTag = (str) =>
+    String(str || '').replace(/\s*•?\s*\[Terkonfirmasi[^\]]*\]/gi, '').trim();
+
+  const parseWaitingConfirmTag = (str) => {
+    const m = String(str || '').match(/\[Terkonfirmasi\s*[:•\-]\s*([^\]]+)\]/i);
+    if (!m) return { isConfirmed: false, dateYMD: todayDateStr, timeHHMM: '' };
+    const body = m[1].trim();
+    const timeMatch = body.match(/(\d{1,2})[:.](\d{2})/);
+    const timeHHMM = timeMatch ? `${timeMatch[1].padStart(2, '0')}:${timeMatch[2]}` : '';
+    const monthNames = ['jan', 'feb', 'mar', 'apr', 'mei', 'jun', 'jul', 'agu', 'sep', 'okt', 'nov', 'des'];
+    const dateMatch = body.match(/(\d{1,2})\s+([a-zA-Z]{3})/);
+    let dateYMD = todayDateStr;
+    if (dateMatch) {
+      const dd = dateMatch[1].padStart(2, '0');
+      const mIdx = monthNames.indexOf(dateMatch[2].toLowerCase());
+      if (mIdx >= 0) {
+        const yyyy = new Date().getFullYear();
+        dateYMD = `${yyyy}-${String(mIdx + 1).padStart(2, '0')}-${dd}`;
+      }
+    }
+    return { isConfirmed: true, dateYMD, timeHHMM };
+  };
+
+  const buildWaitingConfirmTag = (dateYMD, timeHHMM) => {
+    const parts = [];
+    if (dateYMD) {
+      const monthLabels = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+      const dObj = new Date(`${dateYMD}T00:00:00`);
+      if (!isNaN(dObj.getTime())) {
+        parts.push(`${String(dObj.getDate()).padStart(2, '0')} ${monthLabels[dObj.getMonth()]}`);
+      }
+    }
+    if (timeHHMM) {
+      parts.push(`${timeHHMM} WIB`);
+    }
+    if (parts.length === 0) return '[Terkonfirmasi]';
+    return `[Terkonfirmasi: ${parts.join(' - ')}]`;
+  };
+
+  const initialWaitingConfirm = useMemo(() => {
+    const rawSource = data?.catatanWaiting || data?.catatan || activeDispatch?.catatan || '';
+    const parsed = parseWaitingConfirmTag(rawSource);
+    if (!parsed.isConfirmed && type === 'confirm') {
+      const janjiMatch = String(data?.catatanPending || data?.issueKendala || '').match(/Janji\s*Pasang\s*[:\-]\s*(\d{4}-\d{2}-\d{2})/i);
+      if (janjiMatch && janjiMatch[1]) {
+        return { isConfirmed: false, dateYMD: janjiMatch[1], timeHHMM: '' };
+      }
+    }
+    return parsed;
+  }, [data, activeDispatch, todayDateStr, type]);
+
+  const [isWaitingConfirmed, setIsWaitingConfirmed] = useState(
+    type === 'confirm' ? true : initialWaitingConfirm.isConfirmed
+  );
+  const [waitingConfirmDate, setWaitingConfirmDate] = useState(initialWaitingConfirm.dateYMD);
+  const [waitingConfirmTime, setWaitingConfirmTime] = useState(initialWaitingConfirm.timeHHMM);
 
   const [formData, setFormData] = useState({
     idPelanggan: data?.idPelanggan || '',
@@ -194,7 +332,9 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
     tanggalDismantle: (activeDispatch?.tanggal || data?.tanggalDismantle) ? (String(activeDispatch?.tanggal || data.tanggalDismantle).includes('T') ? String(activeDispatch?.tanggal || data.tanggalDismantle).split('T')[0] : String(activeDispatch?.tanggal || data.tanggalDismantle).split(' ')[0]) : '',
     reasonDismantle: data?.reasonDismantle || '',
     alasanDismantle: activeDispatch?.alasanDismantle || 'Permintaan Berhenti Langganan',
-    catatanAktivasi: activeDispatch?.tipe === 'AKTIVASI' ? (activeDispatch.catatan || '') : '',
+    catatanAktivasi: activeDispatch?.tipe === 'AKTIVASI'
+      ? (activeDispatch.catatan || '')
+      : (data?.catatanWaiting || (data?.catatan && data?.catatan !== data?.alamat ? data.catatan : '') || ''),
     catatanDismantle: activeDispatch?.tipe === 'DISMANTLE' ? (activeDispatch.catatan || '') : ''
   });
 
@@ -704,6 +844,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
 
   let title = ""; let icon = "";
   if (type === 'edit') { title = "Edit Data Pelanggan"; icon = "edit"; }
+  else if (type === 'confirm') { title = "Konfirmasi Jadwal Pemasangan"; icon = "calendar-check"; }
   else if (type === 'add') { title = "Tambah Pelanggan Baru"; icon = "user-plus"; }
   else if (type === 'log') {
     if (woTaskType === 'aktivasi') { title = "Penugasan WO: Aktivasi / IKR Baru"; icon = "zap"; }
@@ -942,6 +1083,33 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
     el.style.height = `${el.scrollHeight}px`;
   };
 
+  const syncWaitingConfirmToNote = (nextConfirmed, nextDate, nextTime) => {
+    setIsWaitingConfirmed(nextConfirmed);
+    setWaitingConfirmDate(nextDate);
+    setWaitingConfirmTime(nextTime);
+    setFormData(prev => {
+      const baseWaiting = stripWaitingConfirmTag(prev.catatanWaiting || '');
+      const baseGeneral = stripWaitingConfirmTag(prev.catatan || '');
+      const baseAktivasi = stripWaitingConfirmTag(prev.catatanAktivasi || '');
+      if (!nextConfirmed) {
+        return {
+          ...prev,
+          catatanWaiting: baseWaiting,
+          catatan: baseGeneral,
+          catatanAktivasi: baseAktivasi
+        };
+      }
+      const tag = buildWaitingConfirmTag(nextDate, nextTime);
+      return {
+        ...prev,
+        catatanWaiting: baseWaiting ? `${baseWaiting} • ${tag}` : tag,
+        catatan: baseGeneral,
+        catatanAktivasi: baseAktivasi ? `${baseAktivasi} • ${tag}` : tag,
+        ...(nextDate ? { tglIkr: nextDate } : {})
+      };
+    });
+  };
+
   const handleInputChange = (e) => {
     const { name, value } = e.target;
     setFormData(prev => {
@@ -963,7 +1131,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
     });
   };
 
-  const handleSave = async () => {
+  const handleSave = async (_e, overrideConfirmed = null) => {
     try {
       // --- LOGIKA WO OPERASIONAL (VISIT, AKTIVASI, DISMANTLE) ---
       if (type === 'log') {
@@ -1200,21 +1368,28 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
 
           const tglIkrFormatted = formatTgl(formData.tglIkr);
           const tglWo = formData.tglIkr || new Date().toISOString().split('T')[0];
-          const catatanBaru = formData.catatanAktivasi?.trim()
-            ? (data?.catatan ? `${data.catatan}\n[WO AKTIVASI - ${usernamePetugas}] ${formData.catatanAktivasi.trim()}` : `[WO AKTIVASI - ${usernamePetugas}] ${formData.catatanAktivasi.trim()}`)
-            : (data?.catatan || '');
+          const cleanAktNote = stripWaitingConfirmTag(formData.catatanAktivasi || '');
+          const aktivasiConfirmTag = isWaitingConfirmed ? buildWaitingConfirmTag(waitingConfirmDate, waitingConfirmTime) : '';
+          const finalCatatanAktivasi = cleanAktNote && aktivasiConfirmTag
+            ? `${cleanAktNote} • ${aktivasiConfirmTag}`
+            : (cleanAktNote || aktivasiConfirmTag);
+
+          const baseCustomerNote = stripWaitingConfirmTag(data?.catatan || '');
+          const catatanBaru = finalCatatanAktivasi
+            ? (baseCustomerNote ? `${baseCustomerNote} • ${finalCatatanAktivasi}` : finalCatatanAktivasi)
+            : baseCustomerNote;
 
           // Catatan: Pada data_pelanggan, kita TIDAK mengisi petugas_ikr atau petugas_aktivasi
           // agar kolom permanen tetap bersih dan fokus pada reporting final saat selesai aktif.
           const updateData = {
             tgl_ikr: tglIkrFormatted,
-            catatan: catatanBaru
+            catatan: catatanBaru || null
           };
 
           const woAktivasiPayload = await getCompleteCustomerPayload({
             tanggal_wo: tglWo,
             tipe_wo: 'AKTIVASI',
-            catatan: formData.catatanAktivasi || ''
+            catatan: finalCatatanAktivasi || ''
           });
 
           const doSaveAktivasi = async () => {
@@ -1233,11 +1408,13 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                 ...data,
                 tglIkr: tglIkrFormatted,
                 catatan: catatanBaru,
+                catatanWaiting: catatanBaru,
                 activeWo: {
                   petugas: usernamePetugas,
                   tanggal: tglWo,
                   tipe: 'AKTIVASI',
-                  status: 'DISPATCHED'
+                  status: 'DISPATCHED',
+                  catatan: finalCatatanAktivasi || ''
                 }
               };
 
@@ -1254,7 +1431,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                 odpAktual: woAktivasiPayload.odp || '',
                 portOdp: woAktivasiPayload.port || '',
                 tglIkr: formData.tglIkr || '',
-                catatan: formData.catatanAktivasi || '',
+                catatan: finalCatatanAktivasi || '',
                 petugas: usernamePetugas
               };
               sendTelegramAktivasiDM(telePayload, listTeknisi);
@@ -1524,10 +1701,20 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
       // --- LOGIKA EDIT DATA BIASA ---
       setIsSaving(true); setMessage(null);
 
+      const cleanWaitingNote = stripWaitingConfirmTag(formData.catatanWaiting || '');
+      const cleanGeneralNote = stripWaitingConfirmTag(formData.catatan || '');
+      const effectiveConfirmed = overrideConfirmed !== null ? overrideConfirmed : isWaitingConfirmed;
+      const waitingConfirmTag = effectiveConfirmed ? buildWaitingConfirmTag(waitingConfirmDate, waitingConfirmTime) : '';
+      const combinedWaitingNote = cleanWaitingNote && waitingConfirmTag
+        ? `${cleanWaitingNote} • ${waitingConfirmTag}`
+        : (cleanWaitingNote || waitingConfirmTag);
+
       // Pastikan saat diubah jadi Waiting (Belum) atau Aktif (Sudah), 
       // kolom IKR ikut berubah mengikuti kolom Aktivasi.
       const updatePayload = {
         ...formData,
+        catatan: cleanGeneralNote,
+        catatanWaiting: combinedWaitingNote,
         ikr: formData.aktivasi // sinkronkan IKR dengan Aktivasi
       };
 
@@ -1579,12 +1766,23 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
         ? (updatePayload.tanggalSuspend || (isSuspendChanged ? todayDateStr : (data?.tanggalSuspend || data?.tanggal_suspend || todayDateStr)))
         : null;
 
+      const finalCatatanPendingWithConfirm = isPendingUpdate
+        ? (cleanGeneralNote && waitingConfirmTag ? `${cleanGeneralNote} • ${waitingConfirmTag}` : (cleanGeneralNote || waitingConfirmTag))
+        : cleanGeneralNote;
+
+      const nextActiveWoNote = activeDispatch
+        ? (waitingConfirmTag
+            ? (stripWaitingConfirmTag(activeDispatch.catatan || '') ? `${stripWaitingConfirmTag(activeDispatch.catatan || '')} • ${waitingConfirmTag}` : waitingConfirmTag)
+            : stripWaitingConfirmTag(activeDispatch.catatan || ''))
+        : '';
+
       const finalizeSuccessEdit = () => {
         try {
           const localPayload = {
             ...updatePayload,
-            catatanWaiting: isWaitingUpdate ? (updatePayload.catatanWaiting || updatePayload.catatan || '') : (updatePayload.catatanWaiting || ''),
-            catatan: isWaitingUpdate ? (updatePayload.catatanWaiting || updatePayload.catatan || '') : (updatePayload.catatan || ''),
+            ...(activeDispatch ? { activeWo: { ...activeDispatch, catatan: nextActiveWoNote } } : {}),
+            catatanWaiting: isWaitingUpdate ? (updatePayload.catatanWaiting || updatePayload.catatan || '') : (isPendingUpdate ? finalCatatanPendingWithConfirm : (updatePayload.catatanWaiting || '')),
+            catatan: isWaitingUpdate ? (updatePayload.catatanWaiting || updatePayload.catatan || '') : finalCatatanPendingWithConfirm,
             catatanPending: isPendingUpdate ? (updatePayload.catatanPending || '') : '',
             catatanSuspend: isSuspendUpdate ? (updatePayload.catatanSuspend || '') : '',
             reporterSuspend: isSuspendUpdate ? (finalReporterSuspend || '') : '',
@@ -1634,7 +1832,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
             tgl_ikr: formatTgl(updatePayload.tglIkr),
             petugas_aktivasi: updatePayload.petugasAktivasi,
             petugas_ikr: updatePayload.petugasIkr,
-            catatan: isWaitingUpdate ? (updatePayload.catatanWaiting || updatePayload.catatan || null) : (updatePayload.catatan || null),
+            catatan: isWaitingUpdate ? (updatePayload.catatanWaiting || updatePayload.catatan || null) : (finalCatatanPendingWithConfirm || null),
             catatan_pending: isPendingUpdate ? (updatePayload.catatanPending || null) : null,
             reporter_pending: finalReporterPending,
             tanggal_pending: isPendingUpdate ? cleanDbDate(finalTanggalPending || todayDateStr) : null,
@@ -1673,6 +1871,32 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
           }
 
           if (error) throw error;
+
+          // Sinkronkan tag [Terkonfirmasi: ...] ke log_wo_dispatch aktif jika sedang dalam status Waiting atau Pending
+          if ((isWaitingUpdate || isPendingUpdate) && activeDispatch?.id) {
+            try {
+              await supabase
+                .from('log_wo_dispatch')
+                .update({ catatan: nextActiveWoNote })
+                .eq('id', activeDispatch.id);
+              if (onLocalWoDispatchAdd) {
+                const fullExistingWo = (woDispatchData || []).find(w => w.id === activeDispatch.id) || {};
+                onLocalWoDispatchAdd({
+                  ...fullExistingWo,
+                  id: activeDispatch.id,
+                  id_pelanggan: fullExistingWo.id_pelanggan || updatePayload.idPelanggan,
+                  tipe_wo: fullExistingWo.tipe_wo || activeDispatch.tipe || 'AKTIVASI',
+                  petugas: fullExistingWo.petugas || activeDispatch.petugas,
+                  petugas_username: fullExistingWo.petugas_username || activeDispatch.username,
+                  tanggal_wo: fullExistingWo.tanggal_wo || activeDispatch.tanggal,
+                  status_wo: fullExistingWo.status_wo || activeDispatch.status || 'DISPATCHED',
+                  catatan: nextActiveWoNote
+                });
+              }
+            } catch (syncWoErr) {
+              console.warn('Sinkronisasi catatan konfirmasi ke log_wo_dispatch gagal:', syncWoErr);
+            }
+          }
 
           finalizeSuccessEdit();
 
@@ -1795,7 +2019,9 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
             <Icon
               name={icon}
               size={18}
-              className={`mr-2 ${type === 'log'
+              className={`mr-2 ${type === 'confirm'
+                ? 'text-emerald-600'
+                : type === 'log'
                 ? (woTaskType === 'aktivasi'
                   ? 'text-emerald-600'
                   : woTaskType === 'dismantle'
@@ -1810,6 +2036,115 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
         </div>
 
         <div className="p-3.5 sm:p-6 overflow-y-auto flex-1 custom-scrollbar relative">
+
+          {/* ======================================================== */}
+          {/* TAMPILAN SHORTCUT KONFIRMASI JADWAL PEMASANGAN           */}
+          {/* ======================================================== */}
+          {type === 'confirm' && (
+            <div className="space-y-4">
+              {message && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg flex items-start gap-3">
+                  <Icon name="alert-circle" size={18} className="text-rose-500 shrink-0 mt-0.5" />
+                  <p className="text-xs font-medium leading-relaxed text-rose-700">{message.text}</p>
+                </div>
+              )}
+
+              {/* Info Ringkas Pelanggan */}
+              <div className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-xl flex items-start justify-between gap-3">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-mono font-bold text-xs text-slate-600">{internalData.idPelanggan || '-'}</span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-100 text-amber-700 border border-amber-200">
+                      {getGlobalStatusStr(internalData || {})}
+                    </span>
+                  </div>
+                  <p className="font-bold text-sm text-slate-900 truncate">{internalData.namaPelanggan || '-'}</p>
+                  <p className="text-[11px] text-slate-500 line-clamp-2">{internalData.alamat || '-'}</p>
+                </div>
+                <div className="text-right shrink-0 text-[11px]">
+                  <span className="text-slate-400 block">Stasiun</span>
+                  <span className="font-bold text-slate-700">{toProperCase(internalData.stasiun) || '-'}</span>
+                </div>
+              </div>
+
+              {/* Box Konfirmasi Jadwal */}
+              <div className={`rounded-xl border p-3.5 transition-colors ${isWaitingConfirmed ? 'bg-emerald-50/70 border-emerald-200' : 'bg-slate-50/70 border-slate-200'}`}>
+                <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={isWaitingConfirmed}
+                    onChange={(e) => syncWaitingConfirmToNote(e.target.checked, waitingConfirmDate, waitingConfirmTime)}
+                    disabled={isSaving}
+                    className="mt-0.5 w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                  />
+                  <div>
+                    <span className={`text-xs font-bold block ${isWaitingConfirmed ? 'text-emerald-900' : 'text-slate-700'}`}>
+                      Sudah dikonfirmasi pemasangan ke pelanggan
+                    </span>
+                    <span className="text-[11px] text-slate-500 block">
+                      {isWaitingConfirmed
+                        ? 'Pelanggan akan masuk ke daftar Data Work Order (Terkonfirmasi)'
+                        : 'Hapus centang untuk membatalkan konfirmasi jadwal'}
+                    </span>
+                  </div>
+                </label>
+
+                {isWaitingConfirmed && (
+                  <div className="mt-3 pt-3 border-t border-emerald-200/70 grid grid-cols-1 sm:grid-cols-2 gap-3 animate-fade">
+                    <div className="space-y-1.5">
+                      <span className="text-[11px] font-bold text-slate-600 block">Tanggal Janjian</span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => syncWaitingConfirmToNote(true, todayDateStr, waitingConfirmTime)}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${waitingConfirmDate === todayDateStr ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}
+                        >
+                          Hari Ini
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => syncWaitingConfirmToNote(true, getLocalYMD(1), waitingConfirmTime)}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${waitingConfirmDate === getLocalYMD(1) ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}
+                        >
+                          Besok
+                        </button>
+                        <input
+                          type="date"
+                          value={waitingConfirmDate}
+                          onChange={(e) => syncWaitingConfirmToNote(true, e.target.value, waitingConfirmTime)}
+                          disabled={isSaving}
+                          className="flex-1 min-w-[130px] px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:outline-none focus:border-emerald-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <span className="text-[11px] font-bold text-slate-600 block">Jam Janjian dengan Pelanggan</span>
+                      <div className="flex items-center gap-1 flex-wrap">
+                        {['09:00', '10:00', '11:00', '13:00', '14:00', '15:00', '16:00'].map(tOpt => (
+                          <button
+                            key={tOpt}
+                            type="button"
+                            onClick={() => syncWaitingConfirmToNote(true, waitingConfirmDate, waitingConfirmTime === tOpt ? '' : tOpt)}
+                            className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold border transition-colors cursor-pointer ${waitingConfirmTime === tOpt ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}
+                          >
+                            {tOpt}
+                          </button>
+                        ))}
+                        <input
+                          type="time"
+                          value={waitingConfirmTime}
+                          onChange={(e) => syncWaitingConfirmToNote(true, waitingConfirmDate, e.target.value)}
+                          disabled={isSaving}
+                          className="px-2 py-0.5 bg-white border border-slate-200 rounded-lg text-[11px] font-semibold text-slate-700 focus:outline-none focus:border-emerald-500"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* ======================================================== */}
           {/* TAMPILAN DETAIL PROFIL */}
@@ -2040,12 +2375,14 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                 </div>
               )}
 
-              <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg flex items-start gap-3 mb-4">
-                <Icon name="info" size={18} className="text-blue-500 shrink-0 mt-0.5" />
-                <p className="text-xs text-blue-700 leading-relaxed">
-                  {type === 'add' ? 'Lengkapi form di bawah ini untuk menambahkan data pelanggan baru ke dalam sistem.' : 'Perbarui data pelanggan di bawah ini. Data baru akan otomatis masuk ke database.'}
-                </p>
-              </div>
+              {type === 'add' && (
+                <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg flex items-start gap-3 mb-4">
+                  <Icon name="info" size={18} className="text-blue-500 shrink-0 mt-0.5" />
+                  <p className="text-xs text-blue-700 leading-relaxed">
+                    Lengkapi form di bawah ini untuk menambahkan data pelanggan baru ke dalam sistem.
+                  </p>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
 
@@ -2435,48 +2772,50 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                 </div>
               )}
 
-              {/* 3-TAB PILL SWITCHER TUGAS WO */}
-              <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200" role="tablist">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={woTaskType === 'visit'}
-                  onClick={() => { setWoTaskType('visit'); setMessage(null); }}
-                  className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${woTaskType === 'visit'
-                    ? 'bg-rose-600 text-white shadow-sm shadow-rose-500/30'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-                    }`}
-                >
-                  <Icon name="wrench" size={14} />
-                  <span>WO Visit Gangguan</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={woTaskType === 'aktivasi'}
-                  onClick={() => { setWoTaskType('aktivasi'); setMessage(null); }}
-                  className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${woTaskType === 'aktivasi'
-                    ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-500/30'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-                    }`}
-                >
-                  <Icon name="zap" size={14} />
-                  <span>WO Aktivasi / IKR</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={woTaskType === 'dismantle'}
-                  onClick={() => { setWoTaskType('dismantle'); setMessage(null); }}
-                  className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${woTaskType === 'dismantle'
-                    ? 'bg-orange-600 text-white shadow-sm shadow-orange-500/30'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-                    }`}
-                >
-                  <Icon name="package-minus" size={14} />
-                  <span>WO Dismantle</span>
-                </button>
-              </div>
+              {/* TAB PILL SWITCHER TUGAS WO (WAITING/PENDING, AKTIF, & READY TO DISMANTLE LANGSUNG SESUAI STATUS) */}
+              {!isWaitingOrPendingCustomer && !isActiveCustomer && !isReadyToDismantleCustomer && (
+                <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200" role="tablist">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={woTaskType === 'visit'}
+                    onClick={() => { setWoTaskType('visit'); setMessage(null); }}
+                    className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${woTaskType === 'visit'
+                      ? 'bg-rose-600 text-white shadow-sm shadow-rose-500/30'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                      }`}
+                  >
+                    <Icon name="wrench" size={14} />
+                    <span>WO Visit Gangguan</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={woTaskType === 'aktivasi'}
+                    onClick={() => { setWoTaskType('aktivasi'); setMessage(null); }}
+                    className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${woTaskType === 'aktivasi'
+                      ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-500/30'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                      }`}
+                  >
+                    <Icon name="zap" size={14} />
+                    <span>WO Aktivasi / IKR</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={woTaskType === 'dismantle'}
+                    onClick={() => { setWoTaskType('dismantle'); setMessage(null); }}
+                    className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${woTaskType === 'dismantle'
+                      ? 'bg-orange-600 text-white shadow-sm shadow-orange-500/30'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                      }`}
+                  >
+                    <Icon name="package-minus" size={14} />
+                    <span>WO Dismantle</span>
+                  </button>
+                </div>
+              )}
 
               {/* BANNER NOTIFIKASI JIKA ADA PENUGASAN WO AKTIF */}
               {activeDispatch && (
@@ -2854,7 +3193,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                           Catatan / Instruksi Pemasangan <span className="text-slate-400 font-normal text-[10px] normal-case">(Opsional)</span>
                         </label>
                         <textarea
-                          rows="4"
+                          rows="3"
                           name="catatanAktivasi"
                           value={formData.catatanAktivasi}
                           onChange={handleInputChange}
@@ -2862,6 +3201,94 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                           className="w-full p-3 bg-white border border-slate-200 rounded-xl text-sm font-medium focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-all shadow-sm resize-none"
                           disabled={isSaving}
                         ></textarea>
+                      </div>
+
+                      {/* KONFIRMASI JADWAL PEMASANGAN KE PELANGGAN */}
+                      <div className={`rounded-xl border p-3 transition-colors ${isWaitingConfirmed ? 'bg-emerald-50/70 border-emerald-200' : 'bg-slate-50/70 border-slate-200/80'}`}>
+                        <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={isWaitingConfirmed}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              const nextDate = checked ? (waitingConfirmDate || formData.tglIkr || getLocalYMD(0)) : waitingConfirmDate;
+                              syncWaitingConfirmToNote(checked, nextDate, waitingConfirmTime);
+                            }}
+                            disabled={isSaving}
+                            className="mt-0.5 w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer shrink-0"
+                          />
+                          <div className="flex-1 min-w-0">
+                            <span className={`text-xs font-bold block leading-tight ${isWaitingConfirmed ? 'text-emerald-800' : 'text-slate-700'}`}>
+                              Sudah dikonfirmasi pemasangan ke pelanggan
+                            </span>
+                            <span className="text-[10.5px] text-slate-500 block mt-0.5">
+                              Centang jika pelanggan sudah dihubungi &amp; sepakat jadwal
+                            </span>
+                          </div>
+                        </label>
+
+                        {isWaitingConfirmed && (
+                          <div className="mt-2.5 pt-2.5 border-t border-emerald-200/70 space-y-2.5">
+                            <div>
+                              <span className="text-[10.5px] font-semibold text-slate-600 block mb-1">Tanggal Janjian</span>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {[
+                                  { label: 'Hari Ini', val: getLocalYMD(0) },
+                                  { label: 'Besok', val: getLocalYMD(1) }
+                                ].map(opt => (
+                                  <button
+                                    key={opt.label}
+                                    type="button"
+                                    disabled={isSaving}
+                                    onClick={() => syncWaitingConfirmToNote(true, opt.val, waitingConfirmTime)}
+                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                                      waitingConfirmDate === opt.val
+                                        ? 'bg-emerald-600 text-white border-emerald-600'
+                                        : 'bg-white text-slate-600 border-slate-200 hover:border-emerald-300'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                                <input
+                                  type="date"
+                                  value={waitingConfirmDate}
+                                  disabled={isSaving}
+                                  onChange={(e) => syncWaitingConfirmToNote(true, e.target.value, waitingConfirmTime)}
+                                  className="px-2 py-1 bg-white border border-slate-200 rounded-lg text-[11px] font-medium text-slate-700 focus:outline-none focus:border-emerald-500"
+                                />
+                              </div>
+                            </div>
+
+                            <div>
+                              <span className="text-[10.5px] font-semibold text-slate-600 block mb-1">Jam Janjian dengan Pelanggan</span>
+                              <div className="flex items-center gap-1 flex-wrap">
+                                {['09:00', '10:00', '11:00', '13:00', '14:00', '15:00', '16:00'].map(jam => (
+                                  <button
+                                    key={jam}
+                                    type="button"
+                                    disabled={isSaving}
+                                    onClick={() => syncWaitingConfirmToNote(true, waitingConfirmDate, waitingConfirmTime === jam ? '' : jam)}
+                                    className={`px-2 py-1 rounded-lg text-[10.5px] font-semibold border transition-colors cursor-pointer tabular-nums ${
+                                      waitingConfirmTime === jam
+                                        ? 'bg-emerald-600 text-white border-emerald-600'
+                                        : 'bg-white text-slate-600 border-slate-200 hover:border-emerald-300'
+                                    }`}
+                                  >
+                                    {jam}
+                                  </button>
+                                ))}
+                                <input
+                                  type="time"
+                                  value={waitingConfirmTime}
+                                  disabled={isSaving}
+                                  onChange={(e) => syncWaitingConfirmToNote(true, waitingConfirmDate, e.target.value)}
+                                  className="px-2 py-1 bg-white border border-slate-200 rounded-lg text-[10.5px] font-medium text-slate-700 focus:outline-none focus:border-emerald-500 tabular-nums"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </>
                   )}
@@ -2955,6 +3382,18 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                   <span>Hapus Penugasan WO</span>
                 </button>
               )}
+              {type === 'confirm' && initialWaitingConfirm.isConfirmed && (
+                <button
+                  type="button"
+                  onClick={() => handleSave(null, false)}
+                  disabled={isSaving}
+                  className="px-3.5 py-2 text-xs font-bold text-rose-600 hover:text-rose-700 hover:bg-rose-50 border border-rose-200 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50 active:scale-95 shadow-2xs"
+                  title="Hapus status terkonfirmasi dan keluarkan dari Data Work Order"
+                >
+                  <Icon name="trash-2" size={14} />
+                  <span>Hapus Konfirmasi</span>
+                </button>
+              )}
             </div>
             <div className="flex items-center gap-2.5">
               <button onClick={() => !isSaving && onClose(false)} disabled={isSaving} className="px-4 py-2.5 text-sm font-bold text-slate-600 hover:bg-slate-200 rounded-xl transition-colors disabled:opacity-50">Batal</button>
@@ -2963,7 +3402,9 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                 disabled={isSaving || (type === 'log' && woTaskType === 'visit' && (!formData.catatanKendala.trim() || (!evidenceFile && !evidencePreview)))}
                 className={`px-6 py-2.5 text-sm font-bold text-white rounded-xl shadow-md transition-all transform active:scale-95 disabled:opacity-50 flex items-center ${type === 'add'
                   ? 'bg-blue-600 hover:bg-blue-700 shadow-blue-500/30'
-                  : type === 'log'
+                  : type === 'confirm'
+                    ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-500/30'
+                    : type === 'log'
                     ? (woTaskType === 'aktivasi'
                       ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-500/30'
                       : woTaskType === 'dismantle'
@@ -2975,7 +3416,9 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                 <Icon name="send" size={15} className="mr-1.5" />
                 {type === 'add'
                   ? 'Simpan Pelanggan Baru'
-                  : type === 'log'
+                  : type === 'confirm'
+                    ? (isWaitingConfirmed ? 'Simpan Konfirmasi' : 'Hapus Konfirmasi')
+                    : type === 'log'
                     ? (woTaskType === 'aktivasi'
                       ? (isSaving ? 'Menyimpan & Mengirim WO...' : (activeDispatch ? 'Perbarui WO Aktivasi' : 'Kirim WO Aktivasi'))
                       : woTaskType === 'dismantle'

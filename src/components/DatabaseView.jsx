@@ -2899,6 +2899,24 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                     <button onClick={() => setActionModal({ type: 'detail', data: item })} className="p-1.5 bg-slate-100 text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors flex items-center justify-center" title="Detail Profil">
                       <Icon name="eye" size={12} />
                     </button>
+                    {(displayStatusStr === 'WAITING' || displayStatusStr === 'PENDING') && (() => {
+                      const activeDispatch = item.activeWo || (activeWoMap && activeWoMap.get(String(item.idPelanggan || '').trim().toUpperCase()));
+                      const confirmSrc = activeDispatch?.catatan || activeDispatch?.catatan_kendala || item.catatanWaiting || (item.catatan && item.catatan !== item.alamat ? item.catatan : '');
+                      const isConfirmed = /\[Terkonfirmasi[^\]]*\]/i.test(String(confirmSrc || ''));
+                      return (
+                        <button
+                          onClick={() => setActionModal({ type: 'confirm', data: { ...item, activeWo: item.activeWo || activeDispatch } })}
+                          className={`p-1.5 rounded transition-colors flex items-center justify-center ${
+                            isConfirmed
+                              ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                              : 'bg-emerald-50 text-emerald-600 hover:bg-emerald-100'
+                          }`}
+                          title={isConfirmed ? 'Ubah / Hapus Konfirmasi Jadwal' : 'Konfirmasi Jadwal Pemasangan'}
+                        >
+                          <Icon name="calendar-check" size={12} />
+                        </button>
+                      );
+                    })()}
                     <button onClick={() => setActionModal({ type: 'edit', data: item })} className="p-1.5 bg-slate-100 text-slate-600 hover:text-amber-600 hover:bg-amber-50 rounded transition-colors flex items-center justify-center" title="Edit Data">
                       <Icon name="edit" size={12} />
                     </button>
@@ -2952,7 +2970,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                 </th>
                 <th className="px-3 py-3.5 min-w-[185px] max-w-[230px] text-left text-xs uppercase tracking-wider font-bold whitespace-nowrap">Informasi Pelanggan</th>
                 <th className="px-4 py-3.5 min-w-[200px] max-w-[270px] text-left text-xs uppercase tracking-wider font-bold whitespace-nowrap">Alamat Pelanggan</th>
-                <th className="px-4 py-3.5 min-w-[175px] max-w-[220px] text-left text-xs uppercase tracking-wider font-bold whitespace-nowrap">Tagihan &amp; Paket</th>
+                <th className="px-4 py-3.5 min-w-[195px] max-w-[240px] text-left text-xs uppercase tracking-wider font-bold whitespace-nowrap">Tagihan &amp; Paket</th>
                 <th className="px-4 py-3.5 min-w-[145px] max-w-[190px] text-left text-xs uppercase tracking-wider font-bold whitespace-nowrap">Sales &amp; IKR</th>
                 <th className="px-4 py-3.5 text-left text-xs uppercase tracking-wider font-bold min-w-[200px] max-w-[260px] cursor-pointer hover:bg-slate-100 transition-colors select-none whitespace-nowrap" onClick={() => setSortAgeOrder(prev => prev === 'asc' ? 'desc' : (prev === 'desc' ? null : 'asc'))}>
                   <div className="flex items-center whitespace-nowrap">
@@ -2962,7 +2980,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                     {!sortAgeOrder && <Icon name="chevrons-up-down" size={14} className="ml-1 text-slate-300" />}
                   </div>
                 </th>
-                <th className="px-3 py-3.5 w-28 text-center text-xs uppercase tracking-wider font-bold shrink-0 whitespace-nowrap">AKSI</th>
+                <th className="px-3 py-3.5 w-32 text-center text-xs uppercase tracking-wider font-bold shrink-0 whitespace-nowrap">AKSI</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -3012,7 +3030,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                       </div>
                     </td>
                     {/* Aksi Skeleton */}
-                    <td className="px-3 py-3 text-center w-28">
+                    <td className="px-3 py-3 text-center w-32">
                       <div className="flex justify-center gap-1.5">
                         <div className="w-7 h-7 bg-slate-100 rounded-md"></div>
                         <div className="w-7 h-7 bg-slate-100 rounded-md"></div>
@@ -3252,7 +3270,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                     </td>
 
                     {/* 4. TAGIHAN & PAKET */}
-                    <td className="px-4 py-3 min-w-[175px] max-w-[220px] align-top">
+                    <td className="px-4 py-3 min-w-[195px] max-w-[240px] align-top">
                       <div className="flex flex-col gap-0.5 text-[11px] leading-snug">
                         <div className="truncate" title={item.namaPaket || '-'}>
                           <span className="text-slate-400">Paket: </span>
@@ -3309,7 +3327,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                                   : 'bg-[#0070d2] text-white border-transparent');
                             return (
                               <div className="mt-1">
-                                <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold border ${waitingBadgeClass}`}>
+                                <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold border whitespace-nowrap ${waitingBadgeClass}`}>
                                   {waitingLabel}
                                 </span>
                               </div>
@@ -3400,28 +3418,16 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                         {(() => {
                           const activeDispatch = item.activeWo || (activeWoMap && activeWoMap.get(String(item.idPelanggan || '').trim().toUpperCase()));
                           const badgeProps = activeDispatch ? getWoDispatchBadgeProps(activeDispatch, item) : null;
+
                           if (badgeProps) {
                             const rawTech = String(activeDispatch.petugas || activeDispatch.username || '').trim();
                             const techLabel = rawTech ? (rawTech.includes(' ') ? rawTech.replace(/^@/, '') : rawTech) : '-';
-                            const confirmMatch = String(activeDispatch.catatan || activeDispatch.catatan_kendala || '').match(/\[Terkonfirmasi\s*[:•\-]\s*([^\]]+)\]/i);
-                            const rawConfirm = confirmMatch ? confirmMatch[1].trim() : '';
-                            const confirmedSchedule = rawConfirm
-                              ? rawConfirm.replace(/\s*•\s*Jam\s*/gi, ' - ').replace(/\s*•\s*/g, ' - ').replace(/\b(\d{1,2}:\d{2})$/, '$1 WIB')
-                              : '';
                             return (
-                              <div className="mt-0.5 flex flex-col gap-1">
-                                <div className="flex items-center gap-1 flex-wrap">
-                                  <span className="text-slate-400">IKR:</span>
-                                  <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold border ${badgeProps.badgeClass}`} title={badgeProps.title}>
-                                    <span>WO: {techLabel}</span>
-                                  </span>
-                                </div>
-                                {confirmedSchedule && (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200/80 w-fit" title={`Jadwal terkonfirmasi: ${confirmedSchedule}`}>
-                                    <Icon name="check" size={10} className="text-emerald-600 shrink-0" />
-                                    <span><strong className="font-bold">Terkonfirmasi:</strong> <span className="font-medium">{confirmedSchedule}</span></span>
-                                  </span>
-                                )}
+                              <div className="mt-0.5 flex items-center gap-1 flex-wrap">
+                                <span className="text-slate-400">IKR:</span>
+                                <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold border ${badgeProps.badgeClass}`} title={badgeProps.title}>
+                                  <span>WO: {techLabel}</span>
+                                </span>
                               </div>
                             );
                           }
@@ -3499,7 +3505,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                             label = 'Follow Up';
                           } else {
                             const rawNoteWaiting = item.catatanWaiting || (item.catatan && item.catatan !== item.alamat ? item.catatan : '');
-                            noteText = rawNoteWaiting ? String(rawNoteWaiting).trim() : '';
+                            noteText = rawNoteWaiting ? String(rawNoteWaiting).replace(/\s*•?\s*\[Terkonfirmasi[^\]]*\]/gi, '').trim() : '';
                             label = 'Catatan';
                             const actLog = waitingActivityMap.get(String(item.idPelanggan || '').trim().toUpperCase());
                             const waitingUser = actLog?.user || item.petugasIkr || item.petugasAktivasi || item.reporterPending || item.reporterKendala || '';
@@ -3537,14 +3543,49 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                                   )}
                                 </div>
                               )}
+                              {(() => {
+                                const activeDispatch = item.activeWo || (activeWoMap && activeWoMap.get(String(item.idPelanggan || '').trim().toUpperCase()));
+                                const confirmSource = activeDispatch?.catatan || activeDispatch?.catatan_kendala || item.catatanWaiting || (item.catatan && item.catatan !== item.alamat ? item.catatan : '');
+                                const confirmMatch = String(confirmSource || '').match(/\[Terkonfirmasi\s*[:•\-]\s*([^\]]+)\]/i);
+                                const rawConfirm = confirmMatch ? confirmMatch[1].trim() : '';
+                                const confirmedSchedule = rawConfirm
+                                  ? rawConfirm.replace(/\s*•\s*Jam\s*/gi, ' - ').replace(/\s*•\s*/g, ' - ').replace(/\b(\d{1,2}:\d{2})$/, '$1 WIB')
+                                  : '';
+                                if (!confirmedSchedule) return null;
+                                return (
+                                  <span className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200/80 w-fit" title={`Jadwal terkonfirmasi: ${confirmedSchedule}`}>
+                                    <Icon name="check" size={10} className="text-emerald-600 shrink-0" />
+                                    <span><strong className="font-bold">Terkonfirmasi:</strong> <span className="font-medium">{confirmedSchedule}</span></span>
+                                  </span>
+                                );
+                              })()}
                             </div>
                           );
                         })()}
                       </div>
                     </td>
-                    <td className="px-3 py-3 text-center w-28 shrink-0 whitespace-nowrap">
-                      <div className="flex justify-center items-center gap-1.5 opacity-90 group-hover:opacity-100 transition-opacity">
-                        <button type="button" onClick={() => setActionModal({ type: 'edit', data: item })} className="p-1.5 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="Edit Data" aria-label={`Edit data ${item.namaPelanggan || item.idPelanggan}`}><Icon name="edit" size={15} /></button>
+                    <td className="px-3 py-3 text-center w-32 shrink-0 whitespace-nowrap">
+                      <div className="flex justify-center items-center gap-1 opacity-90 group-hover:opacity-100 transition-opacity">
+                        {(displayStatusStr === 'WAITING' || displayStatusStr === 'PENDING') && (() => {
+                          const activeDispatch = item.activeWo || (activeWoMap && activeWoMap.get(String(item.idPelanggan || '').trim().toUpperCase()));
+                          const confirmSrc = activeDispatch?.catatan || activeDispatch?.catatan_kendala || item.catatanWaiting || (item.catatan && item.catatan !== item.alamat ? item.catatan : '');
+                          const isConfirmed = /\[Terkonfirmasi[^\]]*\]/i.test(String(confirmSrc || ''));
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => setActionModal({ type: 'confirm', data: { ...item, activeWo: item.activeWo || activeDispatch } })}
+                              className={`p-1.5 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                                isConfirmed
+                                  ? 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-2xs'
+                                  : 'bg-emerald-50 text-emerald-600 hover:bg-emerald-100'
+                              }`}
+                              title={isConfirmed ? 'Ubah / Hapus Konfirmasi Jadwal' : 'Konfirmasi Jadwal Pemasangan'}
+                              aria-label={`Konfirmasi jadwal ${item.namaPelanggan || item.idPelanggan}`}
+                            >
+                              <Icon name="calendar-check" size={15} />
+                            </button>
+                          );
+                        })()}
                         {(() => {
                           const woProps = getWoActionProps(displayStatusStr);
                           return (
@@ -3566,6 +3607,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                             </button>
                           );
                         })()}
+                        <button type="button" onClick={() => setActionModal({ type: 'edit', data: item })} className="p-1.5 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="Edit Data" aria-label={`Edit data ${item.namaPelanggan || item.idPelanggan}`}><Icon name="edit" size={15} /></button>
                         <button type="button" onClick={() => setActionModal({ type: 'detail', data: item })} className="p-1.5 bg-slate-100 text-slate-600 hover:bg-slate-200 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="Detail Profil" aria-label={`Detail profil ${item.namaPelanggan || item.idPelanggan}`}><Icon name="chevron-right" size={15} /></button>
                       </div>
                     </td>

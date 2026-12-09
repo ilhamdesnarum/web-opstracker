@@ -157,7 +157,7 @@ export async function syncSuspendCustomersFast({
     const partnerSuspendList = [...itemsFirstPage];
 
     if (onProgress) {
-      onProgress(`Mengunduh ${totalCount} pelanggan Isolir (${totalPages} halaman) & ${fuMap.size} catatan follow-up...`);
+      onProgress(`Mengunduh ${totalCount} pelanggan Isolir (${totalPages} halaman)...`);
     }
 
     // 2. Tarik sisa halaman Starlite API secara terkontrol (concurrency: 3) dengan auto-retry
@@ -417,7 +417,7 @@ export async function syncSuspendCustomersFast({
       updatedCount: customersToSuspend.length,
       reactivatedCount: customersToReactivate.length,
       followUpUpdatedCount: followUpCount,
-      totalFollowUpsVendor: fuMap.size,
+      totalFollowUpsVendor: followUpCount,
       suspendList: customersToSuspend,
       reactivatedList: customersToReactivate
     };

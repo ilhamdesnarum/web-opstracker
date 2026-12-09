@@ -25,7 +25,8 @@ const SEKTOR_OPTIONS = [
 ];
 
 const ROLE_OPTIONS = [
-  'Teknisi FTTH',
+  'Teknisi Provisioning',
+  'Teknisi SAT',
   'Team Leader',
   'SPV Site',
   'Helpdesk',
@@ -55,7 +56,7 @@ export default function ManagePetugasModal({
   const [formData, setFormData] = useState({
     full_name: '',
     nick_name: '',
-    role: 'Teknisi FTTH',
+    role: 'Teknisi Provisioning',
     area_kerja: 'Kaliwungu',
     sektor: 'Barat',
     kontak_hp: '',
@@ -106,7 +107,7 @@ export default function ManagePetugasModal({
     setFormData({
       full_name: '',
       nick_name: '',
-      role: 'Teknisi FTTH',
+      role: 'Teknisi Provisioning',
       area_kerja: 'Kaliwungu',
       sektor: 'Barat',
       kontak_hp: '',
@@ -123,7 +124,7 @@ export default function ManagePetugasModal({
     setFormData({
       full_name: p.full_name || '',
       nick_name: p.nick_name || '',
-      role: p.role || 'Teknisi FTTH',
+      role: p.role || 'Teknisi Provisioning',
       area_kerja: p.area_kerja || 'Kaliwungu',
       sektor: p.sektor || 'Barat',
       kontak_hp: p.kontak_hp || '',
@@ -152,7 +153,7 @@ export default function ManagePetugasModal({
       const payload = {
         full_name: formData.full_name.trim(),
         nick_name: formData.nick_name.trim(),
-        role: formData.role || 'Teknisi FTTH',
+        role: formData.role || 'Teknisi Provisioning',
         area_kerja: formData.area_kerja || 'Kaliwungu',
         sektor: formData.sektor || 'Barat',
         kontak_hp: formData.kontak_hp ? formData.kontak_hp.trim() : null,
@@ -291,6 +292,11 @@ export default function ManagePetugasModal({
   const leaderCount = spvCount + tlOnlyCount;
   const uniqueStasiunCount = new Set(petugasList.map(p => p.area_kerja).filter(Boolean)).size;
 
+  const roleFilterOptions = useMemo(() => {
+    const hasLegacyFtth = petugasList.some(p => (p.role || '').toLowerCase() === 'teknisi ftth');
+    return hasLegacyFtth ? [...ROLE_OPTIONS, 'Teknisi FTTH'] : ROLE_OPTIONS;
+  }, [petugasList]);
+
   const getRoleBadge = (role) => {
     const r = (role || '').toLowerCase();
     if (r.includes('leader') || r === 'tl') {
@@ -299,10 +305,13 @@ export default function ManagePetugasModal({
     if (r.includes('spv') || r.includes('supervisor')) {
       return { label: role, bg: 'bg-indigo-50 text-indigo-700 border-indigo-200' };
     }
-    if (r.includes('teknisi')) {
+    if (r.includes('sat')) {
+      return { label: role, bg: 'bg-amber-50 text-amber-700 border-amber-200' };
+    }
+    if (r.includes('provisioning') || r.includes('teknisi')) {
       return { label: role, bg: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
     }
-    return { label: role || 'Teknisi', bg: 'bg-slate-50 text-slate-700 border-slate-200' };
+    return { label: role || 'Teknisi Provisioning', bg: 'bg-slate-50 text-slate-700 border-slate-200' };
   };
 
   const getSektorBadge = (sektor) => {
@@ -461,6 +470,9 @@ export default function ManagePetugasModal({
                   onChange={(e) => setFormData({ ...formData, role: e.target.value })}
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg outline-none focus:border-blue-500 font-semibold cursor-pointer"
                 >
+                  {formData.role && !ROLE_OPTIONS.includes(formData.role) && (
+                    <option value={formData.role}>{formData.role} (Lama)</option>
+                  )}
                   {ROLE_OPTIONS.map(r => (
                     <option key={r} value={r}>{r}</option>
                   ))}
@@ -620,7 +632,7 @@ export default function ManagePetugasModal({
               className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer focus:bg-white focus:border-blue-500"
             >
               <option value="ALL">Semua Jabatan</option>
-              {ROLE_OPTIONS.map(r => (
+              {roleFilterOptions.map(r => (
                 <option key={r} value={r}>{r}</option>
               ))}
             </select>
