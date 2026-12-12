@@ -54,6 +54,7 @@ export default function ManagePetugasModal({
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [formData, setFormData] = useState({
+    nik: '',
     full_name: '',
     nick_name: '',
     role: 'Teknisi Provisioning',
@@ -105,6 +106,7 @@ export default function ManagePetugasModal({
 
   const handleOpenAdd = () => {
     setFormData({
+      nik: '',
       full_name: '',
       nick_name: '',
       role: 'Teknisi Provisioning',
@@ -122,6 +124,7 @@ export default function ManagePetugasModal({
 
   const handleEdit = (p) => {
     setFormData({
+      nik: p.nik || '',
       full_name: p.full_name || '',
       nick_name: p.nick_name || '',
       role: p.role || 'Teknisi Provisioning',
@@ -151,6 +154,7 @@ export default function ManagePetugasModal({
     setIsSubmitting(true);
     try {
       const payload = {
+        nik: formData.nik ? formData.nik.trim() : null,
         full_name: formData.full_name.trim(),
         nick_name: formData.nick_name.trim(),
         role: formData.role || 'Teknisi Provisioning',
@@ -266,6 +270,7 @@ export default function ManagePetugasModal({
     return petugasList.filter(p => {
       const q = searchQuery.toLowerCase().trim();
       const matchSearch = !q ||
+        (p.nik && String(p.nik).toLowerCase().includes(q)) ||
         (p.full_name && p.full_name.toLowerCase().includes(q)) ||
         (p.nick_name && p.nick_name.toLowerCase().includes(q)) ||
         (p.area_kerja && p.area_kerja.toLowerCase().includes(q)) ||
@@ -287,10 +292,13 @@ export default function ManagePetugasModal({
   // KPIs
   const totalCount = petugasList.length;
   const activeCount = petugasList.filter(p => (p.status || 'Aktif') === 'Aktif').length;
+  const provCount = petugasList.filter(p => (p.role || '').toLowerCase().includes('provisioning')).length;
+  const satCount = petugasList.filter(p => (p.role || '').toLowerCase().includes('sat')).length;
   const spvCount = petugasList.filter(p => (p.role || '').toLowerCase().includes('spv') || (p.role || '').toLowerCase().includes('supervisor')).length;
   const tlOnlyCount = petugasList.filter(p => (p.role || '').toLowerCase().includes('leader') || (p.role || '').toLowerCase() === 'tl').length;
   const leaderCount = spvCount + tlOnlyCount;
   const uniqueStasiunCount = new Set(petugasList.map(p => p.area_kerja).filter(Boolean)).size;
+  const hasActiveFilter = Boolean(searchQuery.trim() || stasiunFilter !== 'ALL' || sektorFilter !== 'ALL' || roleFilter !== 'ALL' || statusFilter !== 'ALL');
 
   const roleFilterOptions = useMemo(() => {
     const hasLegacyFtth = petugasList.some(p => (p.role || '').toLowerCase() === 'teknisi ftth');
@@ -354,30 +362,30 @@ export default function ManagePetugasModal({
       )}
 
       {/* Dialog Card Modal */}
-      <div className="relative z-10 bg-white rounded-2xl shadow-2xl w-[96vw] max-w-6xl xl:max-w-[1160px] max-h-[92vh] flex flex-col overflow-hidden border border-slate-200 animate-in zoom-in-95 duration-150 my-auto">
+      <div className="relative z-10 bg-white rounded-2xl shadow-2xl w-[96vw] max-w-[1280px] max-h-[92vh] flex flex-col overflow-hidden border border-slate-200 animate-in zoom-in-95 duration-150 my-auto">
         {/* MODAL HEADER */}
-        <div className="p-4 sm:p-5 border-b border-slate-100 bg-slate-50/90 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0 border border-blue-200">
-              <Icon name="user-check" size={20} />
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 bg-white flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 border border-blue-100">
+              <Icon name="user-check" size={18} />
             </div>
-            <div>
-              <h3 className="font-extrabold text-slate-800 text-base sm:text-lg leading-tight">
+            <div className="min-w-0">
+              <h3 className="font-bold text-slate-900 text-sm sm:text-base leading-tight truncate">
                 Kelola Master Data Petugas
               </h3>
-              <p className="text-slate-500 text-xs mt-0.5">
-                Database teknisi & piket operasional lapangan PT DESNARUM JAYA AKASHA
+              <p className="text-slate-500 text-xs mt-0.5 truncate">
+                Database teknisi &amp; piket operasional lapangan PT DESNARUM JAYA AKASHA
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={showForm ? () => setShowForm(false) : handleOpenAdd}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-xs active:scale-95 ${showForm
-                ? 'bg-slate-200 text-slate-700 hover:bg-slate-300'
-                : 'bg-blue-600 text-white hover:bg-blue-700'
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 ${showForm
+                ? 'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200'
+                : 'bg-blue-600 text-white hover:bg-blue-700 shadow-xs'
                 }`}
             >
               <Icon name={showForm ? "x" : "plus"} size={14} />
@@ -387,51 +395,83 @@ export default function ManagePetugasModal({
             <button
               type="button"
               onClick={onClose}
-              className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 rounded-xl transition-colors cursor-pointer"
+              className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               title="Tutup Modal"
-              aria-label="Tutup"
+              aria-label="Tutup modal petugas"
             >
               <Icon name="x" size={18} />
             </button>
           </div>
         </div>
 
-        {/* KPI STATS CARDS */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 p-4 bg-slate-50/50 border-b border-slate-100">
-          <div className="bg-white p-3 rounded-xl border border-slate-200/80 shadow-2xs">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Petugas</span>
-            <div className="text-xl sm:text-2xl font-black text-slate-800 mt-0.5">{totalCount}</div>
-            <span className="text-[10px] text-slate-400 font-medium">Personel Terdaftar</span>
+        {/* KPI STATS STRIP (COMPACT HORIZONTAL) */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 px-4 sm:px-6 py-3 bg-slate-50/70 border-b border-slate-100 shrink-0">
+          <div className="bg-white px-3.5 py-2.5 rounded-xl border border-slate-200/80 flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+              <Icon name="users" size={15} />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-lg font-bold text-slate-900 tabular-nums leading-none">{totalCount}</span>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">Total Petugas</span>
+              </div>
+              <span className="text-[11px] text-slate-500 truncate block mt-0.5 tabular-nums">
+                {provCount} Provisioning · {satCount} SAT
+              </span>
+            </div>
           </div>
 
-          <div className="bg-white p-3 rounded-xl border border-slate-200/80 shadow-2xs">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600">Petugas Aktif</span>
-            <div className="text-xl sm:text-2xl font-black text-emerald-600 mt-0.5">{activeCount}</div>
-            <span className="text-[10px] text-emerald-600/80 font-medium">Siap Bertugas</span>
+          <div className="bg-white px-3.5 py-2.5 rounded-xl border border-slate-200/80 flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+              <Icon name="check-circle-2" size={15} />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-lg font-bold text-emerald-700 tabular-nums leading-none">{activeCount}</span>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">Aktif</span>
+              </div>
+              <span className="text-[11px] text-slate-500 truncate block mt-0.5">Siap Bertugas</span>
+            </div>
           </div>
 
-          <div className="bg-white p-3 rounded-xl border border-slate-200/80 shadow-2xs">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-blue-600">Leader</span>
-            <div className="text-xl sm:text-2xl font-black text-blue-600 mt-0.5">{leaderCount}</div>
-            <span className="text-[10px] text-blue-600/80 font-medium">{spvCount} SPV • {tlOnlyCount} TL Stasiun</span>
+          <div className="bg-white px-3.5 py-2.5 rounded-xl border border-slate-200/80 flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+              <Icon name="user-check" size={15} />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-lg font-bold text-blue-700 tabular-nums leading-none">{leaderCount}</span>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">Leader</span>
+              </div>
+              <span className="text-[11px] text-slate-500 truncate block mt-0.5 tabular-nums">
+                {spvCount} SPV · {tlOnlyCount} TL Stasiun
+              </span>
+            </div>
           </div>
 
-          <div className="bg-white p-3 rounded-xl border border-slate-200/80 shadow-2xs">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600">Stasiun Operasional</span>
-            <div className="text-xl sm:text-2xl font-black text-indigo-600 mt-0.5">{uniqueStasiunCount}</div>
-            <span className="text-[10px] text-indigo-600/80 font-medium">Area Kerja Aktif</span>
+          <div className="bg-white px-3.5 py-2.5 rounded-xl border border-slate-200/80 flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+              <Icon name="map-pin" size={15} />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-lg font-bold text-indigo-700 tabular-nums leading-none">{uniqueStasiunCount}</span>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">Stasiun</span>
+              </div>
+              <span className="text-[11px] text-slate-500 truncate block mt-0.5">Area Kerja Aktif</span>
+            </div>
           </div>
         </div>
 
         {/* FORM TAMBAH / EDIT PETUGAS */}
         {showForm && (
-          <form onSubmit={handleSave} className="p-4 sm:p-5 bg-blue-50/50 border-b border-blue-100 animate-in slide-in-from-top duration-150">
+          <form onSubmit={handleSave} className="px-4 sm:px-6 py-4 bg-blue-50/40 border-b border-blue-100 max-h-[45vh] overflow-y-auto shrink-0 animate-in slide-in-from-top duration-150">
             <div className="font-bold text-xs text-blue-900 mb-3 flex items-center gap-1.5">
               <Icon name={editingId ? "edit" : "plus-circle"} size={15} className="text-blue-600" />
               <span>{editingId ? `Edit Petugas: ${formData.full_name}` : "Formulir Tambah Petugas Baru"}</span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
               {/* Nama Lengkap */}
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
@@ -556,6 +596,18 @@ export default function ManagePetugasModal({
                   <option value="Non-Aktif">Non-Aktif</option>
                 </select>
               </div>
+
+              {/* NIK Kepegawaian */}
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">NIK Kepegawaian</label>
+                <input
+                  type="text"
+                  value={formData.nik}
+                  onChange={(e) => setFormData({ ...formData, nik: e.target.value })}
+                  placeholder="Cth: 260404"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg outline-none focus:border-blue-500 font-mono tabular-nums"
+                />
+              </div>
             </div>
 
             <div className="flex justify-end gap-2 mt-4 pt-3 border-t border-blue-200/60">
@@ -586,7 +638,7 @@ export default function ManagePetugasModal({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari nama, panggilan, stasiun, no HP, akun IKR..."
+              placeholder="Cari NIK, nama, panggilan, stasiun, no HP, akun IKR..."
               className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:bg-white focus:border-blue-500 transition-all font-medium"
             />
             {searchQuery && (
@@ -647,24 +699,41 @@ export default function ManagePetugasModal({
               <option value="Aktif">Aktif</option>
               <option value="Non-Aktif">Non-Aktif</option>
             </select>
+
+            {hasActiveFilter && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setStasiunFilter('ALL');
+                  setSektorFilter('ALL');
+                  setRoleFilter('ALL');
+                  setStatusFilter('ALL');
+                }}
+                className="px-2.5 py-2 rounded-xl text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200/70 transition-colors cursor-pointer"
+                title="Reset semua filter"
+              >
+                Reset
+              </button>
+            )}
           </div>
         </div>
 
         {/* LIST TABLE (SCROLLABLE) */}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden custom-scrollbar">
-          <table className="w-full text-left text-xs table-fixed">
-            <thead className="bg-slate-50 border-b border-slate-100 text-[10px] font-bold uppercase text-slate-500 sticky top-0 z-10 tracking-wider">
-              <tr>
-                <th className="py-2.5 px-3 text-left w-[27%]">Nama & Email</th>
-                <th className="py-2.5 px-2.5 text-left whitespace-nowrap w-[15%]">Jabatan</th>
-                <th className="py-2.5 px-2.5 text-left whitespace-nowrap w-[14%]">Area Kerja</th>
-                <th className="py-2.5 px-2.5 text-left whitespace-nowrap w-[16%]">Kontak</th>
-                <th className="py-2.5 px-2.5 text-left whitespace-nowrap w-[13%]">Akun IKR</th>
-                <th className="py-2.5 px-2 text-center whitespace-nowrap w-[8%]">Status</th>
-                <th className="py-2.5 px-2 text-center whitespace-nowrap w-[7%]">Aksi</th>
+        <div className="flex-1 min-h-0 overflow-auto custom-scrollbar scroll-pt-10">
+          <table className="w-full text-left text-xs border-separate border-spacing-0 min-w-[920px]">
+            <thead className="bg-slate-50 text-[10.5px] font-bold uppercase text-slate-500 sticky top-0 z-10 tracking-wider">
+              <tr className="[&>th]:border-b [&>th]:border-slate-200">
+                <th className="py-2.5 pl-4 sm:pl-6 pr-3 text-left min-w-[330px]">Nama &amp; NIK</th>
+                <th className="py-2.5 px-3 text-left whitespace-nowrap min-w-[165px]">Jabatan</th>
+                <th className="py-2.5 px-3 text-left whitespace-nowrap min-w-[135px]">Area Kerja</th>
+                <th className="py-2.5 px-3 text-left whitespace-nowrap min-w-[140px]">Kontak</th>
+                <th className="py-2.5 px-3 text-left whitespace-nowrap min-w-[165px]">Akun IKR</th>
+                <th className="py-2.5 px-2.5 text-center whitespace-nowrap w-[92px]">Status</th>
+                <th className="py-2.5 pl-2.5 pr-4 sm:pr-6 text-center whitespace-nowrap w-[80px]">Aksi</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="[&>tr>td]:border-b [&>tr>td]:border-slate-100 [&>tr:last-child>td]:border-b-0">
               {isLoading ? (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-slate-400">
@@ -687,25 +756,30 @@ export default function ManagePetugasModal({
                   const waUrl = formatWaLink(p.kontak_hp);
 
                   return (
-                    <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
-                      {/* 1. Nama & Panggilan */}
-                      <td className="py-2.5 px-3">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <div className="w-7 h-7 rounded-lg bg-blue-100 text-blue-700 font-extrabold text-[11px] flex items-center justify-center shrink-0 border border-blue-200">
+                    <tr key={p.id} className="hover:bg-slate-50/90 transition-colors">
+                      {/* 1. Nama (Panggilan), NIK & Email */}
+                      <td className="py-2.5 pl-4 sm:pl-6 pr-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-700 font-bold text-xs flex items-center justify-center shrink-0 border border-blue-100">
                             {(p.nick_name || p.full_name || '?').charAt(0).toUpperCase()}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <div className="font-bold text-slate-800 text-xs leading-snug truncate" title={p.full_name}>
-                              {p.full_name || '-'}
-                            </div>
-                            <div className="flex items-center gap-1.5 mt-0.5">
+                            <div className="flex items-baseline gap-1.5 min-w-0">
+                              <span className="font-bold text-slate-800 text-[12.5px] leading-snug truncate" title={p.full_name}>
+                                {p.full_name || '-'}
+                              </span>
                               {p.nick_name && (
-                                <span className="inline-block px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold border border-slate-200 shrink-0">
-                                  {p.nick_name}
+                                <span className="text-[11px] font-medium text-slate-400 leading-snug shrink-0">
+                                  ({p.nick_name})
                                 </span>
                               )}
+                            </div>
+                            <div className="flex items-center gap-2 mt-0.5 min-w-0">
+                              <span className="inline-block w-[54px] text-center px-1 py-0 rounded bg-blue-50 text-blue-700 text-[10px] font-mono font-bold border border-blue-200/70 shrink-0 tabular-nums" title="NIK Kepegawaian">
+                                {p.nik || '-'}
+                              </span>
                               {p.email && (
-                                <span className="text-[10px] text-slate-400 font-mono truncate block" title={p.email}>
+                                <span className="text-[10.5px] text-slate-400 font-mono truncate min-w-0" title={p.email}>
                                   {p.email}
                                 </span>
                               )}
@@ -715,22 +789,31 @@ export default function ManagePetugasModal({
                       </td>
 
                       {/* 2. Jabatan / Role */}
-                      <td className="py-2.5 px-2.5 whitespace-nowrap">
-                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold border whitespace-nowrap ${roleBadge.bg}`}>
-                          <Icon name={p.role === 'Team Leader' ? 'user-check' : 'user'} size={12} className="shrink-0" />
-                          <span className="whitespace-nowrap">{roleBadge.label}</span>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border whitespace-nowrap ${roleBadge.bg}`}>
+                          <Icon
+                            name={
+                              (p.role || '').toLowerCase().includes('leader') || (p.role || '').toLowerCase().includes('spv')
+                                ? 'user-check'
+                                : (p.role || '').toLowerCase().includes('sat')
+                                  ? 'wrench'
+                                  : 'zap'
+                            }
+                            size={11}
+                            className="shrink-0"
+                          />
+                          <span>{roleBadge.label}</span>
                         </span>
                       </td>
 
                       {/* 3. Stasiun & Sektor */}
-                      <td className="py-2.5 px-2.5 whitespace-nowrap">
+                      <td className="py-2.5 px-3 whitespace-nowrap">
                         <div className="space-y-0.5">
-                          <div className="flex items-center gap-1 text-slate-800 font-bold text-xs whitespace-nowrap">
-                            <Icon name="map-pin" size={11} className="text-slate-400 shrink-0" />
-                            <span>{p.area_kerja || '-'}</span>
+                          <div className="text-slate-800 font-semibold text-xs whitespace-nowrap">
+                            {p.area_kerja || '-'}
                           </div>
                           {p.sektor && (
-                            <span className={`inline-block px-1.5 py-0.2 rounded text-[10px] font-semibold border whitespace-nowrap ${getSektorBadge(p.sektor)}`}>
+                            <span className={`inline-block px-1.5 py-0 rounded text-[10px] font-semibold border whitespace-nowrap ${getSektorBadge(p.sektor)}`}>
                               Sektor {p.sektor}
                             </span>
                           )}
@@ -738,21 +821,21 @@ export default function ManagePetugasModal({
                       </td>
 
                       {/* 4. Kontak & WhatsApp */}
-                      <td className="py-2.5 px-2.5 whitespace-nowrap">
+                      <td className="py-2.5 px-3 whitespace-nowrap">
                         {p.kontak_hp ? (
                           waUrl ? (
                             <a
                               href={waUrl}
                               target="_blank"
                               rel="noreferrer"
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-mono text-[11px] font-semibold border border-emerald-200 transition-colors whitespace-nowrap"
-                              title="Buka WhatsApp"
+                              className="inline-flex items-center gap-1.5 text-emerald-700 hover:text-emerald-800 hover:underline font-mono text-[11.5px] font-medium tabular-nums transition-colors whitespace-nowrap"
+                              title={`WhatsApp: ${p.kontak_hp}`}
                             >
-                              <Icon name="phone" size={10} className="text-emerald-600 shrink-0" />
+                              <Icon name="phone" size={11} className="text-emerald-600 shrink-0" />
                               <span>{p.kontak_hp}</span>
                             </a>
                           ) : (
-                            <span className="font-mono text-slate-600 text-xs whitespace-nowrap">{p.kontak_hp}</span>
+                            <span className="font-mono text-slate-600 text-[11.5px] tabular-nums whitespace-nowrap">{p.kontak_hp}</span>
                           )
                         ) : (
                           <span className="text-slate-300">-</span>
@@ -760,9 +843,9 @@ export default function ManagePetugasModal({
                       </td>
 
                       {/* 5. Akun IKR */}
-                      <td className="py-2.5 px-2.5 whitespace-nowrap">
+                      <td className="py-2.5 px-3 whitespace-nowrap max-w-[190px]">
                         {p.akun_ikr ? (
-                          <span className="px-1.5 py-0.5 rounded font-mono text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200 inline-block align-middle truncate max-w-full" title={p.akun_ikr}>
+                          <span className="font-mono text-[11px] font-medium text-slate-700 truncate block" title={p.akun_ikr}>
                             {p.akun_ikr}
                           </span>
                         ) : (
@@ -771,11 +854,11 @@ export default function ManagePetugasModal({
                       </td>
 
                       {/* 6. Status Toggle */}
-                      <td className="py-2.5 px-2 text-center whitespace-nowrap">
+                      <td className="py-2.5 px-2.5 text-center whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => handleToggleStatus(p)}
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border cursor-pointer transition-all whitespace-nowrap ${isActive
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold border cursor-pointer transition-all whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${isActive
                             ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
                             : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
                             }`}
@@ -787,21 +870,23 @@ export default function ManagePetugasModal({
                       </td>
 
                       {/* 7. Aksi */}
-                      <td className="py-2.5 px-2 text-center whitespace-nowrap">
-                        <div className="flex items-center justify-center gap-1">
+                      <td className="py-2.5 pl-2.5 pr-4 sm:pr-6 text-center whitespace-nowrap">
+                        <div className="inline-flex items-center justify-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => handleEdit(p)}
-                            className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
+                            className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                             title="Edit Data Petugas"
+                            aria-label={`Edit data ${p.full_name || 'petugas'}`}
                           >
                             <Icon name="edit" size={13} />
                           </button>
                           <button
                             type="button"
                             onClick={() => setDeleteTarget(p)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                            className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
                             title="Hapus Petugas"
+                            aria-label={`Hapus ${p.full_name || 'petugas'}`}
                           >
                             <Icon name="trash-2" size={13} />
                           </button>
