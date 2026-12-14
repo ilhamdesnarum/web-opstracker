@@ -404,6 +404,10 @@ export default function DataGangguanView({
     setNewTicketSearch('');
     setNewTicketNoWo(partnerTicket.ticketNumber || '');
     setNewTicketTipeVisit('WO_VISIT');
+    setNewTicketPartnerVisit(partnerTicket);
+    setSelectedNewTicketStarliteIkrId(partnerTicket.ikrId ? String(partnerTicket.ikrId) : '');
+    setShowManualVisitStarlitePicker(false);
+    preloadStarliteVisitLists(partnerTicket);
     setNewTicketIsKeluhanOpen(false);
     setNewTicketIsPetugasOpen(false);
     setNewTicketError('');
@@ -505,6 +509,70 @@ export default function DataGangguanView({
   const [newTicketIsSaving, setNewTicketIsSaving] = useState(false);
   const [newTicketError, setNewTicketError] = useState('');
   const [newTicketSuccess, setNewTicketSuccess] = useState(false);
+
+  // Unified Starlite WO + list_petugas state untuk Modal Input Tiket Baru (Partner Visit)
+  const [masterPetugasList, setMasterPetugasList] = useState([]);
+  const [newTicketPartnerVisit, setNewTicketPartnerVisit] = useState(null);
+  const [selectedNewTicketStarliteIkrId, setSelectedNewTicketStarliteIkrId] = useState('');
+  const [showManualVisitStarlitePicker, setShowManualVisitStarlitePicker] = useState(false);
+  const [allVisitStarliteTechs, setAllVisitStarliteTechs] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    supabase
+      .from('list_petugas')
+      .select('*')
+      .order('full_name', { ascending: true })
+      .then(({ data: dbMaster, error }) => {
+        if (!active || error || !Array.isArray(dbMaster)) return;
+        const parsed = dbMaster
+          .filter((r) => !r.status || String(r.status).toLowerCase() === 'aktif')
+          .map((r) => ({
+            id: r.id,
+            nama: r.full_name || r.nick_name || '',
+            nickName: r.nick_name || '',
+            nik: r.nik || '',
+            role: r.role || '',
+            stasiun: r.area_kerja || '',
+            akunIkr: r.akun_ikr || '',
+            partnerIkrId: r.partner_ikr_id || '',
+            username: r.akun_ikr || r.nick_name || ''
+          }));
+        setMasterPetugasList(parsed);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  const preloadStarliteVisitLists = async (partnerTicket) => {
+    try {
+      const [partners, allTechs] = await Promise.all([
+        ikrPartners.length > 0 ? Promise.resolve(ikrPartners) : fetchIkrPartnersForOsp().catch(() => []),
+        allVisitStarliteTechs.length > 0 ? Promise.resolve(allVisitStarliteTechs) : fetchIkrTechniciansForOsp('').catch(() => [])
+      ]);
+      const partnerList = Array.isArray(partners) ? partners : [];
+      if (ikrPartners.length === 0 && partnerList.length > 0) setIkrPartners(partnerList);
+      const techList = Array.isArray(allTechs) ? allTechs : [];
+      if (allVisitStarliteTechs.length === 0 && techList.length > 0) setAllVisitStarliteTechs(techList);
+
+      let validPartner = partnerTicket?.ikrPartnerId && partnerList.some((p) => String(p.id) === String(partnerTicket.ikrPartnerId))
+        ? String(partnerTicket.ikrPartnerId)
+        : '';
+      if (!validPartner && partnerTicket?.stationName) {
+        const stLower = String(partnerTicket.stationName).trim().toLowerCase();
+        const stAlias = stLower === 'semarang tawang' ? 'tawang' : stLower;
+        const matchedPartner = partnerList.find((p) => {
+          const pName = String(p.name || '').toLowerCase();
+          return pName.includes(`st-${stAlias}`) || pName.includes(stAlias) || pName.includes(stLower);
+        });
+        if (matchedPartner) validPartner = String(matchedPartner.id);
+      }
+      setSelectedPartnerId(validPartner);
+      if (validPartner) {
+        await loadTechsForPartnerVisit(validPartner, partnerTicket?.ikrId ? String(partnerTicket.ikrId) : '');
+      }
+    } catch (_e) {}
+  };
 
   // Evidence Foto Upload di Modal Input Tiket Baru
   const [newTicketEvidenceFile, setNewTicketEvidenceFile] = useState(null);
@@ -620,14 +688,68 @@ export default function DataGangguanView({
     return results;
   }, [deferredNewTicketSearch, pelangganData]);
 
+  const effectiveNewTicketPetugasList = useMemo(() => {
+    if (newTicketPartnerVisit && masterPetugasList.length > 0) {
+      const custStation = String(newTicketSelectedPelanggan?.stasiun || newTicketPartnerVisit?.stationName || '').trim().toLowerCase();
+      if (!custStation) return masterPetugasList;
+      return [...masterPetugasList].sort((a, b) => {
+        const aMatch = isStationMatch(a.stasiun, custStation) ? 0 : 1;
+        const bMatch = isStationMatch(b.stasiun, custStation) ? 0 : 1;
+        if (aMatch !== bMatch) return aMatch - bMatch;
+        return String(a.nama || '').localeCompare(String(b.nama || ''));
+      });
+    }
+    return petugasList || [];
+  }, [newTicketPartnerVisit, masterPetugasList, newTicketSelectedPelanggan?.stasiun, petugasList]);
+
   const filteredPetugasList = useMemo(() => {
-    if (!newTicketPetugasSearch.trim()) return petugasList;
+    if (!newTicketPetugasSearch.trim()) return effectiveNewTicketPetugasList;
     const q = newTicketPetugasSearch.toLowerCase();
-    return (petugasList || []).filter(ptg =>
+    return effectiveNewTicketPetugasList.filter(ptg =>
       String(ptg.nama || '').toLowerCase().includes(q) ||
-      String(ptg.username || '').toLowerCase().includes(q)
+      String(ptg.username || '').toLowerCase().includes(q) ||
+      String(ptg.stasiun || '').toLowerCase().includes(q) ||
+      String(ptg.akunIkr || '').toLowerCase().includes(q) ||
+      String(ptg.role || '').toLowerCase().includes(q)
     );
-  }, [newTicketPetugasSearch, petugasList]);
+  }, [newTicketPetugasSearch, effectiveNewTicketPetugasList]);
+
+  const selectedNewTicketMasterPetugas = useMemo(() => {
+    if (!newTicketPetugas || !newTicketPartnerVisit || masterPetugasList.length === 0) return null;
+    const q = String(newTicketPetugas).trim().toLowerCase();
+    return masterPetugasList.find((p) =>
+      String(p.nama || '').trim().toLowerCase() === q ||
+      String(p.akunIkr || '').trim().toLowerCase() === q
+    ) || null;
+  }, [newTicketPetugas, newTicketPartnerVisit, masterPetugasList]);
+
+  useEffect(() => {
+    if (!newTicketPartnerVisit?.id || !newTicketPartnerVisit?.isOpen) return;
+    if (!newTicketPetugas) {
+      setSelectedNewTicketStarliteIkrId(newTicketPartnerVisit.ikrId ? String(newTicketPartnerVisit.ikrId) : '');
+      return;
+    }
+    if (selectedNewTicketMasterPetugas?.partnerIkrId) {
+      setSelectedNewTicketStarliteIkrId(String(selectedNewTicketMasterPetugas.partnerIkrId));
+      return;
+    }
+    const pool = [...ikrTechs, ...allVisitStarliteTechs];
+    if (pool.length === 0) return;
+    const q = String(selectedNewTicketMasterPetugas?.akunIkr || newTicketPetugas).trim().toLowerCase();
+    const exact = pool.find((t) => String(t.name || '').trim().toLowerCase() === q);
+    if (exact) {
+      setSelectedNewTicketStarliteIkrId(String(exact.id));
+    }
+  }, [newTicketPetugas, selectedNewTicketMasterPetugas, newTicketPartnerVisit, ikrTechs, allVisitStarliteTechs]);
+
+  const selectedNewTicketStarliteIkrName = useMemo(() => {
+    if (!selectedNewTicketStarliteIkrId) return '';
+    if (selectedNewTicketMasterPetugas?.akunIkr && String(selectedNewTicketMasterPetugas.partnerIkrId || '') === String(selectedNewTicketStarliteIkrId)) {
+      return selectedNewTicketMasterPetugas.akunIkr;
+    }
+    const found = [...ikrTechs, ...allVisitStarliteTechs].find((t) => String(t.id) === String(selectedNewTicketStarliteIkrId));
+    return found?.name || newTicketPartnerVisit?.teknisiName || '';
+  }, [selectedNewTicketStarliteIkrId, selectedNewTicketMasterPetugas, ikrTechs, allVisitStarliteTechs, newTicketPartnerVisit]);
 
   const resetNewTicketModal = () => {
     setNewTicketSearch('');
@@ -638,6 +760,9 @@ export default function DataGangguanView({
     setNewTicketPetugasSearch('');
     setNewTicketNoWo('');
     setNewTicketTipeVisit('PROAKTIF');
+    setNewTicketPartnerVisit(null);
+    setSelectedNewTicketStarliteIkrId('');
+    setShowManualVisitStarlitePicker(false);
     setNewTicketIsKeluhanOpen(false);
     setNewTicketIsPetugasOpen(false);
     setNewTicketIsSaving(false);
@@ -833,6 +958,17 @@ export default function DataGangguanView({
           action: 'TUGASKAN_WO_VISIT',
           description: `Menugaskan WO Visit kepada teknisi ${usernamePetugas} untuk pelanggan ${payload.idPelanggan} (${payload.namaPelanggan}) - Keluhan: ${payload.keluhan}`,
           metadata: woVisitPayload
+        });
+      }
+
+      // Sinkronkan penugasan IKR ke API Partner Starlite sekaligus dalam 1 proses jika berasal dari WO Partner
+      if (newTicketPartnerVisit?.id && newTicketPartnerVisit?.isOpen && selectedNewTicketStarliteIkrId) {
+        await reassignPartnerWorkOrder(newTicketPartnerVisit.id, selectedNewTicketStarliteIkrId);
+        logActivity({
+          module: 'Data Gangguan',
+          action: 'VISIT_ASSIGN_IKR',
+          targetId: newTicketPartnerVisit.ticketNumber || newTicketPartnerVisit.id,
+          description: `Menugaskan WO Visit Starlite ${newTicketPartnerVisit.ticketNumber} (${payload.idPelanggan}) ke IKR ${selectedNewTicketStarliteIkrName || selectedNewTicketStarliteIkrId}`
         });
       }
 
@@ -1572,34 +1708,150 @@ export default function DataGangguanView({
                 </div>
 
                 {newTicketIsPetugasOpen && (
-                  <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-100 shadow-2xl rounded-xl py-1.5 z-[65] animate-dropdown overflow-y-auto max-h-48 custom-scrollbar">
-                    <div onClick={() => { setNewTicketPetugas(''); setNewTicketPetugasSearch(''); setNewTicketIsPetugasOpen(false); }} className={`px-4 py-2.5 text-sm cursor-pointer flex items-center ${!newTicketPetugas ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-500 hover:bg-slate-50'}`}>
+                  <div className="absolute left-0 right-0 top-full mt-1.5 bg-white border border-slate-200/90 shadow-xl rounded-xl p-1.5 z-[65] animate-dropdown overflow-y-auto overscroll-contain max-h-60 custom-scrollbar space-y-0.5">
+                    <div onClick={() => { setNewTicketPetugas(''); setNewTicketPetugasSearch(''); setNewTicketIsPetugasOpen(false); }} className={`px-3 py-2 rounded-lg text-xs cursor-pointer flex items-center transition-colors ${!newTicketPetugas ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-500 hover:bg-slate-50'}`}>
                       -- Kosongkan / Belum Ditugaskan --
                       {!newTicketPetugas && <Icon name="check" size={14} className="ml-auto text-blue-600" />}
                     </div>
-                    {filteredPetugasList.map((ptg, i) => (
-                      <div
-                        key={i}
-                        onClick={() => { setNewTicketPetugas(ptg.nama); setNewTicketPetugasSearch(''); setNewTicketIsPetugasOpen(false); }}
-                        className={`px-4 py-2.5 text-sm cursor-pointer flex items-center transition-colors ${newTicketPetugas === ptg.nama ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-600 hover:bg-slate-50 font-medium'}`}
-                      >
-                        <div className="flex flex-col">
-                          <span>{ptg.nama}</span>
-                          <span className="text-[10px] text-slate-400 font-normal">
-                            {ptg.username || ''}{ptg.username && ptg.stasiun ? ' • ' : ''}{ptg.stasiun ? toProperCase(ptg.stasiun) : ''}
-                          </span>
+                    {filteredPetugasList.map((ptg, i) => {
+                      const isMasterVisit = Boolean(newTicketPartnerVisit && masterPetugasList.length > 0);
+                      const isSelected = newTicketPetugas === ptg.nama;
+                      const custSt = newTicketSelectedPelanggan?.stasiun || newTicketPartnerVisit?.stationName || '';
+                      const isSameStation = Boolean(custSt && ptg.stasiun && isStationMatch(ptg.stasiun, custSt));
+                      return (
+                        <div
+                          key={ptg.id || i}
+                          onClick={() => { setNewTicketPetugas(ptg.nama); setNewTicketPetugasSearch(''); setNewTicketIsPetugasOpen(false); }}
+                          className={`px-3 py-2 rounded-lg cursor-pointer flex items-center justify-between gap-2.5 transition-colors border ${
+                            isSelected ? 'bg-blue-50/90 border-blue-200 text-blue-800' : 'border-transparent hover:bg-slate-50 text-slate-700'
+                          }`}
+                        >
+                          {isMasterVisit ? (
+                            <div className="flex flex-col gap-1.5 min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-2 min-w-0">
+                                <span className={`text-[13px] leading-tight truncate ${isSelected ? 'font-bold text-blue-800' : 'font-semibold text-slate-800'}`}>
+                                  {ptg.nama}
+                                </span>
+                                {ptg.stasiun && (
+                                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold shrink-0 leading-none ${
+                                    isSameStation ? 'bg-emerald-100/80 text-emerald-800' : 'bg-slate-100 text-slate-600'
+                                  }`}>
+                                    {ptg.stasiun}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {ptg.role && (() => {
+                                  const rLower = String(ptg.role).toLowerCase();
+                                  const roleCls = rLower.includes('provisioning')
+                                    ? 'bg-cyan-100/80 text-cyan-800'
+                                    : rLower.includes('sat')
+                                      ? 'bg-amber-100/80 text-amber-800'
+                                      : 'bg-indigo-100/80 text-indigo-800';
+                                  return (
+                                    <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold leading-none ${roleCls}`}>
+                                      {ptg.role}
+                                    </span>
+                                  );
+                                })()}
+                                {ptg.akunIkr ? (
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold leading-none">
+                                    {ptg.akunIkr}
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100/70 text-slate-400 font-medium leading-none italic">
+                                    Belum Link IKR
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="flex flex-col">
+                              <span className="text-sm font-medium">{ptg.nama}</span>
+                              <span className="text-[10px] text-slate-400 font-normal">
+                                {ptg.username || ''}{ptg.username && ptg.stasiun ? ' • ' : ''}{ptg.stasiun ? toProperCase(ptg.stasiun) : ''}
+                              </span>
+                            </div>
+                          )}
+                          {isSelected && <Icon name="check" size={14} className="text-blue-600 shrink-0" />}
                         </div>
-                        {newTicketPetugas === ptg.nama && <Icon name="check" size={14} className="ml-auto text-blue-600" />}
-                      </div>
-                    ))}
+                      );
+                    })}
                     {filteredPetugasList.length === 0 && (
-                      <div className="px-4 py-3 text-sm text-slate-400 italic text-center">
+                      <div className="px-3 py-4 text-xs text-slate-400 italic text-center">
                         Teknisi tidak ditemukan
                       </div>
                     )}
                   </div>
                 )}
               </div>
+
+              {/* STARLITE PARTNER WO STATUS BAR (SAAT INPUT DARI WO VISIT PARTNER) */}
+              {newTicketPartnerVisit && newTicketPartnerVisit.isOpen && (
+                <div className="rounded-xl border border-blue-200 bg-blue-50/60 px-3 py-2.5 text-xs space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Icon name="link" size={13} className="text-blue-600 shrink-0" />
+                      <span className="font-bold text-slate-700 whitespace-nowrap">Starlite WO</span>
+                      <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 font-mono text-[10px] font-bold truncate">
+                        {newTicketPartnerVisit.ticketNumber}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowManualVisitStarlitePicker((v) => !v)}
+                      className="text-[11px] font-bold text-blue-600 hover:text-blue-800 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      {showManualVisitStarlitePicker ? 'Tutup' : (selectedNewTicketStarliteIkrName ? 'Ubah' : 'Pilih Akun')}
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-[11px] text-slate-600">
+                    <span className="whitespace-nowrap">Tugaskan ke akun IKR:</span>
+                    {selectedNewTicketStarliteIkrName ? (
+                      <strong className="text-slate-800 break-words">{selectedNewTicketStarliteIkrName}</strong>
+                    ) : (
+                      <span className="text-amber-700 font-semibold">
+                        {newTicketPetugas ? 'Belum cocok (pilih manual)' : 'Belum ditugaskan'}
+                      </span>
+                    )}
+                  </div>
+
+                  {showManualVisitStarlitePicker && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1.5 border-t border-blue-200/70">
+                      <select
+                        value={selectedPartnerId}
+                        onChange={async (e) => {
+                          const nextPid = e.target.value;
+                          setSelectedPartnerId(nextPid);
+                          setSelectedNewTicketStarliteIkrId('');
+                          await loadTechsForPartnerVisit(nextPid);
+                        }}
+                        disabled={newTicketIsSaving || loadingTechs}
+                        className="w-full px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500 text-slate-700"
+                      >
+                        <option value="">Semua Mitra ({ikrPartners.length})</option>
+                        {ikrPartners.map((p) => (
+                          <option key={p.id} value={String(p.id)}>{p.name}</option>
+                        ))}
+                      </select>
+                      <select
+                        value={selectedNewTicketStarliteIkrId}
+                        onChange={(e) => setSelectedNewTicketStarliteIkrId(e.target.value)}
+                        disabled={newTicketIsSaving || loadingTechs}
+                        className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500 text-slate-800"
+                      >
+                        <option value="">
+                          {loadingTechs ? 'Memuat teknisi...' : '-- Pilih Akun IKR --'}
+                        </option>
+                        {(ikrTechs.length > 0 ? ikrTechs : allVisitStarliteTechs).map((t) => (
+                          <option key={t.id} value={String(t.id)}>{t.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* 4. DESKRIPSI / CATATAN */}
               <div>
@@ -2108,34 +2360,36 @@ export default function DataGangguanView({
 
                       {/* Action Button */}
                       <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
-                        {item.isOpen && (
-                          <button
-                            type="button"
-                            onClick={() => openReassignVisitModal(item)}
-                            className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shrink-0 border ${
-                              item.teknisiName && item.teknisiName !== '-'
-                                ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
-                                : 'bg-blue-600 hover:bg-blue-700 text-white border-blue-600 shadow-2xs'
-                            }`}
-                            title={item.teknisiName && item.teknisiName !== '-' ? 'Alihkan Teknisi IKR di Web Partner' : 'Tugaskan Teknisi IKR di Web Partner'}
-                          >
-                            <Icon name="user-check" size={14} />
-                            <span>{item.teknisiName && item.teknisiName !== '-' ? 'Alihkan' : 'Tugaskan'}</span>
-                          </button>
-                        )}
                         {isRecorded ? (
-                          <div className="flex-1 py-2 px-3 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5">
-                            <Icon name="check" size={14} className="text-emerald-600" />
-                            <span>Sudah Tercatat di OpsTracker</span>
-                          </div>
+                          <>
+                            {item.isOpen && (
+                              <button
+                                type="button"
+                                onClick={() => openReassignVisitModal(item)}
+                                className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shrink-0 border ${
+                                  item.teknisiName && item.teknisiName !== '-'
+                                    ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
+                                    : 'bg-blue-600 hover:bg-blue-700 text-white border-blue-600 shadow-2xs'
+                                }`}
+                                title={item.teknisiName && item.teknisiName !== '-' ? 'Alihkan Teknisi IKR di Web Partner' : 'Tugaskan Teknisi IKR di Web Partner'}
+                              >
+                                <Icon name="user-check" size={14} />
+                                <span>{item.teknisiName && item.teknisiName !== '-' ? 'Alihkan' : 'Tugaskan'}</span>
+                              </button>
+                            )}
+                            <div className="flex-1 py-2 px-3 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5">
+                              <Icon name="check" size={14} className="text-emerald-600" />
+                              <span>Sudah Tercatat di OpsTracker</span>
+                            </div>
+                          </>
                         ) : (
                           <button
                             type="button"
                             onClick={() => handleTriggerNewTicketFromPartner(item)}
-                            className="flex-1 py-2 px-3 rounded-xl bg-linear-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-[0.98] text-white text-xs font-bold shadow-2xs hover:shadow transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                            className="w-full py-2 px-3 rounded-xl bg-linear-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-[0.98] text-white text-xs font-bold shadow-2xs hover:shadow transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                           >
                             <Icon name="zap" size={14} className="text-white fill-white" />
-                            <span>Input ke OpsTracker</span>
+                            <span>{item.isOpen ? 'Input & Tugaskan' : 'Input ke OpsTracker'}</span>
                           </button>
                         )}
                       </div>
