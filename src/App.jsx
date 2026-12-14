@@ -980,7 +980,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
         setSalesSyncToast({
           show: true,
           type: 'syncing',
-          message: 'Menyinkronkan data: memeriksa pelanggan baru, nama sales, WO Dismantle, & BAST Web Partner...'
+          message: 'Menyinkronkan data...'
         });
 
         // Jalankan Sinkronisasi Cepat Pelanggan Baru, nama sales, WO Dismantle, Isolir (Suspend), dan BAST secara paralel
