@@ -215,6 +215,8 @@ export async function fetchPartnerVisits(targetDate = null, daysBack = 2) {
       const actionDesc = reqVisit.action?.description || reqVisit.conclusion_detail || '';
 
       // Personnel
+      const ikrPartnerId = (typeof item.ikr_partner_id === 'object' ? item.ikr_partner_id?.id : item.ikr_partner_id) || item.ikr_id?.ikr_partner_id || item.ikr_lead_id?.ikr_partner_id || '';
+      const ikrId = (typeof item.ikr_id === 'object' ? item.ikr_id?.id : item.ikr_id) || '';
       const leadName = item.ikr_lead_id?.name || '';
       const leadPhone = item.ikr_lead_id?.phone_number || '';
       const teknisiName = item.ikr_id?.name || '';
@@ -249,6 +251,8 @@ export async function fetchPartnerVisits(targetDate = null, daysBack = 2) {
         problemDescription,
         notes,
         actionDesc,
+        ikrPartnerId,
+        ikrId,
         leadName,
         leadPhone,
         teknisiName,
@@ -342,4 +346,36 @@ export async function fetchOpenPartnerVisits() {
       error: err.message
     };
   }
+}
+
+/**
+ * Tugaskan / Alihkan Teknisi IKR pada Tiket Work Order Visit langsung ke API Starlite
+ * Endpoint: POST /mitra/work-order/reassign dengan payload { id, ikr_id }
+ */
+export async function reassignPartnerWorkOrder(workOrderId, ikrId) {
+  if (!workOrderId) throw new Error('ID Work Order Visit tidak ditemukan');
+  if (!ikrId) throw new Error('Teknisi IKR wajib dipilih');
+
+  const baseUrl = getPartnerBaseUrl();
+  const token = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_STARLITE_PARTNER_TOKEN)
+    ? import.meta.env.VITE_STARLITE_PARTNER_TOKEN
+    : DEFAULT_PARTNER_TOKEN;
+  const authHeader = token.startsWith('Bearer ') ? token : `Bearer ${token}`;
+
+  const res = await fetch(`${baseUrl}/reassign`, {
+    method: 'POST',
+    headers: {
+      'Authorization': authHeader,
+      'Accept': 'application/json',
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ id: workOrderId, ikr_id: ikrId }),
+    signal: AbortSignal.timeout(20000)
+  });
+
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(json?.message || `Gagal menugaskan IKR Work Order (HTTP ${res.status})`);
+  }
+  return json;
 }

@@ -4,8 +4,13 @@ import {
   fetchAllOspTickets,
   mapTicketStatus,
   calculateDuration,
-  formatDateTimeWib
+  formatDateTimeWib,
+  fetchIkrPartnersForOsp,
+  fetchIkrTechniciansForOsp,
+  reassignOspTicket,
+  cancelOspTicket
 } from '../services/ospTicketService';
+import { logActivity } from '../services/activityLogService';
 import { getCachedData } from '../utils/cacheManager';
 
 import Icon from './Icon';
@@ -89,13 +94,174 @@ export default function GamasDashboardView({ onGamasUpdate }) {
   const [modalActiveTab, setModalActiveTab] = useState('summary'); // 'summary' | 'visit' | 'photos' | 'timeline'
   const [copiedTicketId, setCopiedTicketId] = useState(null);
 
+  // Modal Penugasan / Alihkan IKR State
+  const [reassignTarget, setReassignTarget] = useState(null);
+  const [ikrPartners, setIkrPartners] = useState([]);
+  const [selectedPartnerId, setSelectedPartnerId] = useState('');
+  const [loadingPartners, setLoadingPartners] = useState(false);
+  const [ikrTechs, setIkrTechs] = useState([]);
+  const [selectedIkrId, setSelectedIkrId] = useState('');
+  const [ikrSearch, setIkrSearch] = useState('');
+  const [loadingTechs, setLoadingTechs] = useState(false);
+  const [reassignSubmitting, setReassignSubmitting] = useState(false);
+  const [reassignError, setReassignError] = useState('');
+
+  // Modal Konfirmasi Pembatalan Tiket State
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelSubmitting, setCancelSubmitting] = useState(false);
+  const [cancelError, setCancelError] = useState('');
+  const [actionToast, setActionToast] = useState(null);
+
+  const loadTechsForPartner = async (partnerId, preferredIkrId = '') => {
+    setLoadingTechs(true);
+    try {
+      let list = await fetchIkrTechniciansForOsp(partnerId || '');
+      if ((!list || list.length === 0) && partnerId) {
+        list = await fetchIkrTechniciansForOsp('');
+      }
+      setIkrTechs(Array.isArray(list) ? list : []);
+      if (preferredIkrId && Array.isArray(list) && list.some((tech) => String(tech.id) === String(preferredIkrId))) {
+        setSelectedIkrId(String(preferredIkrId));
+      }
+    } catch (err) {
+      setIkrTechs([]);
+      setReassignError(err?.message || 'Gagal memuat daftar teknisi IKR.');
+    } finally {
+      setLoadingTechs(false);
+    }
+  };
+
+  const openReassignModal = async (ticket) => {
+    if (!ticket) return;
+    const initialPartnerId = ticket.ikrPartnerId ? String(ticket.ikrPartnerId) : '';
+    const initialIkrId = ticket.ikrId ? String(ticket.ikrId) : '';
+
+    setReassignTarget(ticket);
+    setSelectedPartnerId(initialPartnerId);
+    setSelectedIkrId(initialIkrId);
+    setIkrSearch('');
+    setReassignError('');
+    setLoadingPartners(true);
+
+    try {
+      const partners = await fetchIkrPartnersForOsp();
+      const partnerList = Array.isArray(partners) ? partners : [];
+      setIkrPartners(partnerList);
+      let validPartner = initialPartnerId && partnerList.some((p) => String(p.id) === initialPartnerId)
+        ? initialPartnerId
+        : '';
+      if (!validPartner && ticket.stationName) {
+        const stLower = String(ticket.stationName).trim().toLowerCase();
+        const stAlias = stLower === 'semarang tawang' ? 'tawang' : stLower;
+        const matchedPartner = partnerList.find((p) => {
+          const pName = String(p.name || '').toLowerCase();
+          return pName.includes(`st-${stAlias}`) || pName.includes(stAlias) || pName.includes(stLower);
+        });
+        if (matchedPartner) validPartner = String(matchedPartner.id);
+      }
+      setSelectedPartnerId(validPartner);
+      await loadTechsForPartner(validPartner, initialIkrId);
+    } catch (err) {
+      setIkrPartners([]);
+      await loadTechsForPartner('', initialIkrId);
+    } finally {
+      setLoadingPartners(false);
+    }
+  };
+
+  const handlePartnerChange = async (nextPartnerId) => {
+    setSelectedPartnerId(nextPartnerId);
+    setSelectedIkrId('');
+    setReassignError('');
+    await loadTechsForPartner(nextPartnerId);
+  };
+
+  const filteredIkrTechs = useMemo(() => {
+    const q = ikrSearch.trim().toLowerCase();
+    if (!q) return ikrTechs;
+    return ikrTechs.filter((tech) => String(tech.name || '').toLowerCase().includes(q));
+  }, [ikrTechs, ikrSearch]);
+
+  const handleSubmitReassign = async () => {
+    if (!reassignTarget || !selectedIkrId) {
+      setReassignError('Pilih teknisi IKR terlebih dahulu.');
+      return;
+    }
+    setReassignSubmitting(true);
+    setReassignError('');
+    try {
+      await reassignOspTicket(reassignTarget.id, selectedIkrId);
+      const chosenTech = ikrTechs.find((t) => String(t.id) === String(selectedIkrId));
+      const techName = chosenTech?.name || selectedIkrId;
+      const isReassign = Boolean(reassignTarget.teknisiName && reassignTarget.teknisiName !== '-');
+
+      logActivity?.({
+        action: isReassign ? 'GAMAS_REASSIGN_IKR' : 'GAMAS_ASSIGN_IKR',
+        targetId: reassignTarget.ticketNumber || reassignTarget.id,
+        details: `${isReassign ? 'Alihkan' : 'Tugaskan'} tiket OSP ${reassignTarget.ticketNumber} (${reassignTarget.stationName}) ke IKR ${techName}`
+      });
+
+      setActionToast({
+        type: 'success',
+        message: `Tiket ${reassignTarget.ticketNumber} berhasil ditugaskan ke ${techName}.`
+      });
+      setReassignTarget(null);
+      if (selectedTicket?.id === reassignTarget.id) {
+        setSelectedTicket(null);
+      }
+      await loadTickets(true);
+    } catch (err) {
+      setReassignError(err?.message || 'Gagal menugaskan teknisi IKR.');
+    } finally {
+      setReassignSubmitting(false);
+    }
+  };
+
+  const handleConfirmCancelTicket = async () => {
+    if (!cancelTarget) return;
+    setCancelSubmitting(true);
+    setCancelError('');
+    try {
+      await cancelOspTicket(cancelTarget.id);
+      logActivity?.({
+        action: 'GAMAS_CANCEL_TICKET',
+        targetId: cancelTarget.ticketNumber || cancelTarget.id,
+        details: `Batalkan tiket OSP ${cancelTarget.ticketNumber} (${cancelTarget.stationName})`
+      });
+      setActionToast({
+        type: 'success',
+        message: `Tiket ${cancelTarget.ticketNumber} berhasil dibatalkan.`
+      });
+      const cancelledId = cancelTarget.id;
+      setCancelTarget(null);
+      if (selectedTicket?.id === cancelledId) {
+        setSelectedTicket(null);
+      }
+      await loadTickets(true);
+    } catch (err) {
+      setCancelError(err?.message || 'Gagal membatalkan tiket OSP.');
+    } finally {
+      setCancelSubmitting(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!actionToast) return;
+    const timer = setTimeout(() => setActionToast(null), 5000);
+    return () => clearTimeout(timer);
+  }, [actionToast]);
+
   // Lock body scroll and handle Escape key when modal is open
   useEffect(() => {
-    if (selectedTicket) {
+    if (selectedTicket || reassignTarget || cancelTarget) {
       const originalOverflow = document.body.style.overflow;
       document.body.style.overflow = 'hidden';
       const handleKeyDown = (e) => {
-        if (e.key === 'Escape') setSelectedTicket(null);
+        if (e.key === 'Escape') {
+          if (cancelTarget && !cancelSubmitting) setCancelTarget(null);
+          else if (reassignTarget && !reassignSubmitting) setReassignTarget(null);
+          else if (selectedTicket) setSelectedTicket(null);
+        }
       };
       window.addEventListener('keydown', handleKeyDown);
       return () => {
@@ -103,7 +269,7 @@ export default function GamasDashboardView({ onGamasUpdate }) {
         window.removeEventListener('keydown', handleKeyDown);
       };
     }
-  }, [selectedTicket]);
+  }, [selectedTicket, reassignTarget, cancelTarget, cancelSubmitting, reassignSubmitting]);
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -857,6 +1023,21 @@ export default function GamasDashboardView({ onGamasUpdate }) {
                     {/* 1. AKSI */}
                     <td className="py-3.5 px-4 align-top text-center w-[112px] min-w-[112px]">
                       <div className="flex flex-col gap-1.5 items-center w-full">
+                        {!t._isClosed && (
+                          <button
+                            onClick={() => openReassignModal(t)}
+                            className={`inline-flex items-center justify-center gap-1.5 w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer border ${
+                              t.teknisiName && t.teknisiName !== '-'
+                                ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
+                                : 'bg-blue-600 hover:bg-blue-700 text-white border-blue-600 shadow-2xs'
+                            }`}
+                            title={t.teknisiName && t.teknisiName !== '-' ? 'Alihkan Penugasan Teknisi IKR' : 'Tugaskan Teknisi IKR'}
+                          >
+                            <Icon name="user-check" size={12} />
+                            <span>{t.teknisiName && t.teknisiName !== '-' ? 'Alihkan' : 'Tugaskan'}</span>
+                          </button>
+                        )}
+
                         <button
                           onClick={() => { setSelectedTicket(t); setModalActiveTab('summary'); }}
                           className="inline-flex items-center justify-center gap-1.5 w-full px-2.5 py-1.5 bg-white hover:bg-blue-50 text-blue-600 border border-slate-200 hover:border-blue-200 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer"
@@ -1477,7 +1658,7 @@ export default function GamasDashboardView({ onGamasUpdate }) {
             </div>
 
             {/* Modal Footer */}
-            <div className="p-4 border-t border-slate-100 bg-slate-50 flex items-center justify-between shrink-0">
+            <div className="p-4 border-t border-slate-100 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10.5px] font-semibold bg-white border border-slate-200 text-slate-600 shadow-2xs">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
@@ -1494,11 +1675,275 @@ export default function GamasDashboardView({ onGamasUpdate }) {
                 </button>
               </div>
 
+              <div className="flex items-center gap-2">
+                {!selectedTicket._isClosed && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCancelError('');
+                        setCancelTarget(selectedTicket);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 rounded-xl font-bold text-xs transition-colors cursor-pointer"
+                    >
+                      <Icon name="x-circle" size={13} />
+                      <span>Batalkan Tiket</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openReassignModal(selectedTicket)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs transition-colors shadow-sm cursor-pointer"
+                    >
+                      <Icon name="user-check" size={13} />
+                      <span>{selectedTicket.teknisiName && selectedTicket.teknisiName !== '-' ? 'Alihkan IKR' : 'Tugaskan IKR'}</span>
+                    </button>
+                  </>
+                )}
+                <button
+                  onClick={() => setSelectedTicket(null)}
+                  className="px-5 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl font-bold text-xs transition-colors shadow-sm cursor-pointer"
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Toast Feedback */}
+      {actionToast && ReactDOM.createPortal(
+        <div className="fixed bottom-5 right-5 z-[100020] max-w-sm">
+          <div className={`flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg border text-xs font-semibold ${
+            actionToast.type === 'success'
+              ? 'bg-emerald-600 text-white border-emerald-500'
+              : 'bg-rose-600 text-white border-rose-500'
+          }`}>
+            <Icon name={actionToast.type === 'success' ? 'check-circle' : 'alert-circle'} size={15} />
+            <span>{actionToast.message}</span>
+            <button
+              type="button"
+              onClick={() => setActionToast(null)}
+              className="ml-2 opacity-80 hover:opacity-100 cursor-pointer"
+            >
+              <Icon name="x" size={13} />
+            </button>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Modal Tugaskan / Alihkan Penugasan IKR */}
+      {reassignTarget && ReactDOM.createPortal(
+        <div
+          className="fixed inset-0 z-[100010] flex items-center justify-center bg-slate-950/75 p-4"
+          onClick={() => !reassignSubmitting && setReassignTarget(null)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600">
+                  <Icon name="user-check" size={18} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {reassignTarget.teknisiName && reassignTarget.teknisiName !== '-' ? 'Alihkan Penugasan IKR' : 'Tugaskan Teknisi IKR'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Tiket {reassignTarget.ticketNumber} · {reassignTarget.stationName}
+                  </p>
+                </div>
+              </div>
               <button
-                onClick={() => setSelectedTicket(null)}
-                className="px-5 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl font-bold text-xs transition-colors shadow-sm"
+                type="button"
+                disabled={reassignSubmitting}
+                onClick={() => setReassignTarget(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-50"
               >
-                Tutup
+                <Icon name="x" size={16} />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="p-5 space-y-4 overflow-y-auto">
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-xs space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">OLT / Host</span>
+                  <span className="font-semibold text-slate-800">{reassignTarget.oltName || '-'}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">IKR Saat Ini</span>
+                  <span className="font-semibold text-slate-800">
+                    {reassignTarget.teknisiName && reassignTarget.teknisiName !== '-' ? reassignTarget.teknisiName : 'Belum Ditugaskan'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Partner Selector */}
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                  Mitra IKR (Opsional Filter)
+                </label>
+                <select
+                  value={selectedPartnerId}
+                  onChange={(e) => handlePartnerChange(e.target.value)}
+                  disabled={loadingPartners || reassignSubmitting}
+                  className="w-full px-3 py-2 text-xs font-medium bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800"
+                >
+                  <option value="">Semua Mitra IKR ({loadingPartners ? 'memuat...' : ikrPartners.length})</option>
+                  {ikrPartners.map((p) => (
+                    <option key={p.id} value={String(p.id)}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Technician Search & List */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Pilih Teknisi IKR *
+                  </label>
+                  <span className="text-[11px] text-slate-400">
+                    {loadingTechs ? 'Memuat...' : `${filteredIkrTechs.length} teknisi`}
+                  </span>
+                </div>
+
+                <div className="relative mb-2">
+                  <Icon name="search" size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={ikrSearch}
+                    onChange={(e) => setIkrSearch(e.target.value)}
+                    placeholder="Cari nama teknisi IKR..."
+                    disabled={reassignSubmitting}
+                    className="w-full pl-8 pr-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800"
+                  />
+                </div>
+
+                <div className="border border-slate-200 rounded-xl max-h-52 overflow-y-auto divide-y divide-slate-100 bg-white">
+                  {loadingTechs ? (
+                    <div className="p-4 text-center text-xs text-slate-400">Memuat daftar teknisi dari Partner API...</div>
+                  ) : filteredIkrTechs.length === 0 ? (
+                    <div className="p-4 text-center text-xs text-slate-400">Tidak ada teknisi yang cocok.</div>
+                  ) : (
+                    filteredIkrTechs.map((tech) => {
+                      const isSelected = String(selectedIkrId) === String(tech.id);
+                      return (
+                        <button
+                          key={tech.id}
+                          type="button"
+                          disabled={reassignSubmitting}
+                          onClick={() => {
+                            setSelectedIkrId(String(tech.id));
+                            setReassignError('');
+                          }}
+                          className={`w-full px-3.5 py-2.5 text-left text-xs flex items-center justify-between transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'bg-blue-50 text-blue-700 font-semibold'
+                              : 'hover:bg-slate-50 text-slate-700'
+                          }`}
+                        >
+                          <span className="truncate">{tech.name}</span>
+                          {isSelected && <Icon name="check" size={14} className="text-blue-600 shrink-0" />}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              {reassignError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-center gap-2">
+                  <Icon name="alert-circle" size={14} className="shrink-0" />
+                  <span>{reassignError}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={reassignSubmitting}
+                onClick={() => setReassignTarget(null)}
+                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200/70 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={reassignSubmitting || !selectedIkrId}
+                onClick={handleSubmitReassign}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-colors shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <Icon name="send" size={13} />
+                <span>
+                  {reassignSubmitting
+                    ? 'Mengirim...'
+                    : (reassignTarget.teknisiName && reassignTarget.teknisiName !== '-' ? 'Alihkan Teknisi' : 'Kirim Penugasan')}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Modal Konfirmasi Batalkan Tiket OSP */}
+      {cancelTarget && ReactDOM.createPortal(
+        <div
+          className="fixed inset-0 z-[100015] flex items-center justify-center bg-slate-950/75 p-4"
+          onClick={() => !cancelSubmitting && setCancelTarget(null)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-5 space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600 shrink-0">
+                  <Icon name="alert-triangle" size={19} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Batalkan Tiket Gangguan Massal?</h3>
+                  <p className="text-xs text-slate-500">
+                    Tiket <span className="font-semibold text-slate-700">{cancelTarget.ticketNumber}</span> ({cancelTarget.stationName}) akan dibatalkan langsung di Partner Starlite.
+                  </p>
+                </div>
+              </div>
+
+              {cancelError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-center gap-2">
+                  <Icon name="alert-circle" size={14} className="shrink-0" />
+                  <span>{cancelError}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={cancelSubmitting}
+                onClick={() => setCancelTarget(null)}
+                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200/70 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Kembali
+              </button>
+              <button
+                type="button"
+                disabled={cancelSubmitting}
+                onClick={handleConfirmCancelTicket}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition-colors shadow-sm cursor-pointer disabled:opacity-50"
+              >
+                <Icon name="x-circle" size={13} />
+                <span>{cancelSubmitting ? 'Membatalkan...' : 'Ya, Batalkan Tiket'}</span>
               </button>
             </div>
           </div>

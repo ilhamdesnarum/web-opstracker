@@ -218,11 +218,13 @@ export function normalizeTicket(item) {
     // IKR Personnel
     penugasanBadge,
     penugasanColor,
+    ikrPartnerId: (typeof item.ikr_partner_id === 'object' ? item.ikr_partner_id?.id : item.ikr_partner_id) || item.ikr_id?.ikr_partner_id || '',
+    ikrId: (typeof item.ikr_id === 'object' ? item.ikr_id?.id : item.ikr_id) || '',
     leadName: item.ikr_lead_id?.name || '-',
     leadPhone: item.ikr_lead_id?.phone_number || '',
     leadEmail: item.ikr_lead_id?.email || '',
-    teknisiName: item.ikr_id?.name || item.ikr_lead_id?.name || '-',
-    teknisiPhone: item.ikr_id?.phone_number || item.ikr_lead_id?.phone_number || '',
+    teknisiName: item.ikr_id?.name || '-',
+    teknisiPhone: item.ikr_id?.phone_number || '',
 
     // SLA & Timing
     createdAt: item.created_at,
@@ -418,6 +420,107 @@ export async function fetchAllOspTickets(forceRefresh = false) {
       error: error.message
     };
   }
+}
+
+function getMitraBaseUrl() {
+  if (
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' || (typeof import.meta !== 'undefined' && import.meta.env?.DEV))
+  ) {
+    return '/api-mitra/mitra';
+  }
+  return 'https://api-mitra.starliteindonesia.com/mitra';
+}
+
+function getPartnerAuthHeaders(extra = {}) {
+  const token = getPartnerToken();
+  return {
+    'Authorization': token.startsWith('Bearer ') ? token : `Bearer ${token}`,
+    'Accept': 'application/json',
+    ...extra
+  };
+}
+
+/**
+ * Ambil daftar IKR Partner dari Starlite Partner API
+ */
+export async function fetchIkrPartnersForOsp(ikrPartnerId = '') {
+  const params = new URLSearchParams();
+  if (ikrPartnerId) params.append('ikr_partner_id', ikrPartnerId);
+  const qs = params.toString();
+  const url = `${getMitraBaseUrl()}/ikr-partner/form${qs ? `?${qs}` : ''}`;
+
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: getPartnerAuthHeaders(),
+    signal: AbortSignal.timeout(15000)
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(json?.message || `Gagal memuat IKR Partner (HTTP ${res.status})`);
+  }
+  return Array.isArray(json?.data) ? json.data : [];
+}
+
+/**
+ * Ambil daftar Teknisi IKR dari Starlite Partner API
+ */
+export async function fetchIkrTechniciansForOsp(ikrPartnerId = '') {
+  const params = new URLSearchParams();
+  if (ikrPartnerId) params.append('ikr_partner_id', ikrPartnerId);
+  const qs = params.toString();
+  const url = `${getMitraBaseUrl()}/ikr/form${qs ? `?${qs}` : '?'}`;
+
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: getPartnerAuthHeaders(),
+    signal: AbortSignal.timeout(15000)
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(json?.message || `Gagal memuat daftar teknisi IKR (HTTP ${res.status})`);
+  }
+  return Array.isArray(json?.data) ? json.data : [];
+}
+
+/**
+ * Tugaskan / Alihkan Teknisi IKR pada Tiket OSP (Gamas) langsung ke API Starlite
+ */
+export async function reassignOspTicket(ticketId, ikrId) {
+  if (!ticketId) throw new Error('ID tiket OSP tidak ditemukan');
+  if (!ikrId) throw new Error('Teknisi IKR wajib dipilih');
+
+  const url = `${getMitraBaseUrl()}/osp-ticket/${encodeURIComponent(ticketId)}/reassign`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: getPartnerAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ ikr_id: ikrId }),
+    signal: AbortSignal.timeout(20000)
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(json?.message || `Gagal menugaskan IKR (HTTP ${res.status})`);
+  }
+  return json;
+}
+
+/**
+ * Batalkan Tiket OSP (Gamas) langsung ke API Starlite
+ */
+export async function cancelOspTicket(ticketId) {
+  if (!ticketId) throw new Error('ID tiket OSP tidak ditemukan');
+
+  const url = `${getMitraBaseUrl()}/osp-ticket/${encodeURIComponent(ticketId)}/cancel`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: getPartnerAuthHeaders({ 'Content-Type': 'application/json' }),
+    signal: AbortSignal.timeout(20000)
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(json?.message || `Gagal membatalkan tiket OSP (HTTP ${res.status})`);
+  }
+  return json;
 }
 
 let lastGamasSupabaseSyncAt = 0;

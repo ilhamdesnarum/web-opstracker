@@ -16,7 +16,8 @@ import {
   normalizeStationName,
   isStationMatch
 } from '../utils';
-import { fetchPartnerVisits } from '../services/partnerVisitService';
+import { fetchPartnerVisits, reassignPartnerWorkOrder } from '../services/partnerVisitService';
+import { fetchIkrPartnersForOsp, fetchIkrTechniciansForOsp } from '../services/ospTicketService';
 import { getTodayWibDateString } from '../services/partnerBastService';
 import { getCachedData } from '../utils/cacheManager';
 import { sendTelegramVisitDM } from '../services/telegramNotificationService';
@@ -67,6 +68,144 @@ export default function DataGangguanView({
   const [partnerError, setPartnerError] = useState(null);
   const [partnerFilterMode, setPartnerFilterMode] = useState('need_input'); // 'need_input' | 'open' | 'all'
   const [isPartnerCardCollapsed, setIsPartnerCardCollapsed] = useState(false);
+
+  // ========== STATE PENUGASAN / ALIHKAN IKR KE WEB PARTNER ==========
+  const [reassignVisitTarget, setReassignVisitTarget] = useState(null);
+  const [ikrPartners, setIkrPartners] = useState([]);
+  const [selectedPartnerId, setSelectedPartnerId] = useState('');
+  const [loadingPartners, setLoadingPartners] = useState(false);
+  const [ikrTechs, setIkrTechs] = useState([]);
+  const [selectedIkrId, setSelectedIkrId] = useState('');
+  const [ikrSearch, setIkrSearch] = useState('');
+  const [loadingTechs, setLoadingTechs] = useState(false);
+  const [reassignSubmitting, setReassignSubmitting] = useState(false);
+  const [reassignError, setReassignError] = useState('');
+  const [visitActionToast, setVisitActionToast] = useState(null);
+
+  const loadTechsForPartnerVisit = async (partnerId, preferredIkrId = '') => {
+    setLoadingTechs(true);
+    try {
+      let list = await fetchIkrTechniciansForOsp(partnerId || '');
+      if ((!list || list.length === 0) && partnerId) {
+        list = await fetchIkrTechniciansForOsp('');
+      }
+      setIkrTechs(Array.isArray(list) ? list : []);
+      if (preferredIkrId && Array.isArray(list) && list.some((tech) => String(tech.id) === String(preferredIkrId))) {
+        setSelectedIkrId(String(preferredIkrId));
+      }
+    } catch (err) {
+      setIkrTechs([]);
+      setReassignError(err?.message || 'Gagal memuat daftar teknisi IKR.');
+    } finally {
+      setLoadingTechs(false);
+    }
+  };
+
+  const openReassignVisitModal = async (partnerTicket) => {
+    if (!partnerTicket) return;
+    const initialPartnerId = partnerTicket.ikrPartnerId ? String(partnerTicket.ikrPartnerId) : '';
+    const initialIkrId = partnerTicket.ikrId ? String(partnerTicket.ikrId) : '';
+
+    setReassignVisitTarget(partnerTicket);
+    setSelectedPartnerId(initialPartnerId);
+    setSelectedIkrId(initialIkrId);
+    setIkrSearch('');
+    setReassignError('');
+    setLoadingPartners(true);
+
+    try {
+      const partners = await fetchIkrPartnersForOsp();
+      const partnerList = Array.isArray(partners) ? partners : [];
+      setIkrPartners(partnerList);
+      let validPartner = initialPartnerId && partnerList.some((p) => String(p.id) === initialPartnerId)
+        ? initialPartnerId
+        : '';
+      if (!validPartner && partnerTicket.stationName) {
+        const stLower = String(partnerTicket.stationName).trim().toLowerCase();
+        const stAlias = stLower === 'semarang tawang' ? 'tawang' : stLower;
+        const matchedPartner = partnerList.find((p) => {
+          const pName = String(p.name || '').toLowerCase();
+          return pName.includes(`st-${stAlias}`) || pName.includes(stAlias) || pName.includes(stLower);
+        });
+        if (matchedPartner) validPartner = String(matchedPartner.id);
+      }
+      setSelectedPartnerId(validPartner);
+      await loadTechsForPartnerVisit(validPartner, initialIkrId);
+    } catch (_err) {
+      setIkrPartners([]);
+      await loadTechsForPartnerVisit('', initialIkrId);
+    } finally {
+      setLoadingPartners(false);
+    }
+  };
+
+  const handleVisitPartnerChange = async (nextPartnerId) => {
+    setSelectedPartnerId(nextPartnerId);
+    setSelectedIkrId('');
+    setReassignError('');
+    await loadTechsForPartnerVisit(nextPartnerId);
+  };
+
+  const filteredVisitIkrTechs = useMemo(() => {
+    const q = ikrSearch.trim().toLowerCase();
+    if (!q) return ikrTechs;
+    return ikrTechs.filter((tech) => String(tech.name || '').toLowerCase().includes(q));
+  }, [ikrTechs, ikrSearch]);
+
+  const handleSubmitReassignVisit = async () => {
+    if (!reassignVisitTarget || !selectedIkrId) {
+      setReassignError('Pilih teknisi IKR terlebih dahulu.');
+      return;
+    }
+    setReassignSubmitting(true);
+    setReassignError('');
+    try {
+      await reassignPartnerWorkOrder(reassignVisitTarget.id, selectedIkrId);
+      const chosenTech = ikrTechs.find((t) => String(t.id) === String(selectedIkrId));
+      const techName = chosenTech?.name || selectedIkrId;
+      const isReassign = Boolean(reassignVisitTarget.teknisiName && reassignVisitTarget.teknisiName !== '-');
+
+      logActivity?.({
+        module: 'Data Gangguan',
+        action: isReassign ? 'VISIT_REASSIGN_IKR' : 'VISIT_ASSIGN_IKR',
+        targetId: reassignVisitTarget.ticketNumber || reassignVisitTarget.id,
+        description: `${isReassign ? 'Alihkan' : 'Tugaskan'} WO Visit ${reassignVisitTarget.ticketNumber} (${reassignVisitTarget.customerId || '-'} - ${reassignVisitTarget.customerName || '-'}) ke IKR ${techName}`
+      });
+
+      setVisitActionToast({
+        type: 'success',
+        message: `WO ${reassignVisitTarget.ticketNumber} berhasil ditugaskan ke ${techName}.`
+      });
+      setReassignVisitTarget(null);
+      await loadPartnerVisits();
+    } catch (err) {
+      setReassignError(err?.message || 'Gagal menugaskan teknisi IKR.');
+    } finally {
+      setReassignSubmitting(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!visitActionToast) return;
+    const timer = setTimeout(() => setVisitActionToast(null), 5000);
+    return () => clearTimeout(timer);
+  }, [visitActionToast]);
+
+  useEffect(() => {
+    if (!reassignVisitTarget) return;
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && !reassignSubmitting) {
+        setReassignVisitTarget(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = originalOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [reassignVisitTarget, reassignSubmitting]);
 
   const loadPartnerVisits = async () => {
     setIsPartnerLoading(true);
@@ -825,7 +964,8 @@ export default function DataGangguanView({
         noWo: resolvedNoWo,
         no_wo: resolvedNoWo,
         tipeVisit: resolvedTipeVisit,
-        tipe_visit: resolvedTipeVisit
+        tipe_visit: resolvedTipeVisit,
+        _partnerVisit: partnerTicket && partnerTicket.isOpen ? partnerTicket : null
       };
 
       if (customer) {
@@ -1968,8 +2108,23 @@ export default function DataGangguanView({
 
                       {/* Action Button */}
                       <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                        {item.isOpen && (
+                          <button
+                            type="button"
+                            onClick={() => openReassignVisitModal(item)}
+                            className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shrink-0 border ${
+                              item.teknisiName && item.teknisiName !== '-'
+                                ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
+                                : 'bg-blue-600 hover:bg-blue-700 text-white border-blue-600 shadow-2xs'
+                            }`}
+                            title={item.teknisiName && item.teknisiName !== '-' ? 'Alihkan Teknisi IKR di Web Partner' : 'Tugaskan Teknisi IKR di Web Partner'}
+                          >
+                            <Icon name="user-check" size={14} />
+                            <span>{item.teknisiName && item.teknisiName !== '-' ? 'Alihkan' : 'Tugaskan'}</span>
+                          </button>
+                        )}
                         {isRecorded ? (
-                          <div className="w-full py-1.5 px-3 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5">
+                          <div className="flex-1 py-2 px-3 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5">
                             <Icon name="check" size={14} className="text-emerald-600" />
                             <span>Sudah Tercatat di OpsTracker</span>
                           </div>
@@ -1977,7 +2132,7 @@ export default function DataGangguanView({
                           <button
                             type="button"
                             onClick={() => handleTriggerNewTicketFromPartner(item)}
-                            className="w-full py-2 px-3 rounded-xl bg-linear-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-[0.98] text-white text-xs font-bold shadow-2xs hover:shadow transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                            className="flex-1 py-2 px-3 rounded-xl bg-linear-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 active:scale-[0.98] text-white text-xs font-bold shadow-2xs hover:shadow transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                           >
                             <Icon name="zap" size={14} className="text-white fill-white" />
                             <span>Input ke OpsTracker</span>
@@ -2582,6 +2737,22 @@ export default function DataGangguanView({
                     {/* 6. STATUS & AKSI */}
                     <td className="px-4 py-3.5 text-center align-top w-[148px] min-w-[148px]">
                       <div className="flex flex-col gap-1.5 items-center w-full">
+                        {!isItemDone && item._partnerVisit?.isOpen && (
+                          <button
+                            type="button"
+                            onClick={() => openReassignVisitModal(item._partnerVisit)}
+                            className={`flex items-center justify-center gap-1.5 w-full py-1.5 px-2.5 whitespace-nowrap rounded-lg transition-colors text-[10.5px] font-semibold border cursor-pointer ${
+                              item._partnerVisit.teknisiName && item._partnerVisit.teknisiName !== '-'
+                                ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
+                                : 'bg-blue-600 hover:bg-blue-700 text-white border-blue-600'
+                            }`}
+                            title={item._partnerVisit.teknisiName && item._partnerVisit.teknisiName !== '-' ? 'Alihkan Teknisi IKR di Web Partner' : 'Tugaskan Teknisi IKR di Web Partner'}
+                          >
+                            <Icon name="user-check" size={12} className="shrink-0" />
+                            <span>{item._partnerVisit.teknisiName && item._partnerVisit.teknisiName !== '-' ? 'Alihkan IKR' : 'Tugaskan IKR'}</span>
+                          </button>
+                        )}
+
                         {!isItemDone ? (
                           <button
                             onClick={() => setResolveTarget(item)}
@@ -2724,6 +2895,192 @@ export default function DataGangguanView({
           evidence={selectedEvidenceModal}
           onClose={() => setSelectedEvidenceModal(null)}
         />
+      )}
+
+      {/* Toast Feedback Penugasan Visit */}
+      {visitActionToast && typeof document !== 'undefined' && ReactDOM.createPortal(
+        <div className="fixed bottom-5 right-5 z-[100020] max-w-sm">
+          <div className={`flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg border text-xs font-semibold ${
+            visitActionToast.type === 'success'
+              ? 'bg-emerald-600 text-white border-emerald-500'
+              : 'bg-rose-600 text-white border-rose-500'
+          }`}>
+            <Icon name={visitActionToast.type === 'success' ? 'check-circle' : 'alert-circle'} size={15} />
+            <span>{visitActionToast.message}</span>
+            <button
+              type="button"
+              onClick={() => setVisitActionToast(null)}
+              className="ml-2 opacity-80 hover:opacity-100 cursor-pointer"
+            >
+              <Icon name="x" size={13} />
+            </button>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Modal Tugaskan / Alihkan Penugasan IKR (Work Order Visit) */}
+      {reassignVisitTarget && typeof document !== 'undefined' && ReactDOM.createPortal(
+        <div
+          className="fixed inset-0 z-[100010] flex items-center justify-center bg-slate-950/75 p-4"
+          onClick={() => !reassignSubmitting && setReassignVisitTarget(null)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600">
+                  <Icon name="user-check" size={18} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {reassignVisitTarget.teknisiName && reassignVisitTarget.teknisiName !== '-' ? 'Alihkan Penugasan IKR' : 'Tugaskan Teknisi IKR'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    WO {reassignVisitTarget.ticketNumber} · {reassignVisitTarget.stationName || '-'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={reassignSubmitting}
+                onClick={() => setReassignVisitTarget(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Icon name="x" size={16} />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="p-5 space-y-4 overflow-y-auto">
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-xs space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Pelanggan</span>
+                  <span className="font-semibold text-slate-800">
+                    {reassignVisitTarget.customerId || '-'} · {reassignVisitTarget.customerName || '-'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">IKR Saat Ini</span>
+                  <span className="font-semibold text-slate-800">
+                    {reassignVisitTarget.teknisiName && reassignVisitTarget.teknisiName !== '-' ? reassignVisitTarget.teknisiName : 'Belum Ditugaskan'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Partner Selector */}
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                  Mitra IKR (Opsional Filter)
+                </label>
+                <select
+                  value={selectedPartnerId}
+                  onChange={(e) => handleVisitPartnerChange(e.target.value)}
+                  disabled={loadingPartners || reassignSubmitting}
+                  className="w-full px-3 py-2 text-xs font-medium bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800"
+                >
+                  <option value="">Semua Mitra IKR ({loadingPartners ? 'memuat...' : ikrPartners.length})</option>
+                  {ikrPartners.map((p) => (
+                    <option key={p.id} value={String(p.id)}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Technician Search & List */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Pilih Teknisi IKR *
+                  </label>
+                  <span className="text-[11px] text-slate-400">
+                    {loadingTechs ? 'Memuat...' : `${filteredVisitIkrTechs.length} teknisi`}
+                  </span>
+                </div>
+
+                <div className="relative mb-2">
+                  <Icon name="search" size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={ikrSearch}
+                    onChange={(e) => setIkrSearch(e.target.value)}
+                    placeholder="Cari nama teknisi IKR..."
+                    disabled={reassignSubmitting}
+                    className="w-full pl-8 pr-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-800"
+                  />
+                </div>
+
+                <div className="border border-slate-200 rounded-xl max-h-52 overflow-y-auto divide-y divide-slate-100 bg-white">
+                  {loadingTechs ? (
+                    <div className="p-4 text-center text-xs text-slate-400">Memuat daftar teknisi dari Partner API...</div>
+                  ) : filteredVisitIkrTechs.length === 0 ? (
+                    <div className="p-4 text-center text-xs text-slate-400">Tidak ada teknisi yang cocok.</div>
+                  ) : (
+                    filteredVisitIkrTechs.map((tech) => {
+                      const isSelected = String(selectedIkrId) === String(tech.id);
+                      return (
+                        <button
+                          key={tech.id}
+                          type="button"
+                          disabled={reassignSubmitting}
+                          onClick={() => {
+                            setSelectedIkrId(String(tech.id));
+                            setReassignError('');
+                          }}
+                          className={`w-full px-3.5 py-2.5 text-left text-xs flex items-center justify-between transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'bg-blue-50 text-blue-700 font-semibold'
+                              : 'hover:bg-slate-50 text-slate-700'
+                          }`}
+                        >
+                          <span className="truncate">{tech.name}</span>
+                          {isSelected && <Icon name="check" size={14} className="text-blue-600 shrink-0" />}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              {reassignError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-center gap-2">
+                  <Icon name="alert-circle" size={14} className="shrink-0" />
+                  <span>{reassignError}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={reassignSubmitting}
+                onClick={() => setReassignVisitTarget(null)}
+                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200/70 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={reassignSubmitting || !selectedIkrId}
+                onClick={handleSubmitReassignVisit}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-colors shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <Icon name="send" size={13} />
+                <span>
+                  {reassignSubmitting
+                    ? 'Mengirim...'
+                    : (reassignVisitTarget.teknisiName && reassignVisitTarget.teknisiName !== '-' ? 'Alihkan Teknisi' : 'Kirim Penugasan')}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
       )}
 
     </div>
