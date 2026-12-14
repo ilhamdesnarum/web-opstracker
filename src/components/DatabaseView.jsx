@@ -2985,10 +2985,10 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
         {/* === DESKTOP TABLE VIEW === */}
         <div className="hidden md:block overflow-x-auto overflow-y-auto flex-1 min-h-0">
           <table className="w-full text-sm text-left relative">
-            <thead className="sticky top-0 z-20 bg-slate-50 text-slate-500 font-bold shadow-xs outline outline-1 outline-slate-200">
-              <tr>
+            <thead className="sticky top-0 z-30 bg-slate-50 text-slate-500 font-bold shadow-xs outline outline-1 outline-slate-200">
+              <tr className="bg-slate-50">
                 {/* Kolom Checkbox Header */}
-                <th className="px-3 py-3.5 w-12 text-center shrink-0">
+                <th className="px-3 py-3.5 w-12 text-center shrink-0 bg-slate-50">
                   <div className="flex items-center justify-center">
                     <input
                       type="checkbox"
@@ -2998,10 +2998,10 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                     />
                   </div>
                 </th>
-                <th className="px-3 py-3.5 min-w-[185px] max-w-[230px] text-left text-xs uppercase tracking-wider font-bold whitespace-nowrap">Informasi Pelanggan</th>
-                <th className="px-4 py-3.5 min-w-[200px] max-w-[270px] text-left text-xs uppercase tracking-wider font-bold whitespace-nowrap">Alamat Pelanggan</th>
+                <th className="px-3 py-3.5 min-w-[185px] max-w-[230px] text-left text-xs uppercase tracking-wider font-bold whitespace-nowrap bg-slate-50">Informasi Pelanggan</th>
+                <th className="px-4 py-3.5 min-w-[200px] max-w-[270px] text-left text-xs uppercase tracking-wider font-bold whitespace-nowrap bg-slate-50">Alamat Pelanggan</th>
                 <th
-                  className="px-4 py-3.5 min-w-[195px] max-w-[240px] text-left text-xs uppercase tracking-wider font-bold cursor-pointer hover:bg-slate-100 transition-colors select-none whitespace-nowrap"
+                  className="px-4 py-3.5 min-w-[195px] max-w-[240px] text-left text-xs uppercase tracking-wider font-bold cursor-pointer bg-slate-50 hover:bg-slate-100 transition-colors select-none whitespace-nowrap"
                   title="Urutkan status WO: Proses WO IKR → Penugasan IKR → Menunggu Pembayaran Pertama"
                   onClick={() => {
                     setSortAgeOrder(null);
@@ -3016,9 +3016,9 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                     {!sortPartnerWoOrder && <Icon name="chevrons-up-down" size={14} className="ml-1 text-slate-300" />}
                   </div>
                 </th>
-                <th className="px-4 py-3.5 min-w-[145px] max-w-[190px] text-left text-xs uppercase tracking-wider font-bold whitespace-nowrap">Sales &amp; IKR</th>
+                <th className="px-4 py-3.5 min-w-[145px] max-w-[190px] text-left text-xs uppercase tracking-wider font-bold whitespace-nowrap bg-slate-50">Sales &amp; IKR</th>
                 <th
-                  className="px-4 py-3.5 text-left text-xs uppercase tracking-wider font-bold min-w-[200px] max-w-[260px] cursor-pointer hover:bg-slate-100 transition-colors select-none whitespace-nowrap"
+                  className="px-4 py-3.5 text-left text-xs uppercase tracking-wider font-bold min-w-[200px] max-w-[260px] cursor-pointer bg-slate-50 hover:bg-slate-100 transition-colors select-none whitespace-nowrap"
                   onClick={() => {
                     setSortPartnerWoOrder(null);
                     setCurrentPage(1);
@@ -3032,7 +3032,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                     {!sortAgeOrder && <Icon name="chevrons-up-down" size={14} className="ml-1 text-slate-300" />}
                   </div>
                 </th>
-                <th className="px-3 py-3.5 w-32 text-center text-xs uppercase tracking-wider font-bold shrink-0 whitespace-nowrap">AKSI</th>
+                <th className="px-3 py-3.5 w-32 text-center text-xs uppercase tracking-wider font-bold shrink-0 whitespace-nowrap bg-slate-50">AKSI</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
