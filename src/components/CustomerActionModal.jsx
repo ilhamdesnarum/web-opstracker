@@ -425,6 +425,31 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
         setSelectedStarlitePartnerId(validPartner);
         setSelectedStarliteIkrId(wo?.ikrId ? String(wo.ikrId) : '');
         setShowManualStarlitePicker(false);
+
+        if (wo) {
+          const detectedIkr = wo.ikrName
+            ? String(wo.ikrName).trim()
+            : (wo.leadName ? `Lead: ${String(wo.leadName).trim()}` : '');
+          const currentIkr = String(internalData?.ikrPartner || internalData?.ikr_partner || '').trim();
+          const isLegacyPartnerName = /^desnarum\s+jaya\s+akasha/i.test(currentIkr);
+          if (detectedIkr && (currentIkr !== detectedIkr || isLegacyPartnerName)) {
+            supabase
+              .from('data_pelanggan')
+              .update({ ikr_partner: detectedIkr })
+              .eq('id_pelanggan', internalData.idPelanggan)
+              .then(() => {
+                if (active && onLocalPelangganUpdate) {
+                  onLocalPelangganUpdate([{
+                    ...internalData,
+                    ikrPartner: detectedIkr,
+                    ikr_partner: detectedIkr
+                  }]);
+                }
+              })
+              .catch(() => {});
+          }
+        }
+
         if (wo?.id && !wo?.isClosed) {
           const [, allTechs] = await Promise.all([
             loadStarliteTechsForAktivasi(validPartner, wo?.ikrId ? String(wo.ikrId) : ''),
@@ -1620,18 +1645,29 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
               if (onLocalPelangganUpdate) onLocalPelangganUpdate([localUpdated]);
 
               // Sinkronkan penugasan IKR ke API Partner Starlite jika WO task=installation masih open & teknisi Starlite dipilih
+              let syncedStarliteIkrName = '';
               if (starliteInstallWo?.id && !starliteInstallWo.isClosed && selectedStarliteIkrId) {
                 await reassignPartnerWorkOrder(starliteInstallWo.id, selectedStarliteIkrId);
-                const chosenStarliteTech = starliteIkrTechs.find((t) => String(t.id) === String(selectedStarliteIkrId));
+                const chosenStarliteTech = [...starliteIkrTechs, ...allStarliteIkrTechs].find((t) => String(t.id) === String(selectedStarliteIkrId));
+                syncedStarliteIkrName = chosenStarliteTech?.name || selectedStarliteIkrName || '';
+                if (syncedStarliteIkrName) {
+                  await supabase
+                    .from('data_pelanggan')
+                    .update({ ikr_partner: syncedStarliteIkrName })
+                    .eq('id_pelanggan', data.idPelanggan);
+                  localUpdated.ikrPartner = syncedStarliteIkrName;
+                  localUpdated.ikr_partner = syncedStarliteIkrName;
+                  if (onLocalPelangganUpdate) onLocalPelangganUpdate([localUpdated]);
+                }
                 logActivity({
                   module: 'Penugasan WO',
                   action: 'SYNC_STARLITE_WO_AKTIVASI',
-                  description: `Sinkronisasi penugasan WO Aktivasi Starlite ${starliteInstallWo.ticketNumber} (${woAktivasiPayload.id_pelanggan}) ke IKR ${chosenStarliteTech?.name || selectedStarliteIkrId}`,
+                  description: `Sinkronisasi penugasan WO Aktivasi Starlite ${starliteInstallWo.ticketNumber} (${woAktivasiPayload.id_pelanggan}) ke IKR ${syncedStarliteIkrName || selectedStarliteIkrId}`,
                   metadata: {
                     workOrderId: starliteInstallWo.id,
                     ticketNumber: starliteInstallWo.ticketNumber,
                     ikrId: selectedStarliteIkrId,
-                    ikrName: chosenStarliteTech?.name || ''
+                    ikrName: syncedStarliteIkrName
                   }
                 });
               }
@@ -1754,18 +1790,29 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
               if (onLocalPelangganUpdate) onLocalPelangganUpdate([localUpdated]);
 
               // Sinkronkan penugasan IKR ke API Partner Starlite jika WO task=installation masih open & teknisi Starlite dipilih
+              let syncedStarliteIkrName = '';
               if (starliteInstallWo?.id && !starliteInstallWo.isClosed && selectedStarliteIkrId) {
                 await reassignPartnerWorkOrder(starliteInstallWo.id, selectedStarliteIkrId);
-                const chosenStarliteTech = starliteIkrTechs.find((t) => String(t.id) === String(selectedStarliteIkrId));
+                const chosenStarliteTech = [...starliteIkrTechs, ...allStarliteIkrTechs].find((t) => String(t.id) === String(selectedStarliteIkrId));
+                syncedStarliteIkrName = chosenStarliteTech?.name || selectedStarliteIkrName || '';
+                if (syncedStarliteIkrName) {
+                  await supabase
+                    .from('data_pelanggan')
+                    .update({ ikr_partner: syncedStarliteIkrName })
+                    .eq('id_pelanggan', data.idPelanggan);
+                  localUpdated.ikrPartner = syncedStarliteIkrName;
+                  localUpdated.ikr_partner = syncedStarliteIkrName;
+                  if (onLocalPelangganUpdate) onLocalPelangganUpdate([localUpdated]);
+                }
                 logActivity({
                   module: 'Penugasan WO',
                   action: 'SYNC_STARLITE_WO_AKTIVASI',
-                  description: `Sinkronisasi penugasan WO Aktivasi Starlite ${starliteInstallWo.ticketNumber} (${woAktivasiPayload.id_pelanggan}) ke IKR ${chosenStarliteTech?.name || selectedStarliteIkrId}`,
+                  description: `Sinkronisasi penugasan WO Aktivasi Starlite ${starliteInstallWo.ticketNumber} (${woAktivasiPayload.id_pelanggan}) ke IKR ${syncedStarliteIkrName || selectedStarliteIkrId}`,
                   metadata: {
                     workOrderId: starliteInstallWo.id,
                     ticketNumber: starliteInstallWo.ticketNumber,
                     ikrId: selectedStarliteIkrId,
-                    ikrName: chosenStarliteTech?.name || ''
+                    ikrName: syncedStarliteIkrName
                   }
                 });
               }
@@ -3490,7 +3537,9 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                               {selectedStarliteIkrName ? (
                                 <strong className="text-slate-800 break-words">{selectedStarliteIkrName}</strong>
                               ) : (
-                                <span className="text-amber-700 font-semibold">Belum cocok (pilih manual)</span>
+                                <span className="text-amber-700 font-semibold">
+                                  {formData.petugas ? 'Belum cocok (pilih manual)' : 'Belum ditugaskan'}
+                                </span>
                               )}
                             </div>
 

@@ -259,11 +259,15 @@ function extractPartnerBillingAndDevice(item) {
   } else if (ikrStat.includes('waiting') || String(c.status || '').toLowerCase().includes('waiting')) {
     partnerStage = 'Menunggu Jadwal Pemasangan';
   }
-  const ikrPartnerName = c.ikr_partner_id?.name || subReq?.ikr_lead_id?.ikr_partner_id?.name || null;
+  const assignedIkrName = subReq?.ikr_id?.name || item.ikr_id?.name || c.ikr_id?.name || '';
+  const leadIkrName = subReq?.ikr_lead_id?.name || item.ikr_lead_id?.name || c.ikr_lead_id?.name || '';
+  const resolvedIkrDisplay = assignedIkrName
+    ? String(assignedIkrName).trim()
+    : (leadIkrName ? `Lead: ${String(leadIkrName).trim()}` : null);
 
   const out = {};
   if (partnerStage) out.status_partner = partnerStage;
-  if (ikrPartnerName) out.ikr_partner = String(ikrPartnerName).trim();
+  out.ikr_partner = resolvedIkrDisplay;
   if (pkg?.name) out.nama_paket = String(pkg.name).trim();
   if (rawHarga !== undefined && rawHarga !== null && rawHarga !== '') out.harga_paket = Number(rawHarga);
   if (regPkg?.speed_up_to) out.kecepatan_paket = String(regPkg.speed_up_to).trim();

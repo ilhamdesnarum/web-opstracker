@@ -48,6 +48,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
   const deferredSearchTerm = useDeferredValue(searchTerm);
   const [currentPage, setCurrentPage] = useState(1);
   const [sortAgeOrder, setSortAgeOrder] = useState(null);
+  const [sortPartnerWoOrder, setSortPartnerWoOrder] = useState(null);
 
   // Handler terpusat saat tab filter status diklik:
   // Mereset page dan sub-filter secara synchronous dalam 1 render pass (mencegah double-render & lag)
@@ -1023,10 +1024,41 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
 
         return sortAgeOrder === 'desc' ? valB - valA : valA - valB;
       });
+    } else if (sortPartnerWoOrder && filtered.length > 0) {
+      const getPartnerWoRank = (item) => {
+        const spLower = String(item.statusPartner || '').trim().toLowerCase();
+        const payLower = String(item.statusPembayaran || '').trim().toLowerCase();
+        if (spLower.includes('proses wo')) return 1;
+        if (spLower.includes('penugasan')) return 2;
+        if (
+          spLower.includes('menunggu pembayaran') ||
+          payLower.includes('menunggu pembayaran') ||
+          payLower === 'waiting-first-payment'
+        ) {
+          return 3;
+        }
+        if (spLower.includes('menunggu jadwal')) return 4;
+        if (spLower === 'cancel' || spLower === 'dibatalkan') return 6;
+        if (spLower) return 5;
+        return 7;
+      };
+
+      const rankMap = new Map();
+      for (let i = 0; i < filtered.length; i++) {
+        rankMap.set(filtered[i], getPartnerWoRank(filtered[i]));
+      }
+
+      filtered.sort((a, b) => {
+        const rankA = rankMap.get(a);
+        const rankB = rankMap.get(b);
+        if (rankA === 7 && rankB !== 7) return 1;
+        if (rankB === 7 && rankA !== 7) return -1;
+        return sortPartnerWoOrder === 'asc' ? rankA - rankB : rankB - rankA;
+      });
     }
 
     return filtered;
-  }, [indexedPelangganData, deferredSearchTerm, filterStation, filterSales, filterPaket, filterStatus, sortAgeOrder, dismantleWoFilter, kendalaPartnerFilter, suspendFollowUpFilter, suspendBroadcastFilter, dismantleBroadcastFilter, broadcastVersion, filterStartDate, filterEndDate, filterDateType]);
+  }, [indexedPelangganData, deferredSearchTerm, filterStation, filterSales, filterPaket, filterStatus, sortAgeOrder, sortPartnerWoOrder, dismantleWoFilter, kendalaPartnerFilter, suspendFollowUpFilter, suspendBroadcastFilter, dismantleBroadcastFilter, broadcastVersion, filterStartDate, filterEndDate, filterDateType]);
 
   const colorStyles = {
     amber: { active: 'bg-amber-600 border-amber-600 text-white', inactive: 'bg-white border-slate-200 text-slate-700 hover:border-amber-300 hover:bg-amber-50/70', iconActive: 'bg-white/20 text-white', iconInactive: 'bg-amber-100 text-amber-700' },
@@ -2968,9 +3000,31 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                 </th>
                 <th className="px-3 py-3.5 min-w-[185px] max-w-[230px] text-left text-xs uppercase tracking-wider font-bold whitespace-nowrap">Informasi Pelanggan</th>
                 <th className="px-4 py-3.5 min-w-[200px] max-w-[270px] text-left text-xs uppercase tracking-wider font-bold whitespace-nowrap">Alamat Pelanggan</th>
-                <th className="px-4 py-3.5 min-w-[195px] max-w-[240px] text-left text-xs uppercase tracking-wider font-bold whitespace-nowrap">Tagihan &amp; Paket</th>
+                <th
+                  className="px-4 py-3.5 min-w-[195px] max-w-[240px] text-left text-xs uppercase tracking-wider font-bold cursor-pointer hover:bg-slate-100 transition-colors select-none whitespace-nowrap"
+                  title="Urutkan status WO: Proses WO IKR → Penugasan IKR → Menunggu Pembayaran Pertama"
+                  onClick={() => {
+                    setSortAgeOrder(null);
+                    setCurrentPage(1);
+                    setSortPartnerWoOrder(prev => prev === 'asc' ? 'desc' : (prev === 'desc' ? null : 'asc'));
+                  }}
+                >
+                  <div className="flex items-center whitespace-nowrap">
+                    Tagihan &amp; Paket
+                    {sortPartnerWoOrder === 'asc' && <Icon name="chevron-up" size={14} className="ml-1 text-blue-500" />}
+                    {sortPartnerWoOrder === 'desc' && <Icon name="chevron-down" size={14} className="ml-1 text-blue-500" />}
+                    {!sortPartnerWoOrder && <Icon name="chevrons-up-down" size={14} className="ml-1 text-slate-300" />}
+                  </div>
+                </th>
                 <th className="px-4 py-3.5 min-w-[145px] max-w-[190px] text-left text-xs uppercase tracking-wider font-bold whitespace-nowrap">Sales &amp; IKR</th>
-                <th className="px-4 py-3.5 text-left text-xs uppercase tracking-wider font-bold min-w-[200px] max-w-[260px] cursor-pointer hover:bg-slate-100 transition-colors select-none whitespace-nowrap" onClick={() => setSortAgeOrder(prev => prev === 'asc' ? 'desc' : (prev === 'desc' ? null : 'asc'))}>
+                <th
+                  className="px-4 py-3.5 text-left text-xs uppercase tracking-wider font-bold min-w-[200px] max-w-[260px] cursor-pointer hover:bg-slate-100 transition-colors select-none whitespace-nowrap"
+                  onClick={() => {
+                    setSortPartnerWoOrder(null);
+                    setCurrentPage(1);
+                    setSortAgeOrder(prev => prev === 'asc' ? 'desc' : (prev === 'desc' ? null : 'asc'));
+                  }}
+                >
                   <div className="flex items-center whitespace-nowrap">
                     STATUS
                     {sortAgeOrder === 'asc' && <Icon name="chevron-up" size={14} className="ml-1 text-blue-500" />}
@@ -3427,10 +3481,12 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                               </div>
                             );
                           }
+                          const rawIkrDisplay = String(item.ikrPartner || item.ikr_partner || '').trim();
+                          const cleanIkrDisplay = /^desnarum\s+jaya\s+akasha/i.test(rawIkrDisplay) ? '' : rawIkrDisplay;
                           return (
-                            <div className="truncate" title={item.ikrPartner || '-'}>
+                            <div className="truncate" title={cleanIkrDisplay || '-'}>
                               <span className="text-slate-400">IKR: </span>
-                              <span className="text-slate-700 font-medium">{item.ikrPartner || '-'}</span>
+                              <span className="text-slate-700 font-medium">{cleanIkrDisplay || '-'}</span>
                             </div>
                           );
                         })()}
