@@ -20,6 +20,14 @@ import {
   sendTelegramAktivasiDM,
   sendTelegramDismantleDM
 } from '../services/telegramNotificationService.js';
+import {
+  fetchOpenInstallationWorkOrderByCustomer,
+  reassignPartnerWorkOrder
+} from '../services/partnerVisitService.js';
+import {
+  fetchIkrPartnersForOsp,
+  fetchIkrTechniciansForOsp
+} from '../services/ospTicketService.js';
 import { CustomerCoverageModal } from './CoverageModals.jsx';
 
 // MODAL AKSI (ADD, EDIT, LOG GANGGUAN, DETAIL PELANGGAN)
@@ -348,6 +356,98 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
   const [showCoveragePopup, setShowCoveragePopup] = useState(false);
   const [showConfirmDeleteWo, setShowConfirmDeleteWo] = useState(false);
 
+  // State Integrasi Starlite Partner API untuk WO Aktivasi (task=installation)
+  const [starliteInstallWo, setStarliteInstallWo] = useState(null);
+  const [loadingStarliteInstallWo, setLoadingStarliteInstallWo] = useState(false);
+  const [starliteWoError, setStarliteWoError] = useState('');
+  const [starlitePartners, setStarlitePartners] = useState([]);
+  const [selectedStarlitePartnerId, setSelectedStarlitePartnerId] = useState('');
+  const [starliteIkrTechs, setStarliteIkrTechs] = useState([]);
+  const [allStarliteIkrTechs, setAllStarliteIkrTechs] = useState([]);
+  const [loadingStarliteTechs, setLoadingStarliteTechs] = useState(false);
+  const [selectedStarliteIkrId, setSelectedStarliteIkrId] = useState('');
+  const [showManualStarlitePicker, setShowManualStarlitePicker] = useState(false);
+  const [starliteReloadKey, setStarliteReloadKey] = useState(0);
+
+  const loadStarliteTechsForAktivasi = async (partnerId, preferredIkrId = '') => {
+    setLoadingStarliteTechs(true);
+    try {
+      let list = await fetchIkrTechniciansForOsp(partnerId || '');
+      if ((!list || list.length === 0) && partnerId) {
+        list = await fetchIkrTechniciansForOsp('');
+      }
+      const safeList = Array.isArray(list) ? list : [];
+      setStarliteIkrTechs(safeList);
+      if (preferredIkrId && safeList.some((t) => String(t.id) === String(preferredIkrId))) {
+        setSelectedStarliteIkrId(String(preferredIkrId));
+      }
+    } catch (_err) {
+      setStarliteIkrTechs([]);
+    } finally {
+      setLoadingStarliteTechs(false);
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    if ((type !== 'log' && type !== 'wo') || woTaskType !== 'aktivasi' || !internalData?.idPelanggan) {
+      return;
+    }
+
+    const initStarliteAktivasi = async () => {
+      setLoadingStarliteInstallWo(true);
+      setStarliteWoError('');
+      try {
+        const [wo, partners] = await Promise.all([
+          fetchOpenInstallationWorkOrderByCustomer(internalData.idPelanggan),
+          fetchIkrPartnersForOsp().catch(() => [])
+        ]);
+        if (!active) return;
+
+        setStarliteInstallWo(wo);
+        const partnerList = Array.isArray(partners) ? partners : [];
+        setStarlitePartners(partnerList);
+
+        let validPartner = wo?.ikrPartnerId && partnerList.some((p) => String(p.id) === String(wo.ikrPartnerId))
+          ? String(wo.ikrPartnerId)
+          : '';
+        const stationCandidate = wo?.stationName || toProperCase(internalData?.stasiun || '');
+        if (!validPartner && stationCandidate) {
+          const stLower = String(stationCandidate).trim().toLowerCase();
+          const stAlias = stLower === 'semarang tawang' ? 'tawang' : stLower;
+          const matchedPartner = partnerList.find((p) => {
+            const pName = String(p.name || '').toLowerCase();
+            return pName.includes(`st-${stAlias}`) || pName.includes(stAlias) || pName.includes(stLower);
+          });
+          if (matchedPartner) validPartner = String(matchedPartner.id);
+        }
+
+        setSelectedStarlitePartnerId(validPartner);
+        setSelectedStarliteIkrId(wo?.ikrId ? String(wo.ikrId) : '');
+        setShowManualStarlitePicker(false);
+        if (wo?.id && !wo?.isClosed) {
+          const [, allTechs] = await Promise.all([
+            loadStarliteTechsForAktivasi(validPartner, wo?.ikrId ? String(wo.ikrId) : ''),
+            fetchIkrTechniciansForOsp('').catch(() => [])
+          ]);
+          if (active) {
+            setAllStarliteIkrTechs(Array.isArray(allTechs) ? allTechs : []);
+          }
+        }
+      } catch (err) {
+        if (active) {
+          setStarliteInstallWo(null);
+          setStarliteWoError(err?.message || 'Gagal terhubung ke API Starlite.');
+        }
+      } finally {
+        if (active) setLoadingStarliteInstallWo(false);
+      }
+    };
+
+    initStarliteAktivasi();
+    return () => { active = false; };
+  }, [type, woTaskType, internalData?.idPelanggan, internalData?.stasiun, starliteReloadKey]);
+
   // State Input Evidence Laporan (Upload 1 Foto)
   const [evidenceFile, setEvidenceFile] = useState(null);
   const [evidencePreview, setEvidencePreview] = useState(activeDispatch?.fotoEvidence || '');
@@ -643,20 +743,44 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
   const [isPetugasOpen, setIsPetugasOpen] = useState(false);
   const [petugasSearch, setPetugasSearch] = useState('');
   const [directPetugasList, setDirectPetugasList] = useState([]);
+  const [masterPetugasList, setMasterPetugasList] = useState([]);
 
-  // Ambil langsung dari tabel 'petugas' saat modal terbuka agar list teknisi terjamin lengkap dengan chatId & username Telegram
+  // Ambil langsung dari tabel 'petugas' (untuk Visit/Dismantle Telegram) & 'list_petugas' (untuk Aktivasi / IKR Baru yang terhubung ke APK & akun IKR Starlite)
   useEffect(() => {
     let isMounted = true;
     const fetchDirectPetugas = async () => {
       try {
-        const { data: dbPetugas, error } = await supabase
-          .from('petugas')
-          .select('*')
-          .order('nama', { ascending: true });
+        const [{ data: dbPetugas, error }, { data: dbMaster, error: errMaster }] = await Promise.all([
+          supabase.from('petugas').select('*').order('nama', { ascending: true }),
+          supabase.from('list_petugas').select('*').order('full_name', { ascending: true })
+        ]);
         if (!error && dbPetugas && dbPetugas.length > 0 && isMounted) {
           const parsed = dbPetugas.map(parseSupabasePetugasDocument);
           setDirectPetugasList(parsed);
           setCachedData('otas_teknisi_cache', parsed);
+        }
+        if (!errMaster && Array.isArray(dbMaster) && isMounted) {
+          const parsedMaster = dbMaster
+            .filter((r) => !r.status || String(r.status).toLowerCase() === 'aktif')
+            .map((r) => ({
+              id: r.id,
+              nama: r.full_name || r.nick_name || '',
+              nickName: r.nick_name || '',
+              nik: r.nik || '',
+              role: r.role || '',
+              stasiun: r.area_kerja || '',
+              sektor: r.sektor || '',
+              email: r.email || '',
+              noHp: r.kontak_hp || '',
+              akunIkr: r.akun_ikr || '',
+              akun_ikr: r.akun_ikr || '',
+              partnerIkrId: r.partner_ikr_id || '',
+              partner_ikr_id: r.partner_ikr_id || '',
+              chatId: r.chat_id || '',
+              chat_id: r.chat_id || '',
+              username: r.akun_ikr || r.nick_name || ''
+            }));
+          setMasterPetugasList(parsedMaster);
         }
       } catch (err) {
         console.warn('Fetch direct petugas modal error:', err);
@@ -667,6 +791,16 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
   }, []);
 
   const effectivePetugasList = useMemo(() => {
+    if (woTaskType === 'aktivasi' && masterPetugasList.length > 0) {
+      const custStation = String(internalData?.stasiun || '').trim().toLowerCase();
+      if (!custStation) return masterPetugasList;
+      return [...masterPetugasList].sort((a, b) => {
+        const aMatch = isStationMatch(a.stasiun, custStation) ? 0 : 1;
+        const bMatch = isStationMatch(b.stasiun, custStation) ? 0 : 1;
+        if (aMatch !== bMatch) return aMatch - bMatch;
+        return String(a.nama || '').localeCompare(String(b.nama || ''));
+      });
+    }
     if (directPetugasList && directPetugasList.length > 0) return directPetugasList;
     if (petugasList && Array.isArray(petugasList) && petugasList.length > 0 && petugasList.some(t => t.chatId || t.chat_id)) {
       return petugasList;
@@ -676,7 +810,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
       if (cached && Array.isArray(cached) && cached.length > 0 && cached.some(t => t.chatId || t.chat_id)) return cached;
     } catch (e) { }
     return (petugasList && petugasList.length > 0) ? petugasList : [];
-  }, [directPetugasList, petugasList]);
+  }, [woTaskType, masterPetugasList, internalData?.stasiun, directPetugasList, petugasList]);
 
   const filteredPetugasForLog = useMemo(() => {
     if (!effectivePetugasList || !Array.isArray(effectivePetugasList)) return [];
@@ -684,9 +818,13 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
     const q = petugasSearch.toLowerCase().trim();
     return effectivePetugasList.filter(ptg => {
       const nama = String(ptg.nama || '').toLowerCase();
+      const nick = String(ptg.nickName || '').toLowerCase();
       const username = String(ptg.username || '').toLowerCase();
       const stasiun = String(ptg.stasiun || '').toLowerCase();
-      return nama.includes(q) || username.includes(q) || stasiun.includes(q);
+      const akunIkr = String(ptg.akunIkr || '').toLowerCase();
+      const role = String(ptg.role || '').toLowerCase();
+      const nik = String(ptg.nik || '').toLowerCase();
+      return nama.includes(q) || nick.includes(q) || username.includes(q) || stasiun.includes(q) || akunIkr.includes(q) || role.includes(q) || nik.includes(q);
     });
   }, [effectivePetugasList, petugasSearch]);
 
@@ -721,6 +859,67 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
     }
     return null;
   }, [formData.petugas, effectivePetugasList]);
+
+  // Auto-match Akun IKR Starlite dari teknisi OpsTracker yang dipilih (utamakan partner_ikr_id langsung dari list_petugas)
+  useEffect(() => {
+    if (!starliteInstallWo?.id || starliteInstallWo.isClosed) return;
+
+    const rawInput = String(formData.petugas || '').trim();
+    if (!rawInput) return;
+
+    if (selectedPetugasObj?.partnerIkrId || selectedPetugasObj?.partner_ikr_id) {
+      setSelectedStarliteIkrId(String(selectedPetugasObj.partnerIkrId || selectedPetugasObj.partner_ikr_id));
+      return;
+    }
+
+    const pool = starliteIkrTechs.length > 0 ? starliteIkrTechs : allStarliteIkrTechs;
+    const fullPool = [...starliteIkrTechs, ...allStarliteIkrTechs];
+    if (fullPool.length === 0) return;
+
+    const candidates = [
+      selectedPetugasObj?.akun_ikr,
+      selectedPetugasObj?.akunIkr,
+      selectedPetugasObj?.nama,
+      rawInput
+    ]
+      .map((v) => String(v || '').trim().toLowerCase())
+      .filter(Boolean);
+
+    const findMatch = (list) => {
+      for (const q of candidates) {
+        const exact = list.find((t) => String(t.name || '').trim().toLowerCase() === q);
+        if (exact) return exact;
+      }
+      for (const q of candidates) {
+        const words = q.split(/\s+/).filter((w) => w.length >= 3);
+        if (words.length === 0) continue;
+        const partial = list.find((t) => {
+          const tName = String(t.name || '').trim().toLowerCase();
+          return tName.includes(q) || q.includes(tName) || words.some((w) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(tName));
+        });
+        if (partial) return partial;
+      }
+      return null;
+    };
+
+    const matched = findMatch(pool) || findMatch(fullPool);
+    if (matched) {
+      setSelectedStarliteIkrId(String(matched.id));
+    } else if (starliteInstallWo.ikrId) {
+      setSelectedStarliteIkrId(String(starliteInstallWo.ikrId));
+    } else {
+      setSelectedStarliteIkrId('');
+    }
+  }, [formData.petugas, selectedPetugasObj, starliteInstallWo, starliteIkrTechs, allStarliteIkrTechs]);
+
+  const selectedStarliteIkrName = useMemo(() => {
+    if (!selectedStarliteIkrId) return '';
+    if (selectedPetugasObj?.akunIkr && String(selectedPetugasObj.partnerIkrId || '') === String(selectedStarliteIkrId)) {
+      return selectedPetugasObj.akunIkr;
+    }
+    const found = [...starliteIkrTechs, ...allStarliteIkrTechs].find((t) => String(t.id) === String(selectedStarliteIkrId));
+    return found?.name || starliteInstallWo?.ikrName || '';
+  }, [selectedStarliteIkrId, selectedPetugasObj, starliteIkrTechs, allStarliteIkrTechs, starliteInstallWo]);
 
   // STATE UNTUK CUSTOM DROPDOWN KELUHAN
   const [isKeluhanOpen, setIsKeluhanOpen] = useState(false);
@@ -1420,6 +1619,23 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
 
               if (onLocalPelangganUpdate) onLocalPelangganUpdate([localUpdated]);
 
+              // Sinkronkan penugasan IKR ke API Partner Starlite jika WO task=installation masih open & teknisi Starlite dipilih
+              if (starliteInstallWo?.id && !starliteInstallWo.isClosed && selectedStarliteIkrId) {
+                await reassignPartnerWorkOrder(starliteInstallWo.id, selectedStarliteIkrId);
+                const chosenStarliteTech = starliteIkrTechs.find((t) => String(t.id) === String(selectedStarliteIkrId));
+                logActivity({
+                  module: 'Penugasan WO',
+                  action: 'SYNC_STARLITE_WO_AKTIVASI',
+                  description: `Sinkronisasi penugasan WO Aktivasi Starlite ${starliteInstallWo.ticketNumber} (${woAktivasiPayload.id_pelanggan}) ke IKR ${chosenStarliteTech?.name || selectedStarliteIkrId}`,
+                  metadata: {
+                    workOrderId: starliteInstallWo.id,
+                    ticketNumber: starliteInstallWo.ticketNumber,
+                    ikrId: selectedStarliteIkrId,
+                    ikrName: chosenStarliteTech?.name || ''
+                  }
+                });
+              }
+
               const telePayload = {
                 idPelanggan: woAktivasiPayload.id_pelanggan,
                 namaPelanggan: woAktivasiPayload.nama_pelanggan,
@@ -1536,6 +1752,23 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
               };
 
               if (onLocalPelangganUpdate) onLocalPelangganUpdate([localUpdated]);
+
+              // Sinkronkan penugasan IKR ke API Partner Starlite jika WO task=installation masih open & teknisi Starlite dipilih
+              if (starliteInstallWo?.id && !starliteInstallWo.isClosed && selectedStarliteIkrId) {
+                await reassignPartnerWorkOrder(starliteInstallWo.id, selectedStarliteIkrId);
+                const chosenStarliteTech = starliteIkrTechs.find((t) => String(t.id) === String(selectedStarliteIkrId));
+                logActivity({
+                  module: 'Penugasan WO',
+                  action: 'SYNC_STARLITE_WO_AKTIVASI',
+                  description: `Sinkronisasi penugasan WO Aktivasi Starlite ${starliteInstallWo.ticketNumber} (${woAktivasiPayload.id_pelanggan}) ke IKR ${chosenStarliteTech?.name || selectedStarliteIkrId}`,
+                  metadata: {
+                    workOrderId: starliteInstallWo.id,
+                    ticketNumber: starliteInstallWo.ticketNumber,
+                    ikrId: selectedStarliteIkrId,
+                    ikrName: chosenStarliteTech?.name || ''
+                  }
+                });
+              }
 
               const telePayload = {
                 idPelanggan: woDismantlePayload.id_pelanggan,
@@ -2958,52 +3191,104 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                     </div>
 
                     {isPetugasOpen && !isSaving && (
-                      <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-100 shadow-2xl rounded-xl py-1.5 z-[65] animate-dropdown overflow-y-auto max-h-48 custom-scrollbar">
+                      <div className="absolute left-0 right-0 top-full mt-1.5 bg-white border border-slate-200/90 shadow-xl rounded-xl p-1.5 z-[65] animate-dropdown overflow-y-auto overscroll-contain max-h-64 custom-scrollbar space-y-0.5">
                         {woTaskType === 'visit' && (
                           <div
                             onClick={() => { setFormData(prev => ({ ...prev, petugas: '' })); setPetugasSearch(''); setIsPetugasOpen(false); }}
-                            className={`px-4 py-2.5 text-sm cursor-pointer flex items-center ${!formData.petugas ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-500 hover:bg-slate-50'}`}
+                            className={`px-3 py-2 rounded-lg text-xs cursor-pointer flex items-center transition-colors ${!formData.petugas ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-500 hover:bg-slate-50'}`}
                           >
-                            -- Kosongkan / Belum Ditugaskan --
+                            <span>-- Kosongkan / Belum Ditugaskan --</span>
                             {!formData.petugas && <Icon name="check" size={14} className="ml-auto text-blue-600" />}
                           </div>
                         )}
                         {filteredPetugasForLog.map((ptg, i) => {
                           const hasTelegram = Boolean(ptg.chatId || ptg.chat_id);
+                          const isMasterAktivasi = woTaskType === 'aktivasi' && masterPetugasList.length > 0;
+                          const isSelected = formData.petugas === ptg.nama;
+                          const isSameStation = Boolean(internalData?.stasiun && ptg.stasiun && isStationMatch(ptg.stasiun, internalData.stasiun));
                           return (
                             <div
-                              key={i}
+                              key={ptg.id || i}
                               onClick={() => { setFormData(prev => ({ ...prev, petugas: ptg.nama })); setPetugasSearch(ptg.nama); setIsPetugasOpen(false); }}
-                              className={`px-4 py-2.5 text-sm cursor-pointer flex items-center justify-between transition-colors ${formData.petugas === ptg.nama ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-600 hover:bg-slate-50 font-medium'}`}
+                              className={`px-3 py-2 rounded-lg cursor-pointer flex items-center justify-between gap-2.5 transition-colors border ${
+                                isSelected
+                                  ? 'bg-blue-50/90 border-blue-200 text-blue-800'
+                                  : 'border-transparent hover:bg-slate-50 text-slate-700'
+                              }`}
                             >
-                              <div className="flex flex-col">
-                                <div className="flex items-center gap-1.5">
-                                  <span>{ptg.nama}</span>
-                                  {hasTelegram ? (
-                                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">
-                                      Telegram Aktif
+                              {isMasterAktivasi ? (
+                                <div className="flex flex-col gap-1.5 min-w-0 flex-1">
+                                  <div className="flex items-center justify-between gap-2 min-w-0">
+                                    <span className={`text-[13px] leading-tight truncate ${isSelected ? 'font-bold text-blue-800' : 'font-semibold text-slate-800'}`}>
+                                      {ptg.nama}
                                     </span>
-                                  ) : (
-                                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium">
-                                      Belum Link Telegram
-                                    </span>
-                                  )}
+                                    {ptg.stasiun && (
+                                      <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold shrink-0 leading-none ${
+                                        isSameStation
+                                          ? 'bg-emerald-100/80 text-emerald-800'
+                                          : 'bg-slate-100 text-slate-600'
+                                      }`}>
+                                        {ptg.stasiun}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    {ptg.role && (() => {
+                                      const rLower = String(ptg.role).toLowerCase();
+                                      const roleCls = rLower.includes('provisioning')
+                                        ? 'bg-cyan-100/80 text-cyan-800'
+                                        : rLower.includes('sat')
+                                          ? 'bg-amber-100/80 text-amber-800'
+                                          : 'bg-indigo-100/80 text-indigo-800';
+                                      return (
+                                        <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold leading-none ${roleCls}`}>
+                                          {ptg.role}
+                                        </span>
+                                      );
+                                    })()}
+                                    {ptg.akunIkr ? (
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold leading-none">
+                                        {ptg.akunIkr}
+                                      </span>
+                                    ) : (
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100/70 text-slate-400 font-medium leading-none italic">
+                                        Belum Link IKR
+                                      </span>
+                                    )}
+                                  </div>
                                 </div>
-                                <span className="text-[10px] text-slate-400 font-normal">{ptg.username || 'Tanpa Username'} · {ptg.stasiun || 'Semua Stasiun'}</span>
-                              </div>
-                              {formData.petugas === ptg.nama && <Icon name="check" size={14} className="text-blue-600 shrink-0 ml-2" />}
+                              ) : (
+                                <div className="flex flex-col min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="text-[13px] font-semibold truncate">{ptg.nama}</span>
+                                    {hasTelegram ? (
+                                      <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">
+                                        Telegram Aktif
+                                      </span>
+                                    ) : (
+                                      <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium">
+                                        Belum Link Telegram
+                                      </span>
+                                    )}
+                                  </div>
+                                  <span className="text-[10.5px] text-slate-400 font-normal">
+                                    {`${ptg.username || 'Tanpa Username'} · ${ptg.stasiun || 'Semua Stasiun'}`}
+                                  </span>
+                                </div>
+                              )}
+                              {isSelected && <Icon name="check" size={14} className="text-blue-600 shrink-0" />}
                             </div>
                           );
                         })}
                         {filteredPetugasForLog.length === 0 && (
-                          <div className="px-4 py-3 text-sm text-slate-400 italic text-center">
+                          <div className="px-3 py-4 text-xs text-slate-400 italic text-center">
                             Teknisi tidak ditemukan
                           </div>
                         )}
                       </div>
                     )}
 
-                    {selectedPetugasObj && !selectedPetugasObj.chatId && !selectedPetugasObj.chat_id && (
+                    {woTaskType !== 'aktivasi' && selectedPetugasObj && !selectedPetugasObj.chatId && !selectedPetugasObj.chat_id && (
                       <div className="mt-2 p-2.5 bg-amber-50 border border-amber-200/80 rounded-xl flex items-start gap-2 text-xs text-amber-900 animate-fade">
                         <Icon name="alert-triangle" size={15} className="text-amber-600 shrink-0 mt-0.5" />
                         <div className="leading-snug">
@@ -3164,6 +3449,118 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                   {/* FORM KHUSUS WO AKTIVASI / IKR */}
                   {woTaskType === 'aktivasi' && (
                     <>
+                      {/* SINKRONISASI PENUGASAN IKR KE STARLITE PARTNER API (COMPACT AUTO-MATCH) */}
+                      <div className={`rounded-xl border px-3 py-2.5 text-xs ${
+                        starliteInstallWo && !starliteInstallWo.isClosed
+                          ? 'bg-blue-50/60 border-blue-200'
+                          : starliteInstallWo?.isDone
+                            ? 'bg-emerald-50/60 border-emerald-200'
+                            : starliteWoError
+                              ? 'bg-rose-50/60 border-rose-200'
+                              : 'bg-slate-50/80 border-slate-200'
+                      }`}>
+                        {loadingStarliteInstallWo ? (
+                          <div className="flex items-center justify-between gap-2 text-slate-500">
+                            <span className="inline-flex items-center gap-1.5 font-medium">
+                              <Icon name="link" size={13} className="text-slate-400" />
+                              Mengecek WO Starlite...
+                            </span>
+                          </div>
+                        ) : starliteInstallWo && !starliteInstallWo.isClosed ? (
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <Icon name="link" size={13} className="text-blue-600 shrink-0" />
+                                <span className="font-bold text-slate-700 whitespace-nowrap">Starlite WO</span>
+                                <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 font-mono text-[10px] font-bold truncate">
+                                  {starliteInstallWo.ticketNumber}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setShowManualStarlitePicker((v) => !v)}
+                                className="text-[11px] font-bold text-blue-600 hover:text-blue-800 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                              >
+                                {showManualStarlitePicker ? 'Tutup' : (selectedStarliteIkrName ? 'Ubah' : 'Pilih Akun')}
+                              </button>
+                            </div>
+
+                            <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-[11px] text-slate-600">
+                              <span className="whitespace-nowrap">Tugaskan ke akun IKR:</span>
+                              {selectedStarliteIkrName ? (
+                                <strong className="text-slate-800 break-words">{selectedStarliteIkrName}</strong>
+                              ) : (
+                                <span className="text-amber-700 font-semibold">Belum cocok (pilih manual)</span>
+                              )}
+                            </div>
+
+                            {showManualStarlitePicker && (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1.5 border-t border-blue-200/70">
+                                <select
+                                  value={selectedStarlitePartnerId}
+                                  onChange={async (e) => {
+                                    const nextPid = e.target.value;
+                                    setSelectedStarlitePartnerId(nextPid);
+                                    setSelectedStarliteIkrId('');
+                                    await loadStarliteTechsForAktivasi(nextPid);
+                                  }}
+                                  disabled={isSaving || loadingStarliteTechs}
+                                  className="w-full px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500 text-slate-700"
+                                >
+                                  <option value="">Semua Mitra ({starlitePartners.length})</option>
+                                  {starlitePartners.map((p) => (
+                                    <option key={p.id} value={String(p.id)}>{p.name}</option>
+                                  ))}
+                                </select>
+                                <select
+                                  value={selectedStarliteIkrId}
+                                  onChange={(e) => setSelectedStarliteIkrId(e.target.value)}
+                                  disabled={isSaving || loadingStarliteTechs}
+                                  className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500 text-slate-800"
+                                >
+                                  <option value="">
+                                    {loadingStarliteTechs ? 'Memuat teknisi...' : '-- Pilih Akun IKR --'}
+                                  </option>
+                                  {(starliteIkrTechs.length > 0 ? starliteIkrTechs : allStarliteIkrTechs).map((t) => (
+                                    <option key={t.id} value={String(t.id)}>{t.name}</option>
+                                  ))}
+                                </select>
+                              </div>
+                            )}
+                          </div>
+                        ) : starliteInstallWo?.isDone ? (
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-800">
+                            <span className="inline-flex items-center gap-1.5 font-semibold truncate">
+                              <Icon name="check-circle" size={13} className="text-emerald-600 shrink-0" />
+                              Starlite WO {starliteInstallWo.ticketNumber} · Selesai
+                            </span>
+                            <strong className="shrink-0">{starliteInstallWo.ikrName || '-'}</strong>
+                          </div>
+                        ) : starliteWoError ? (
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-rose-700">
+                            <span className="truncate">{starliteWoError}</span>
+                            <button
+                              type="button"
+                              onClick={() => setStarliteReloadKey((k) => k + 1)}
+                              className="font-bold underline shrink-0 cursor-pointer"
+                            >
+                              Coba Lagi
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                            <span>WO Starlite belum terbit (menunggu pembayaran pertama)</span>
+                            <button
+                              type="button"
+                              onClick={() => setStarliteReloadKey((k) => k + 1)}
+                              className="font-semibold text-slate-600 hover:text-slate-800 underline shrink-0 cursor-pointer"
+                            >
+                              Cek Ulang
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
                       <div>
                         <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">
                           Target Tanggal IKR / Aktivasi <span className="text-emerald-600">*</span>

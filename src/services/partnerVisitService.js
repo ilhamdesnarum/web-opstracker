@@ -379,3 +379,69 @@ export async function reassignPartnerWorkOrder(workOrderId, ikrId) {
   }
   return json;
 }
+
+/**
+ * Cari Work Order Aktivasi / IKR Baru (task=installation) di Starlite berdasarkan ID Pelanggan
+ * Mengutamakan WO yang masih open; jika sudah selesai, tetap mengembalikan info WO terakhir (isClosed: true).
+ */
+export async function fetchOpenInstallationWorkOrderByCustomer(customerId) {
+  const cleanCid = String(customerId || '').trim().toUpperCase();
+  if (!cleanCid) return null;
+
+  const baseUrl = getPartnerBaseUrl();
+  const token = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_STARLITE_PARTNER_TOKEN)
+    ? import.meta.env.VITE_STARLITE_PARTNER_TOKEN
+    : DEFAULT_PARTNER_TOKEN;
+  const authHeader = token.startsWith('Bearer ') ? token : `Bearer ${token}`;
+
+  const url = `${baseUrl}?page=1&page_size=50&sort_order=DESC&task=installation&search=${encodeURIComponent(cleanCid)}`;
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: {
+      'Authorization': authHeader,
+      'Accept': 'application/json'
+    },
+    signal: AbortSignal.timeout(25000)
+  });
+
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(json?.message || `Gagal mengecek WO Starlite (HTTP ${res.status})`);
+  }
+  const rawList = Array.isArray(json?.data) ? json.data : [];
+
+  const candidates = rawList.filter((item) => {
+    const cid = String(item.customer_id?.customer_id || item.customer_id?.id || '').trim().toUpperCase();
+    return cid === cleanCid;
+  });
+  if (candidates.length === 0) return null;
+
+  const isItemClosed = (item) => {
+    const st = String(item.status || '').toLowerCase();
+    const visit = Array.isArray(item.ikr_visit_id) && item.ikr_visit_id.length > 0 ? item.ikr_visit_id[0] : null;
+    const vSt = String(visit?.status || '').toLowerCase();
+    return st === 'done' || st === 'cancel' || st === 'canceled' || st === 'batal' || vSt === 'finish';
+  };
+
+  const matched = candidates.find((item) => !isItemClosed(item)) || candidates[0];
+  const st = String(matched.status || '').toLowerCase();
+  const visit = Array.isArray(matched.ikr_visit_id) && matched.ikr_visit_id.length > 0 ? matched.ikr_visit_id[0] : null;
+  const vSt = String(visit?.status || '').toLowerCase();
+  const isDone = st === 'done' || vSt === 'finish';
+  const isCanceled = st === 'cancel' || st === 'canceled' || st === 'batal';
+  const isClosed = isDone || isCanceled;
+
+  return {
+    id: matched.id,
+    ticketNumber: matched.ticket_number || matched.id,
+    status: matched.status,
+    isDone,
+    isCanceled,
+    isClosed,
+    ikrPartnerId: (typeof matched.ikr_partner_id === 'object' ? matched.ikr_partner_id?.id : matched.ikr_partner_id) || matched.ikr_id?.ikr_partner_id || matched.ikr_lead_id?.ikr_partner_id || '',
+    ikrId: (typeof matched.ikr_id === 'object' ? matched.ikr_id?.id : matched.ikr_id) || '',
+    ikrName: matched.ikr_id?.name || '',
+    leadName: matched.ikr_lead_id?.name || '',
+    stationName: cleanStationName(matched.customer_id?.sales_partner_id?.name || matched.customer_id?.master_olt_id?.pop_id?.name || '')
+  };
+}
