@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom';
 import Icon from './Icon';
 import { supabase } from '../supabaseClient';
 import { logActivity } from '../services/activityLogService';
+import { fetchStarliteIkrList } from '../services/partnerVisitService';
 
 const STASIUN_OPTIONS = [
   'Alastua',
@@ -63,9 +64,26 @@ export default function ManagePetugasModal({
     kontak_hp: '',
     email: '',
     akun_ikr: '',
+    partner_ikr_id: '',
     password: 'dja123!',
     status: 'Aktif'
   });
+
+  // Starlite IKR API Sync State
+  const [starliteIkrs, setStarliteIkrs] = useState([]);
+  const [isSyncingStarliteIkr, setIsSyncingStarliteIkr] = useState(false);
+  const [isIkrDropdownOpen, setIsIkrDropdownOpen] = useState(false);
+  const [ikrDropdownSearch, setIkrDropdownSearch] = useState('');
+
+  const filteredStarliteIkrs = useMemo(() => {
+    const q = ikrDropdownSearch.trim().toLowerCase();
+    if (!q) return starliteIkrs;
+    return starliteIkrs.filter((ik) =>
+      String(ik.name || '').toLowerCase().includes(q) ||
+      String(ik.stationName || '').toLowerCase().includes(q) ||
+      String(ik.email || '').toLowerCase().includes(q)
+    );
+  }, [starliteIkrs, ikrDropdownSearch]);
 
   // Delete Confirm Modal
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -101,8 +119,93 @@ export default function ManagePetugasModal({
   useEffect(() => {
     if (isOpen) {
       fetchPetugas();
+      fetchStarliteIkrList('active')
+        .then((list) => {
+          const sorted = [...(list || [])].sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+          setStarliteIkrs(sorted);
+        })
+        .catch((err) => console.warn('Fetch Starlite IKR list warning:', err));
     }
   }, [isOpen]);
+
+  const handleSyncStarliteIkrs = async () => {
+    if (isSyncingStarliteIkr) return;
+    setIsSyncingStarliteIkr(true);
+    try {
+      const liveIkrs = await fetchStarliteIkrList('active');
+      const sorted = [...(liveIkrs || [])].sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+      setStarliteIkrs(sorted);
+
+      if (sorted.length === 0) {
+        showToast('Daftar akun IKR aktif dari Starlite kosong.', 'error');
+        return;
+      }
+
+      const byName = new Map();
+      const byEmail = new Map();
+      sorted.forEach((ik) => {
+        if (ik.name) byName.set(ik.name.toLowerCase(), ik);
+        if (ik.email) byEmail.set(ik.email.toLowerCase(), ik);
+      });
+
+      let updatedCount = 0;
+      let alreadySynced = 0;
+
+      for (const p of petugasList) {
+        const curAkun = String(p.akun_ikr || '').trim().toLowerCase();
+        const curEmail = String(p.email || '').trim().toLowerCase();
+        const curName = String(p.full_name || '').trim().toLowerCase();
+
+        const matched =
+          (curAkun && byName.get(curAkun)) ||
+          (curEmail && byEmail.get(curEmail)) ||
+          (curName && byName.get(curName)) ||
+          null;
+
+        if (!matched) continue;
+
+        const nextAkun = matched.name;
+        const nextId = String(matched.id);
+        if (String(p.partner_ikr_id || '') === nextId && String(p.akun_ikr || '') === nextAkun) {
+          alreadySynced++;
+          continue;
+        }
+
+        const { error: updErr } = await supabase
+          .from('list_petugas')
+          .update({
+            akun_ikr: nextAkun,
+            partner_ikr_id: nextId,
+            updated_at: new Date().toISOString()
+          })
+          .eq('id', p.id);
+
+        if (!updErr) updatedCount++;
+      }
+
+      if (updatedCount > 0) {
+        logActivity({
+          module: 'Manajemen Petugas',
+          action: 'SYNC_STARLITE_IKR',
+          description: `Sinkronisasi akun IKR Starlite ke list_petugas: ${updatedCount} diperbarui, ${alreadySynced} sudah sinkron`,
+          metadata: { totalStarliteActive: sorted.length, updatedCount, alreadySynced }
+        });
+        await fetchPetugas();
+        if (typeof onPetugasUpdated === 'function') onPetugasUpdated();
+      }
+
+      showToast(
+        updatedCount > 0
+          ? `Sinkronisasi IKR selesai: ${updatedCount} petugas diperbarui (${alreadySynced} sudah sinkron).`
+          : `Semua petugas yang cocok sudah sinkron (${alreadySynced} terhubung dari ${sorted.length} IKR aktif Starlite).`,
+        'success'
+      );
+    } catch (err) {
+      showToast('Gagal sinkron IKR Starlite: ' + (err?.message || err), 'error');
+    } finally {
+      setIsSyncingStarliteIkr(false);
+    }
+  };
 
   const handleOpenAdd = () => {
     setFormData({
@@ -115,6 +218,7 @@ export default function ManagePetugasModal({
       kontak_hp: '',
       email: '',
       akun_ikr: '',
+      partner_ikr_id: '',
       password: 'dja123!',
       status: 'Aktif'
     });
@@ -133,6 +237,7 @@ export default function ManagePetugasModal({
       kontak_hp: p.kontak_hp || '',
       email: p.email || '',
       akun_ikr: p.akun_ikr || '',
+      partner_ikr_id: p.partner_ikr_id || '',
       password: p.password || 'dja123!',
       status: p.status || 'Aktif'
     });
@@ -163,6 +268,7 @@ export default function ManagePetugasModal({
         kontak_hp: formData.kontak_hp ? formData.kontak_hp.trim() : null,
         email: formData.email ? formData.email.trim() : null,
         akun_ikr: formData.akun_ikr ? formData.akun_ikr.trim() : null,
+        partner_ikr_id: formData.partner_ikr_id ? String(formData.partner_ikr_id).trim() : null,
         password: formData.password ? formData.password.trim() : 'dja123!',
         status: formData.status || 'Aktif',
         updated_at: new Date().toISOString()
@@ -382,6 +488,17 @@ export default function ManagePetugasModal({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={handleSyncStarliteIkrs}
+              disabled={isSyncingStarliteIkr || isLoading}
+              className="px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 disabled:opacity-50"
+              title="Sinkronkan akun_ikr & partner_ikr_id dari API Starlite (GET /mitra/ikr)"
+            >
+              <Icon name="refresh-cw" size={13} className={isSyncingStarliteIkr ? 'animate-spin' : ''} />
+              <span className="hidden sm:inline">{isSyncingStarliteIkr ? 'Menyinkron...' : 'Sinkron IKR Starlite'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={showForm ? () => setShowForm(false) : handleOpenAdd}
               className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 ${showForm
                 ? 'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200'
@@ -465,7 +582,7 @@ export default function ManagePetugasModal({
 
         {/* FORM TAMBAH / EDIT PETUGAS */}
         {showForm && (
-          <form onSubmit={handleSave} className="px-4 sm:px-6 py-4 bg-blue-50/40 border-b border-blue-100 max-h-[45vh] overflow-y-auto shrink-0 animate-in slide-in-from-top duration-150">
+          <form onSubmit={handleSave} className="relative z-40 px-4 sm:px-6 py-4 bg-blue-50/40 border-b border-blue-100 max-h-[45vh] sm:max-h-none overflow-y-auto sm:overflow-visible shrink-0 animate-in slide-in-from-top duration-150">
             <div className="font-bold text-xs text-blue-900 mb-3 flex items-center gap-1.5">
               <Icon name={editingId ? "edit" : "plus-circle"} size={15} className="text-blue-600" />
               <span>{editingId ? `Edit Petugas: ${formData.full_name}` : "Formulir Tambah Petugas Baru"}</span>
@@ -573,15 +690,130 @@ export default function ManagePetugasModal({
                 />
               </div>
 
-              {/* Akun IKR */}
-              <div>
+              {/* Akun IKR (Terhubung ke API Starlite /mitra/ikr — Custom Searchable Dropdown) */}
+              <div className="relative z-[60]">
                 <label className="block font-bold text-slate-700 mb-1">Akun IKR (Web Mitra)</label>
-                <input
-                  type="text"
-                  value={formData.akun_ikr}
-                  onChange={(e) => setFormData({ ...formData, akun_ikr: e.target.value })}
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg outline-none focus:border-blue-500 font-mono"
-                />
+                {starliteIkrs.length > 0 ? (
+                  <>
+                    {isIkrDropdownOpen && (
+                      <div
+                        className="fixed inset-0 z-[55]"
+                        onClick={() => {
+                          setIsIkrDropdownOpen(false);
+                          setIkrDropdownSearch('');
+                        }}
+                      />
+                    )}
+                    <div className="relative">
+                      <input
+                        type="text"
+                        value={
+                          isIkrDropdownOpen
+                            ? ikrDropdownSearch
+                            : (formData.akun_ikr || '')
+                        }
+                        onChange={(e) => {
+                          setIkrDropdownSearch(e.target.value);
+                          if (!isIkrDropdownOpen) setIsIkrDropdownOpen(true);
+                        }}
+                        onFocus={() => {
+                          setIkrDropdownSearch('');
+                          setIsIkrDropdownOpen(true);
+                        }}
+                        placeholder="-- Ketik atau pilih akun IKR --"
+                        className={`w-full px-3 py-2 pr-8 bg-white border ${
+                          isIkrDropdownOpen ? 'border-blue-500 ring-2 ring-blue-500/20' : 'border-slate-300'
+                        } rounded-lg outline-none focus:border-blue-500 font-medium text-xs text-slate-800`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIkrDropdownSearch('');
+                          setIsIkrDropdownOpen((v) => !v);
+                        }}
+                        className="absolute right-0 top-0 bottom-0 px-2.5 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
+                        tabIndex={-1}
+                      >
+                        <Icon name={isIkrDropdownOpen ? 'chevron-up' : 'chevron-down'} size={14} />
+                      </button>
+                    </div>
+
+                    {isIkrDropdownOpen && (
+                      <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200/90 shadow-xl rounded-xl p-1.5 z-[65] overflow-y-auto overscroll-contain max-h-56 custom-scrollbar space-y-0.5">
+                        <div
+                          onClick={() => {
+                            setFormData({ ...formData, partner_ikr_id: '', akun_ikr: '' });
+                            setIkrDropdownSearch('');
+                            setIsIkrDropdownOpen(false);
+                          }}
+                          className={`px-2.5 py-2 rounded-lg text-xs cursor-pointer flex items-center justify-between transition-colors ${
+                            !formData.partner_ikr_id && !formData.akun_ikr
+                              ? 'bg-blue-50 text-blue-700 font-bold'
+                              : 'text-slate-500 hover:bg-slate-50'
+                          }`}
+                        >
+                          <span>-- Belum Ditautkan --</span>
+                          {!formData.partner_ikr_id && !formData.akun_ikr && (
+                            <Icon name="check" size={13} className="text-blue-600 shrink-0" />
+                          )}
+                        </div>
+
+                        {filteredStarliteIkrs.map((ik) => {
+                          const isSelected = String(formData.partner_ikr_id || '') === String(ik.id);
+                          return (
+                            <div
+                              key={ik.id}
+                              onClick={() => {
+                                setFormData({
+                                  ...formData,
+                                  partner_ikr_id: String(ik.id),
+                                  akun_ikr: ik.name
+                                });
+                                setIkrDropdownSearch('');
+                                setIsIkrDropdownOpen(false);
+                              }}
+                              className={`px-2.5 py-2 rounded-lg text-xs cursor-pointer flex items-center justify-between gap-2 transition-colors border ${
+                                isSelected
+                                  ? 'bg-blue-50/90 border-blue-200 text-blue-800 font-bold'
+                                  : 'border-transparent hover:bg-slate-50 text-slate-700 font-medium'
+                              }`}
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                                <span className="truncate">{ik.name}</span>
+                                {ik.isLead && (
+                                  <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-indigo-100/80 text-indigo-800 font-bold leading-none shrink-0">
+                                    Lead
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {ik.stationName && (
+                                  <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold leading-none">
+                                    {ik.stationName}
+                                  </span>
+                                )}
+                                {isSelected && <Icon name="check" size={13} className="text-blue-600 shrink-0" />}
+                              </div>
+                            </div>
+                          );
+                        })}
+
+                        {filteredStarliteIkrs.length === 0 && (
+                          <div className="px-2.5 py-3 text-xs text-slate-400 italic text-center">
+                            Akun IKR tidak ditemukan
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <input
+                    type="text"
+                    value={formData.akun_ikr}
+                    onChange={(e) => setFormData({ ...formData, akun_ikr: e.target.value })}
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg outline-none focus:border-blue-500 font-mono"
+                  />
+                )}
               </div>
 
               {/* Status */}
@@ -845,9 +1077,12 @@ export default function ManagePetugasModal({
                       {/* 5. Akun IKR */}
                       <td className="py-2.5 px-3 whitespace-nowrap max-w-[190px]">
                         {p.akun_ikr ? (
-                          <span className="font-mono text-[11px] font-medium text-slate-700 truncate block" title={p.akun_ikr}>
-                            {p.akun_ikr}
-                          </span>
+                          <div className="flex items-center gap-1.5 min-w-0" title={p.partner_ikr_id ? `${p.akun_ikr} · Terhubung ke API Starlite` : `${p.akun_ikr} · Belum sinkron ID Starlite`}>
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${p.partner_ikr_id ? 'bg-emerald-500' : 'bg-amber-400'}`}></span>
+                            <span className="font-mono text-[11px] font-medium text-slate-700 truncate block">
+                              {p.akun_ikr}
+                            </span>
+                          </div>
                         ) : (
                           <span className="text-slate-300">-</span>
                         )}

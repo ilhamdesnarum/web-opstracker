@@ -320,19 +320,19 @@ function extractSalesName(c) {
 }
 
 /**
- * Sinkronisasi Cepat Pelanggan Baru & Pelanggan Baru yang Sudah Aktif dari API Partner Starlite
- * - Pintu 1: /mitra/customer/new (pendaftaran baru)
- * - Pintu 2: /mitra/customer/active (pelanggan baru yang langsung aktif dan pindah dari /customer/new)
+ * Sinkronisasi Cepat Pelanggan Baru dari API Partner Starlite
+ * - Pintu 1: /mitra/customer/new (pendaftaran baru & pembaruan tahap pembayaran/IKR)
+ * - Catatan: SCAN 2 (/mitra/customer/active) sengaja dinonaktifkan agar pelanggan WAITING/PENDING
+ *   tidak otomatis diubah menjadi Sudah (AKTIF) sebelum teknisi lapangan menyelesaikan reporting manual
+ *   (data teknis ODP, Port, SN ONT, Precon & foto evidence) via OpsTracker Mobile.
  * @param {Object} options
  * @param {Array} options.pelangganList - Data pelanggan yang sudah ada di memori
  * @param {number} options.maxPagesPerStation - Batas halaman per stasiun untuk /customer/new (default 3)
- * @param {number} options.maxActivePagesPerStation - Batas halaman per stasiun untuk /customer/active (default 2)
  * @param {Function} options.onProgress - Callback teks status
  */
 export async function syncNewCustomersFast({
   pelangganList = [],
   maxPagesPerStation = 3,
-  maxActivePagesPerStation = 2,
   onProgress = null
 } = {}) {
   const token = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_STARLITE_PARTNER_TOKEN)
@@ -494,129 +494,11 @@ export async function syncNewCustomersFast({
         }
       }
 
-      // ── SCAN 2: PELANGGAN BARU YANG SUDAH AKTIF (/customer/active) ──
-      // Menjangkau pelanggan yang baru saja dipasang dan langsung aktif (sehingga sudah keluar dari /customer/new)
-      let activePage = 1;
-      let stopActivePaging = false;
-
-      while (activePage <= maxActivePagesPerStation && !stopActivePaging) {
-        const urlActive = `${partnerBaseUrl}/customer/active?page=${activePage}&page_size=${pageSize}&sales_partner_id=${partnerId}`;
-
-        try {
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 12000);
-          const res = await fetch(urlActive, { headers, signal: controller.signal });
-          clearTimeout(timeoutId);
-
-          if (!res.ok) {
-            stopActivePaging = true;
-            break;
-          }
-
-          const json = await res.json();
-          const items = json?.data || [];
-          if (items.length === 0) {
-            stopActivePaging = true;
-            break;
-          }
-
-          let allOnPageAlreadyActive = true;
-
-          for (const item of items) {
-            const rawId = item.customer_id && typeof item.customer_id === 'string'
-              ? item.customer_id
-              : (item.customer_id ? item.customer_id.customer_id : '');
-            const idPelanggan = String(rawId || '').trim();
-            if (!idPelanggan) continue;
-
-            const idUpper = idPelanggan.toUpperCase();
-
-            if (!existingSet.has(idUpper)) {
-              // KASUS UTAMA: Pelanggan baru yang langsung aktif dan tidak sempat ditarik di /customer/new!
-              allOnPageAlreadyActive = false;
-              const nama = item.name || (item.customer_id ? item.customer_id.name : "");
-              const telepon = item.phone_number || (item.customer_id ? item.customer_id.phone_number : "");
-              const alamat = item.address || (item.customer_id ? item.customer_id.address : "");
-              const patokan = item.notes || "";
-              const { lat, lng } = extractCoordinates(item);
-              const { odp, portOdp } = extractOdpInfo(item);
-              const tglRegistrasi = extractRegDate(item);
-              const namaSales = extractSalesName(item);
-              const { tglAktivasi, tanggalBerakhir, telatBayarHari } = extractActiveDates(item);
-              const snOnt = extractSnOnt(item);
-              const { expire_date_bill: expBillAkt, sn_ont_extra: snOntExtraAkt, ...billingDeviceAkt } = extractPartnerBillingAndDevice(item);
-
-              const newRow = {
-                id_pelanggan: idPelanggan,
-                nama_pelanggan: nama,
-                nomor_hp: telepon,
-                alamat: alamat,
-                catatan: patokan,
-                stasiun: stationName,
-                status_ikr: 'Sudah',
-                status_aktivasi: 'Sudah',
-                odp: odp,
-                port_odp: portOdp,
-                nama_sales: namaSales,
-                tanggal_registrasi: tglRegistrasi,
-                tgl_ikr: tglAktivasi || tglRegistrasi || null,
-                tgl_aktivasi: tglAktivasi || tglRegistrasi || null,
-                tanggal_berakhir: tanggalBerakhir || expBillAkt || null,
-                telat_bayar_hari: telatBayarHari,
-                sn_ont: snOnt || snOntExtraAkt || null,
-                ...billingDeviceAkt,
-                ...(lat ? { latitude: lat } : {}),
-                ...(lng ? { longitude: lng } : {}),
-                created_at: new Date().toISOString(),
-                updated_at: new Date().toISOString()
-              };
-
-              newCustomersToInsert.push(newRow);
-              existingSet.add(idUpper);
-              newActiveCount++;
-            } else {
-              // Jika sudah ada di database, periksa apakah sebelumnya masih berstatus 'Belum'
-              const prevStatus = existingStatusMap.get(idUpper);
-              const isAlreadyAktif = prevStatus && (
-                prevStatus.status_aktivasi === 'AKTIF' ||
-                prevStatus.status_aktivasi === 'SUDAH' ||
-                prevStatus.status_aktivasi === 'SUSPEND' ||
-                prevStatus.status_aktivasi.includes('DISMANTLE')
-              );
-
-              if (!isAlreadyAktif) {
-                allOnPageAlreadyActive = false;
-                const { tglAktivasi, tanggalBerakhir, telatBayarHari } = extractActiveDates(item);
-                const snOnt = extractSnOnt(item);
-                const { expire_date_bill: expBillUpd, sn_ont_extra: snOntExtraUpd, ...billingDeviceUpd } = extractPartnerBillingAndDevice(item);
-
-                customersToUpdateStatus.push({
-                  id_pelanggan: idPelanggan,
-                  status_ikr: 'Sudah',
-                  status_aktivasi: 'Sudah',
-                  tgl_aktivasi: tglAktivasi,
-                  tanggal_berakhir: tanggalBerakhir || expBillUpd || null,
-                  telat_bayar_hari: telatBayarHari,
-                  sn_ont: snOnt || snOntExtraUpd || null,
-                  billingDevice: billingDeviceUpd
-                });
-                existingStatusMap.set(idUpper, { status_aktivasi: 'SUDAH', status_ikr: 'SUDAH' });
-              }
-            }
-          }
-
-          // EARLY EXIT AKTIF: Jika seluruh pelanggan di halaman ini sudah tercatat dan berstatus aktif,
-          // halaman berikutnya pasti adalah pelanggan lama yang sudah pernah disinkronkan.
-          if (allOnPageAlreadyActive || items.length < pageSize) {
-            stopActivePaging = true;
-          } else {
-            activePage++;
-          }
-        } catch (_errActive) {
-          stopActivePaging = true;
-          break;
-        }
-      }
+      // ── SCAN 2 (/customer/active) SENGAJA DINONAKTIFKAN ──
+      // Alasan: Pelanggan yang baru diaktivasi di Starlite tetap wajib melalui reporting manual teknisi
+      // di OpsTracker Mobile (pengisian ODP, Port, SN ONT, Precon & foto evidence).
+      // Jika otomatis diubah menjadi status_ikr='Sudah' / status_aktivasi='Sudah' dari /customer/active,
+      // pelanggan akan hilang dari daftar WAITING teknisi dengan data teknis yang masih kosong.
     });
 
     await Promise.all(stationTasks);

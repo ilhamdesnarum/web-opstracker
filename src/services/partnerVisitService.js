@@ -144,10 +144,127 @@ export function mapPartnerStatus(statusRaw, visitObj = null) {
   };
 }
 
+export function getPartnerTaskMeta(taskRaw) {
+  const t = String(taskRaw || 'visit').toLowerCase().trim();
+  if (t === 'rebinding') {
+    return {
+      taskType: 'rebinding',
+      taskLabel: 'Rebinding ONT',
+      taskBadgeColor: 'bg-teal-50 text-teal-700 border-teal-200',
+      tipeVisitCode: 'WO_REBINDING',
+      defaultProblemCategory: 'Binding Ulang ONT'
+    };
+  }
+  if (t === 'reinstallation' || t === 'replacement') {
+    return {
+      taskType: 'reinstallation',
+      taskLabel: 'Ganti ONT',
+      taskBadgeColor: 'bg-violet-50 text-violet-700 border-violet-200',
+      tipeVisitCode: 'WO_REPLACEMENT',
+      defaultProblemCategory: 'Ganti / Replacement ONT'
+    };
+  }
+  return {
+    taskType: 'visit',
+    taskLabel: 'Visit',
+    taskBadgeColor: 'bg-sky-50 text-sky-700 border-sky-200',
+    tipeVisitCode: 'WO_VISIT',
+    defaultProblemCategory: ''
+  };
+}
+
+function normalizePartnerWorkOrder(item, fallbackTask = 'visit') {
+  const visit = Array.isArray(item.ikr_visit_id) && item.ikr_visit_id.length > 0 ? item.ikr_visit_id[0] : null;
+  const statusInfo = mapPartnerStatus(item.status, visit);
+  const taskMeta = getPartnerTaskMeta(item.task || fallbackTask);
+
+  // Customer info
+  const cust = item.customer_id || {};
+  const customerId = cust.customer_id || cust.id || '';
+  const customerName = cust.name || 'Tanpa Nama';
+  const customerPhone = cust.phone_number || '';
+  const customerAddress = cust.address || '';
+
+  // Station
+  const stationRaw = cust.sales_partner_id?.name || cust.master_olt_id?.pop_id?.name || '';
+  const stationName = cleanStationName(stationRaw);
+
+  // Technical info
+  const odpDevice = cust.installation_info_id?.[0]?.device_id?.code || '';
+  const portNumber = cust.installation_info_id?.[0]?.port_number || '';
+  const brandOnt = cust.ont_id?.[0]?.brand || '';
+  const snOnt = cust.ont_id?.[0]?.serial_number || '';
+  const pppoeUser = cust.user_ppoe_id?.username || '';
+
+  // Problem & notes
+  const reqVisit = Array.isArray(item.request_visit_id) && item.request_visit_id.length > 0 ? item.request_visit_id[0] : {};
+  const problemCategory = reqVisit.problem_category || taskMeta.defaultProblemCategory || '';
+  const subProblemCategory = reqVisit.sub_problem_category || '';
+  const problemDescription = reqVisit.problem_description || '';
+  const notes = item.notes || '';
+  const actionDesc = reqVisit.action?.description || reqVisit.conclusion_detail || '';
+
+  // Personnel (trim untuk menghindari tab/spasi berlebih dari API Starlite)
+  const ikrPartnerId = (typeof item.ikr_partner_id === 'object' ? item.ikr_partner_id?.id : item.ikr_partner_id) || item.ikr_id?.ikr_partner_id || item.ikr_lead_id?.ikr_partner_id || '';
+  const ikrId = (typeof item.ikr_id === 'object' ? item.ikr_id?.id : item.ikr_id) || '';
+  const leadName = String(item.ikr_lead_id?.name || '').trim();
+  const leadPhone = String(item.ikr_lead_id?.phone_number || '').trim();
+  const teknisiName = String(item.ikr_id?.name || '').trim();
+  const teknisiPhone = String(item.ikr_id?.phone_number || '').trim();
+
+  const dateFormatted = formatWibDate(item.created_at);
+  const doneDateFormatted = visit?.done_at
+    ? formatWibDate(visit.done_at)
+    : (visit?.visit_date || (statusInfo.isDone && item.updated_at ? formatWibDate(item.updated_at) : dateFormatted));
+
+  return {
+    id: item.id,
+    ticketNumber: item.ticket_number || item.id,
+    taskType: taskMeta.taskType,
+    taskLabel: taskMeta.taskLabel,
+    taskBadgeColor: taskMeta.taskBadgeColor,
+    tipeVisitCode: taskMeta.tipeVisitCode,
+    status: item.status,
+    statusLabel: statusInfo.label,
+    badgeColor: statusInfo.badgeColor,
+    isDone: statusInfo.isDone,
+    isOpen: statusInfo.isOpen,
+    isCanceled: statusInfo.isCanceled,
+    customerId,
+    customerName,
+    customerPhone,
+    customerAddress,
+    stationName,
+    odp: odpDevice,
+    port: portNumber,
+    brandOnt,
+    snOnt,
+    pppoeUser,
+    problemCategory,
+    subProblemCategory,
+    problemDescription,
+    notes,
+    actionDesc,
+    ikrPartnerId,
+    ikrId,
+    leadName,
+    leadPhone,
+    teknisiName,
+    teknisiPhone,
+    createdAt: item.created_at,
+    dateFormatted,
+    doneDateFormatted,
+    timeFormatted: formatWibTime(item.created_at),
+    doneAt: visit?.done_at || null,
+    raw: item
+  };
+}
+
 /**
- * Fetch semua tiket visit dari API Partner untuk rentang tanggal (default: hari ini dan 2 hari kebelakang)
+ * Fetch semua tiket gangguan/maintenance (Visit, Ganti ONT / Reinstallation, & Rebinding ONT)
+ * langsung dari API Partner.
  * @param {string} targetDate - Format YYYY-MM-DD (default hari ini)
- * @param {number} daysBack - Jumlah hari kebelakang (default 2 hari)
+ * @param {number} daysBack - Jumlah hari kebelakang untuk task=visit (default 2 hari)
  */
 export async function fetchPartnerVisits(targetDate = null, daysBack = 2) {
   const dateEnd = targetDate || getTodayWibDateString();
@@ -159,111 +276,63 @@ export async function fetchPartnerVisits(targetDate = null, daysBack = 2) {
 
   const authHeader = token.startsWith('Bearer ') ? token : `Bearer ${token}`;
 
-  const url = `${baseUrl}?page=1&page_size=100&sort_order=DESC&task=visit&date_start=${dateStart}&date_end=${dateEnd}`;
+  const taskRequests = [
+    { task: 'visit', url: `${baseUrl}?page=1&page_size=100&sort_order=DESC&task=visit&date_start=${dateStart}&date_end=${dateEnd}` },
+    { task: 'reinstallation', url: `${baseUrl}?page=1&page_size=50&sort_order=DESC&task=reinstallation` },
+    { task: 'rebinding', url: `${baseUrl}?page=1&page_size=50&sort_order=DESC&task=rebinding` }
+  ];
 
-  try {
+  const fetchTaskList = async ({ task, url }) => {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 12000);
+    try {
+      const res = await fetch(url, {
+        headers: {
+          'Authorization': authHeader,
+          'Accept': 'application/json'
+        },
+        signal: controller.signal
+      });
+      clearTimeout(timeoutId);
 
-    const res = await fetch(url, {
-      headers: {
-        'Authorization': authHeader,
-        'Accept': 'application/json'
-      },
-      signal: controller.signal
-    });
-    clearTimeout(timeoutId);
-
-    if (!res.ok) {
-      if (res.status === 503) {
-        throw new Error('Server Partner sedang dalam tahap pemeliharaan (Maintenance Mode / 503). Sinkronisasi otomatis akan berlanjut setelah server aktif kembali.');
+      if (!res.ok) {
+        if (res.status === 503) {
+          throw new Error('Server Partner sedang dalam tahap pemeliharaan (Maintenance Mode / 503). Sinkronisasi otomatis akan berlanjut setelah server aktif kembali.');
+        }
+        throw new Error(`API Partner (${task}) returned status ${res.status}: ${res.statusText}`);
       }
-      throw new Error(`API Partner returned status ${res.status}: ${res.statusText}`);
+
+      const json = await res.json();
+      const rawList = Array.isArray(json?.data) ? json.data : [];
+      return rawList.map(item => normalizePartnerWorkOrder(item, task));
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  };
+
+  try {
+    const settled = await Promise.allSettled(taskRequests.map(fetchTaskList));
+
+    // Jika task=visit (utama) gagal dan semua lainnya juga gagal, lempar error utama
+    const fulfilledLists = settled.filter(r => r.status === 'fulfilled').map(r => r.value);
+    if (fulfilledLists.length === 0) {
+      const firstErr = settled.find(r => r.status === 'rejected')?.reason;
+      throw firstErr || new Error('Gagal mengambil data WO dari API Partner');
     }
 
-    const json = await res.json();
-    const rawList = Array.isArray(json?.data) ? json.data : [];
+    const dedupMap = new Map();
+    for (const list of fulfilledLists) {
+      for (const item of list) {
+        if (item.id && !dedupMap.has(item.id)) {
+          dedupMap.set(item.id, item);
+        }
+      }
+    }
 
-    const normalizedList = rawList.map(item => {
-      const visit = Array.isArray(item.ikr_visit_id) && item.ikr_visit_id.length > 0 ? item.ikr_visit_id[0] : null;
-      const statusInfo = mapPartnerStatus(item.status, visit);
-
-      // Customer info
-      const cust = item.customer_id || {};
-      const customerId = cust.customer_id || cust.id || '';
-      const customerName = cust.name || 'Tanpa Nama';
-      const customerPhone = cust.phone_number || '';
-      const customerAddress = cust.address || '';
-
-      // Station
-      const stationRaw = cust.sales_partner_id?.name || cust.master_olt_id?.pop_id?.name || '';
-      const stationName = cleanStationName(stationRaw);
-
-      // Technical info
-      const odpDevice = cust.installation_info_id?.[0]?.device_id?.code || '';
-      const portNumber = cust.installation_info_id?.[0]?.port_number || '';
-      const brandOnt = cust.ont_id?.[0]?.brand || '';
-      const snOnt = cust.ont_id?.[0]?.serial_number || '';
-      const pppoeUser = cust.user_ppoe_id?.username || '';
-
-      // Problem & notes
-      const reqVisit = Array.isArray(item.request_visit_id) && item.request_visit_id.length > 0 ? item.request_visit_id[0] : {};
-      const problemCategory = reqVisit.problem_category || '';
-      const subProblemCategory = reqVisit.sub_problem_category || '';
-      const problemDescription = reqVisit.problem_description || '';
-      const notes = item.notes || '';
-      const actionDesc = reqVisit.action?.description || reqVisit.conclusion_detail || '';
-
-      // Personnel
-      const ikrPartnerId = (typeof item.ikr_partner_id === 'object' ? item.ikr_partner_id?.id : item.ikr_partner_id) || item.ikr_id?.ikr_partner_id || item.ikr_lead_id?.ikr_partner_id || '';
-      const ikrId = (typeof item.ikr_id === 'object' ? item.ikr_id?.id : item.ikr_id) || '';
-      const leadName = item.ikr_lead_id?.name || '';
-      const leadPhone = item.ikr_lead_id?.phone_number || '';
-      const teknisiName = item.ikr_id?.name || '';
-      const teknisiPhone = item.ikr_id?.phone_number || '';
-
-      const dateFormatted = formatWibDate(item.created_at);
-      const doneDateFormatted = visit?.done_at
-        ? formatWibDate(visit.done_at)
-        : (visit?.visit_date || dateFormatted);
-
-      return {
-        id: item.id,
-        ticketNumber: item.ticket_number || item.id,
-        status: item.status,
-        statusLabel: statusInfo.label,
-        badgeColor: statusInfo.badgeColor,
-        isDone: statusInfo.isDone,
-        isOpen: statusInfo.isOpen,
-        isCanceled: statusInfo.isCanceled,
-        customerId,
-        customerName,
-        customerPhone,
-        customerAddress,
-        stationName,
-        odp: odpDevice,
-        port: portNumber,
-        brandOnt,
-        snOnt,
-        pppoeUser,
-        problemCategory,
-        subProblemCategory,
-        problemDescription,
-        notes,
-        actionDesc,
-        ikrPartnerId,
-        ikrId,
-        leadName,
-        leadPhone,
-        teknisiName,
-        teknisiPhone,
-        createdAt: item.created_at,
-        dateFormatted,
-        doneDateFormatted,
-        timeFormatted: formatWibTime(item.created_at),
-        doneAt: visit?.done_at || null,
-        raw: item
-      };
+    const normalizedList = Array.from(dedupMap.values()).sort((a, b) => {
+      const tA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const tB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      return tB - tA;
     });
 
     return {
@@ -287,8 +356,8 @@ export async function fetchPartnerVisits(targetDate = null, daysBack = 2) {
 }
 
 /**
- * Fetch tiket visit yang berstatus OPEN / belum selesai langsung dari API Partner.
- * Memeriksa daftar work order visit terbaru (tanpa filter tanggal) untuk mendeteksi
+ * Fetch tiket visit, ganti ONT, & rebinding yang berstatus OPEN / belum selesai langsung dari API Partner.
+ * Memeriksa daftar work order terbaru (tanpa filter tanggal) untuk mendeteksi
  * tiket gangguan yang membutuhkan penanganan lapangan atau sedang diproses.
  */
 export async function fetchOpenPartnerVisits() {
@@ -298,32 +367,48 @@ export async function fetchOpenPartnerVisits() {
     : DEFAULT_PARTNER_TOKEN;
 
   const authHeader = token.startsWith('Bearer ') ? token : `Bearer ${token}`;
-  const url = `${baseUrl}?page=1&page_size=50&sort_order=DESC&task=visit`;
+  const urls = [
+    `${baseUrl}?page=1&page_size=50&sort_order=DESC&task=visit`,
+    `${baseUrl}?page=1&page_size=30&sort_order=DESC&task=reinstallation`,
+    `${baseUrl}?page=1&page_size=30&sort_order=DESC&task=rebinding`
+  ];
 
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10000);
+    const settled = await Promise.allSettled(
+      urls.map(async (url) => {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 10000);
+        try {
+          const res = await fetch(url, {
+            headers: {
+              'Authorization': authHeader,
+              'Accept': 'application/json'
+            },
+            signal: controller.signal
+          });
+          if (!res.ok) {
+            if (res.status === 503) {
+              throw new Error('Server Partner sedang dalam tahap pemeliharaan (Maintenance Mode / 503). Sinkronisasi otomatis akan berlanjut setelah server aktif kembali.');
+            }
+            throw new Error(`API Partner returned status ${res.status}: ${res.statusText}`);
+          }
+          const json = await res.json();
+          return Array.isArray(json?.data) ? json.data : [];
+        } finally {
+          clearTimeout(timeoutId);
+        }
+      })
+    );
 
-    const res = await fetch(url, {
-      headers: {
-        'Authorization': authHeader,
-        'Accept': 'application/json'
-      },
-      signal: controller.signal
-    });
-    clearTimeout(timeoutId);
-
-    if (!res.ok) {
-      if (res.status === 503) {
-        throw new Error('Server Partner sedang dalam tahap pemeliharaan (Maintenance Mode / 503). Sinkronisasi otomatis akan berlanjut setelah server aktif kembali.');
-      }
-      throw new Error(`API Partner returned status ${res.status}: ${res.statusText}`);
+    const fulfilled = settled.filter(r => r.status === 'fulfilled').flatMap(r => r.value);
+    if (fulfilled.length === 0 && settled.every(r => r.status === 'rejected')) {
+      throw settled[0].reason;
     }
 
-    const json = await res.json();
-    const rawList = Array.isArray(json?.data) ? json.data : [];
-
-    const openList = rawList.filter(item => {
+    const seen = new Set();
+    const openList = fulfilled.filter(item => {
+      if (!item?.id || seen.has(item.id)) return false;
+      seen.add(item.id);
       const st = String(item.status || '').toLowerCase();
       const visit = Array.isArray(item.ikr_visit_id) && item.ikr_visit_id.length > 0 ? item.ikr_visit_id[0] : null;
       const vSt = String(visit?.status || '').toLowerCase();
@@ -381,10 +466,10 @@ export async function reassignPartnerWorkOrder(workOrderId, ikrId) {
 }
 
 /**
- * Cari Work Order Aktivasi / IKR Baru (task=installation) di Starlite berdasarkan ID Pelanggan
+ * Cari Work Order (task=installation | dismantle | visit) di Starlite berdasarkan ID Pelanggan
  * Mengutamakan WO yang masih open; jika sudah selesai, tetap mengembalikan info WO terakhir (isClosed: true).
  */
-export async function fetchOpenInstallationWorkOrderByCustomer(customerId) {
+export async function fetchWorkOrderByCustomer(customerId, task = 'installation') {
   const cleanCid = String(customerId || '').trim().toUpperCase();
   if (!cleanCid) return null;
 
@@ -394,7 +479,7 @@ export async function fetchOpenInstallationWorkOrderByCustomer(customerId) {
     : DEFAULT_PARTNER_TOKEN;
   const authHeader = token.startsWith('Bearer ') ? token : `Bearer ${token}`;
 
-  const url = `${baseUrl}?page=1&page_size=50&sort_order=DESC&task=installation&search=${encodeURIComponent(cleanCid)}`;
+  const url = `${baseUrl}?page=1&page_size=50&sort_order=DESC&task=${encodeURIComponent(task)}&search=${encodeURIComponent(cleanCid)}`;
   const res = await fetch(url, {
     method: 'GET',
     headers: {
@@ -434,6 +519,7 @@ export async function fetchOpenInstallationWorkOrderByCustomer(customerId) {
   return {
     id: matched.id,
     ticketNumber: matched.ticket_number || matched.id,
+    task: matched.task || task,
     status: matched.status,
     isDone,
     isCanceled,
@@ -444,4 +530,77 @@ export async function fetchOpenInstallationWorkOrderByCustomer(customerId) {
     leadName: matched.ikr_lead_id?.name || '',
     stationName: cleanStationName(matched.customer_id?.sales_partner_id?.name || matched.customer_id?.master_olt_id?.pop_id?.name || '')
   };
+}
+
+export async function fetchOpenInstallationWorkOrderByCustomer(customerId) {
+  return fetchWorkOrderByCustomer(customerId, 'installation');
+}
+
+/**
+ * Ambil daftar akun teknisi IKR dari Starlite Partner API (GET /mitra/ikr)
+ * Digunakan untuk sinkronisasi akun_ikr & partner_ikr_id di Master Data Petugas.
+ */
+export async function fetchStarliteIkrList(status = 'active') {
+  const mitraBase = getPartnerBaseUrl().replace(/\/work-order$/, '');
+  const token = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_STARLITE_PARTNER_TOKEN)
+    ? import.meta.env.VITE_STARLITE_PARTNER_TOKEN
+    : DEFAULT_PARTNER_TOKEN;
+  const authHeader = token.startsWith('Bearer ') ? token : `Bearer ${token}`;
+  const headers = {
+    'Authorization': authHeader,
+    'Accept': 'application/json'
+  };
+
+  const statusParam = status ? `&status=${encodeURIComponent(status)}` : '';
+  const firstRes = await fetch(`${mitraBase}/ikr?page=1&page_size=100&sort_order=DESC${statusParam}`, {
+    method: 'GET',
+    headers,
+    signal: AbortSignal.timeout(20000)
+  });
+  const firstJson = await firstRes.json().catch(() => ({}));
+  if (!firstRes.ok) {
+    throw new Error(firstJson?.message || `Gagal memuat daftar IKR Starlite (HTTP ${firstRes.status})`);
+  }
+
+  const allItems = Array.isArray(firstJson?.data) ? [...firstJson.data] : [];
+  const totalCount = Number(firstJson?.count || allItems.length);
+  const actualPageSize = allItems.length > 0 ? allItems.length : 10;
+  const totalPages = Math.min(25, Math.ceil(totalCount / actualPageSize));
+
+  if (totalPages > 1) {
+    const rest = await Promise.all(
+      Array.from({ length: totalPages - 1 }, (_, idx) =>
+        fetch(`${mitraBase}/ikr?page=${idx + 2}&page_size=${actualPageSize}&sort_order=DESC${statusParam}`, {
+          method: 'GET',
+          headers,
+          signal: AbortSignal.timeout(20000)
+        })
+          .then((r) => (r.ok ? r.json() : { data: [] }))
+          .catch(() => ({ data: [] }))
+      )
+    );
+    rest.forEach((j) => {
+      if (Array.isArray(j?.data)) allItems.push(...j.data);
+    });
+  }
+
+  const seen = new Set();
+  const deduped = [];
+  for (const item of allItems) {
+    const id = String(item?.id || '');
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    deduped.push({
+      id,
+      ikrNumber: item.ikr_number || '',
+      name: String(item.name || '').trim(),
+      phone: item.phone_number || '',
+      email: String(item.email || '').trim().toLowerCase(),
+      isLead: Boolean(item.is_lead),
+      status: String(item.status || '').toLowerCase(),
+      partnerName: String(item.ikr_partner_id?.name || '').trim(),
+      stationName: cleanStationName(item.ikr_partner_id?.pop_id?.name || item.ikr_partner_id?.name || '')
+    });
+  }
+  return deduped;
 }

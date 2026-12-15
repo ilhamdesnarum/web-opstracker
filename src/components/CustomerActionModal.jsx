@@ -21,19 +21,61 @@ import {
   sendTelegramDismantleDM
 } from '../services/telegramNotificationService.js';
 import {
-  fetchOpenInstallationWorkOrderByCustomer,
+  fetchWorkOrderByCustomer,
   reassignPartnerWorkOrder
 } from '../services/partnerVisitService.js';
 import {
   fetchIkrPartnersForOsp,
   fetchIkrTechniciansForOsp
 } from '../services/ospTicketService.js';
+import { fetchCustomerBastDetail } from '../services/partnerBastService.js';
 import { CustomerCoverageModal } from './CoverageModals.jsx';
 
 // MODAL AKSI (ADD, EDIT, LOG GANGGUAN, DETAIL PELANGGAN)
 // ==========================================
 function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, visitData = [], onGoToHistory, onLocalPelangganUpdate, onLocalVisitUpdate, onLocalWoDispatchAdd, onLocalWoDispatchDelete, woDispatchData = [], petugasList = [], odpData = [], detailPoData = [], currentUser }) {
   const todayDateStr = useMemo(() => new Date().toISOString().split('T')[0], []);
+
+  // State Tampilan BAST Starlite (Detail Profil Pelanggan)
+  const [showBastView, setShowBastView] = useState(false);
+  const [bastLoading, setBastLoading] = useState(false);
+  const [bastError, setBastError] = useState('');
+  const [bastDetail, setBastDetail] = useState(null);
+  const [bastZoomPhoto, setBastZoomPhoto] = useState(null);
+
+  const loadBastDetail = useCallback(async (forceRefresh = false) => {
+    const cid = String(data?.idPelanggan || data?.id_pelanggan || '').trim();
+    if (!cid) {
+      setBastError('ID Pelanggan tidak ditemukan.');
+      return;
+    }
+    if (!forceRefresh && bastDetail && String(bastDetail.customerId || '').toUpperCase() === cid.toUpperCase()) {
+      return;
+    }
+    setBastLoading(true);
+    setBastError('');
+    try {
+      const res = await fetchCustomerBastDetail(cid);
+      if (res?.success && res?.data) {
+        setBastDetail(res.data);
+      } else {
+        setBastError(res?.error || 'Data BAST tidak ditemukan di Portal Mitra.');
+      }
+    } catch (err) {
+      setBastError(err?.message || 'Gagal memuat data BAST.');
+    } finally {
+      setBastLoading(false);
+    }
+  }, [data, bastDetail]);
+
+  const handleToggleBastView = () => {
+    if (showBastView) {
+      setShowBastView(false);
+      return;
+    }
+    setShowBastView(true);
+    loadBastDetail(false);
+  };
 
   const activeUser = useMemo(() => {
     if (currentUser) return currentUser;
@@ -390,16 +432,19 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
 
   useEffect(() => {
     let active = true;
-    if ((type !== 'log' && type !== 'wo') || woTaskType !== 'aktivasi' || !internalData?.idPelanggan) {
+    const isStarliteTask = woTaskType === 'aktivasi' || woTaskType === 'dismantle';
+    if ((type !== 'log' && type !== 'wo') || !isStarliteTask || !internalData?.idPelanggan) {
       return;
     }
+
+    const starliteTaskParam = woTaskType === 'dismantle' ? 'dismantle' : 'installation';
 
     const initStarliteAktivasi = async () => {
       setLoadingStarliteInstallWo(true);
       setStarliteWoError('');
       try {
         const [wo, partners] = await Promise.all([
-          fetchOpenInstallationWorkOrderByCustomer(internalData.idPelanggan),
+          fetchWorkOrderByCustomer(internalData.idPelanggan, starliteTaskParam),
           fetchIkrPartnersForOsp().catch(() => [])
         ]);
         if (!active) return;
@@ -816,7 +861,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
   }, []);
 
   const effectivePetugasList = useMemo(() => {
-    if (woTaskType === 'aktivasi' && masterPetugasList.length > 0) {
+    if ((woTaskType === 'aktivasi' || woTaskType === 'dismantle') && masterPetugasList.length > 0) {
       const custStation = String(internalData?.stasiun || '').trim().toLowerCase();
       if (!custStation) return masterPetugasList;
       return [...masterPetugasList].sort((a, b) => {
@@ -1789,7 +1834,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
 
               if (onLocalPelangganUpdate) onLocalPelangganUpdate([localUpdated]);
 
-              // Sinkronkan penugasan IKR ke API Partner Starlite jika WO task=installation masih open & teknisi Starlite dipilih
+              // Sinkronkan penugasan IKR ke API Partner Starlite jika WO task=dismantle masih open & teknisi Starlite dipilih
               let syncedStarliteIkrName = '';
               if (starliteInstallWo?.id && !starliteInstallWo.isClosed && selectedStarliteIkrId) {
                 await reassignPartnerWorkOrder(starliteInstallWo.id, selectedStarliteIkrId);
@@ -1806,8 +1851,8 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                 }
                 logActivity({
                   module: 'Penugasan WO',
-                  action: 'SYNC_STARLITE_WO_AKTIVASI',
-                  description: `Sinkronisasi penugasan WO Aktivasi Starlite ${starliteInstallWo.ticketNumber} (${woAktivasiPayload.id_pelanggan}) ke IKR ${syncedStarliteIkrName || selectedStarliteIkrId}`,
+                  action: 'SYNC_STARLITE_WO_DISMANTLE',
+                  description: `Sinkronisasi penugasan WO Dismantle Starlite ${starliteInstallWo.ticketNumber} (${woDismantlePayload.id_pelanggan}) ke IKR ${syncedStarliteIkrName || selectedStarliteIkrId}`,
                   metadata: {
                     workOrderId: starliteInstallWo.id,
                     ticketNumber: starliteInstallWo.ticketNumber,
@@ -2431,17 +2476,256 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
           {/* ======================================================== */}
           {type === 'detail' && (
             <div className="space-y-4">
-              <div className="flex items-center gap-4 mb-6">
-                <div className="w-14 h-14 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center text-xl font-bold shrink-0">
-                  {(internalData.namaPelanggan || 'A').charAt(0).toUpperCase()}
+              <div className="flex items-center justify-between gap-3 mb-6">
+                <div className="flex items-center gap-4 min-w-0">
+                  <div className="w-14 h-14 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center text-xl font-bold shrink-0">
+                    {(internalData.namaPelanggan || 'A').charAt(0).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-bold text-xl text-slate-800 leading-tight truncate">{internalData.namaPelanggan || 'Tanpa Nama'}</h3>
+                    <p className="text-sm text-slate-500 font-mono">{internalData.idPelanggan || 'ID Tidak Diketahui'}</p>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="font-bold text-xl text-slate-800 leading-tight">{internalData.namaPelanggan || 'Tanpa Nama'}</h3>
-                  <p className="text-sm text-slate-500">{internalData.idPelanggan || 'ID Tidak Diketahui'}</p>
-                </div>
+                <button
+                  type="button"
+                  onClick={handleToggleBastView}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors shrink-0 cursor-pointer ${
+                    showBastView
+                      ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
+                      : 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200'
+                  }`}
+                >
+                  <Icon name={showBastView ? 'arrow-left' : 'file-check'} size={14} />
+                  <span>{showBastView ? 'Kembali ke Profil' : 'Lihat BAST'}</span>
+                </button>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-3">
+              {showBastView ? (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                    <div>
+                      <h4 className="text-xs font-black uppercase tracking-wider text-slate-700">Informasi BAST Starlite</h4>
+                      <p className="text-[11px] text-slate-500">Validasi ODP, SN ONT & foto dokumentasi langsung dari Portal Mitra</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => loadBastDetail(true)}
+                      disabled={bastLoading}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Icon name="refresh-cw" size={12} className={bastLoading ? 'animate-spin text-blue-600' : ''} />
+                      <span>Muat Ulang</span>
+                    </button>
+                  </div>
+
+                  {bastLoading ? (
+                    <div className="py-12 flex flex-col items-center justify-center text-slate-400 gap-2.5 bg-slate-50 rounded-xl border border-slate-100">
+                      <Icon name="loader" size={24} className="animate-spin text-blue-600" />
+                      <span className="text-xs font-semibold text-slate-500">Mengambil data & foto BAST dari Starlite...</span>
+                    </div>
+                  ) : bastError ? (
+                    <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5">
+                        <Icon name="alert-circle" size={16} className="shrink-0" />
+                        <span className="font-semibold">{bastError}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => loadBastDetail(true)}
+                        className="px-2.5 py-1 rounded-lg bg-white border border-rose-200 text-rose-700 font-bold hover:bg-rose-100 shrink-0 cursor-pointer"
+                      >
+                        Coba Lagi
+                      </button>
+                    </div>
+                  ) : bastDetail ? (
+                    <>
+                      {/* Ringkasan Validasi ODP / Port / SN ONT */}
+                      {(() => {
+                        const localOdp = cleanOdpStr(internalData.odpAktual || '');
+                        const bastOdp = cleanOdpStr(bastDetail.odp || '');
+                        const odpMatch = Boolean(localOdp && bastOdp && localOdp === bastOdp);
+                        const odpMismatch = Boolean(localOdp && bastOdp && localOdp !== bastOdp);
+
+                        const localPort = String(internalData.portOdp || '').replace(/\D/g, '');
+                        const bastPort = String(bastDetail.port || '').replace(/\D/g, '');
+                        const portMismatch = Boolean(localPort && bastPort && localPort !== bastPort);
+
+                        const localSn = String(internalData.snOnt || '').trim().toUpperCase();
+                        const bastSn = String(bastDetail.snOnt || '').trim().toUpperCase();
+                        const snMismatch = Boolean(localSn && bastSn && localSn !== bastSn);
+
+                        return (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs">
+                            <div>
+                              <div className="flex items-center justify-between gap-1 mb-0.5">
+                                <span className="text-[10px] font-bold text-slate-400 uppercase">ODP & Port (BAST)</span>
+                                {odpMatch && !portMismatch && (
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Sesuai</span>
+                                )}
+                                {(odpMismatch || portMismatch) && (
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-300">Selisih Report</span>
+                                )}
+                              </div>
+                              <div className="font-mono font-bold text-slate-800 break-all">
+                                {bastDetail.odp || '-'}{bastDetail.port ? ` / Port ${bastDetail.port}` : ''}
+                              </div>
+                              {(odpMismatch || portMismatch) && (
+                                <div className="text-[10.5px] text-amber-700 mt-0.5">
+                                  OpsTracker: <span className="font-mono font-semibold">{internalData.odpAktual || '-'}{internalData.portOdp ? ` / P${internalData.portOdp}` : ''}</span>
+                                </div>
+                              )}
+                            </div>
+
+                            <div>
+                              <div className="flex items-center justify-between gap-1 mb-0.5">
+                                <span className="text-[10px] font-bold text-slate-400 uppercase">SN ONT & Precon</span>
+                                {snMismatch && (
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-300">SN Berbeda</span>
+                                )}
+                              </div>
+                              <div className="font-mono font-bold text-slate-800">
+                                {bastDetail.snOnt || '-'}
+                                {bastDetail.brandOnt ? <span className="ml-1.5 text-[10.5px] font-sans font-semibold uppercase text-slate-500">({bastDetail.brandOnt})</span> : null}
+                              </div>
+                              <div className="text-[11px] text-slate-500 mt-0.5">
+                                Precon: <strong className="text-slate-700">{bastDetail.precon || '-'}</strong>
+                                {bastDetail.opmSummary ? <span className="ml-2">• OPM: <strong className="text-blue-700">{bastDetail.opmSummary}</strong></span> : null}
+                              </div>
+                            </div>
+
+                            <div className="sm:col-span-2 pt-2 border-t border-slate-200/70 flex items-center justify-between gap-2 flex-wrap text-[11px] text-slate-600">
+                              <span>Nama IKR: <strong className="text-slate-800">{bastDetail.ikrName || '-'}</strong></span>
+                              {bastDetail.doneAt && (
+                                <span>Selesai IKR: <strong className="text-slate-800">{formatDateDisplay(bastDetail.doneAt)}</strong></span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
+
+                      {/* Galeri Foto BAST */}
+                      <div>
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2 block">
+                          Dokumentasi Foto BAST ({bastDetail.photos?.length || 0} Foto)
+                        </span>
+                        {bastDetail.photos && bastDetail.photos.length > 0 ? (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            {bastDetail.photos.map((photo) => (
+                              <div key={photo.key} className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-2xs flex flex-col">
+                                <div className="relative aspect-video bg-slate-100 group overflow-hidden">
+                                  <img
+                                    src={photo.url}
+                                    alt={photo.label}
+                                    loading="lazy"
+                                    onClick={() => setBastZoomPhoto(photo)}
+                                    className={`w-full h-full cursor-zoom-in transition-transform duration-300 group-hover:scale-105 ${photo.key === 'sign' ? 'object-contain bg-white p-2' : 'object-cover'}`}
+                                    onError={(e) => {
+                                      e.target.onerror = null;
+                                      e.target.src = 'https://placehold.co/600x400/e2e8f0/64748b?text=Gagal+Memuat+Foto';
+                                    }}
+                                  />
+                                  <div className="absolute top-2 left-2 flex items-center gap-1.5">
+                                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-900/75 text-white">
+                                      {photo.label}
+                                    </span>
+                                    {photo.badge && (
+                                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-600 text-white font-mono">
+                                        {photo.badge}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="absolute bottom-2 right-2 flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => setBastZoomPhoto(photo)}
+                                      className="px-2 py-1 rounded-lg text-[10px] font-bold bg-white/95 text-slate-800 border border-slate-200 hover:bg-white shadow-xs cursor-pointer"
+                                    >
+                                      Lihat Foto
+                                    </button>
+                                    <a
+                                      href={photo.url}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      title="Buka di Tab Baru"
+                                      className="p-1.5 rounded-lg bg-white/95 text-slate-700 border border-slate-200 hover:bg-white shadow-xs"
+                                    >
+                                      <Icon name="external-link" size={12} />
+                                    </a>
+                                  </div>
+                                </div>
+                                {photo.caption && (
+                                  <div className="px-2.5 py-1.5 text-[10px] text-slate-500 bg-slate-50 border-t border-slate-100 truncate" title={photo.caption}>
+                                    {photo.caption}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="py-8 rounded-xl border border-dashed border-slate-200 bg-slate-50 text-center text-xs text-slate-400 font-semibold">
+                            Belum ada foto BAST yang diunggah di Portal Mitra untuk pelanggan ini.
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  ) : null}
+
+                  {/* Lightbox Zoom Foto BAST */}
+                  {bastZoomPhoto && (
+                    <div
+                      onClick={() => setBastZoomPhoto(null)}
+                      className="fixed inset-0 z-[100] bg-slate-900/80 flex items-center justify-center p-4"
+                    >
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="relative max-w-4xl w-full bg-white rounded-2xl overflow-hidden shadow-2xl border border-slate-200"
+                      >
+                        <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-sm text-slate-800">{bastZoomPhoto.label}</span>
+                              {bastZoomPhoto.badge && (
+                                <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 font-mono">
+                                  {bastZoomPhoto.badge}
+                                </span>
+                              )}
+                            </div>
+                            {bastZoomPhoto.caption && (
+                              <p className="text-[11px] text-slate-500 truncate mt-0.5">{bastZoomPhoto.caption}</p>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <a
+                              href={bastZoomPhoto.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100"
+                            >
+                              <Icon name="external-link" size={13} />
+                              <span>Buka Asli</span>
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => setBastZoomPhoto(null)}
+                              className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+                            >
+                              <Icon name="x" size={18} />
+                            </button>
+                          </div>
+                        </div>
+                        <div className="bg-slate-950 flex items-center justify-center max-h-[75vh] overflow-auto p-2">
+                          <img
+                            src={bastZoomPhoto.url}
+                            alt={bastZoomPhoto.label}
+                            className="max-h-[72vh] w-auto object-contain rounded"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-3">
                 {renderEditableDetailRow({ label: "Stasiun", fieldKey: "stasiun", options: stationOptionsList })}
                 {renderEditableDetailRow({ label: "ID Pelanggan", fieldKey: "idPelanggan" })}
                 {renderEditableDetailRow({ label: "Nama Sales", fieldKey: "namaSales" })}
@@ -2640,6 +2924,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                   </div>
                 </div>
               </div>
+              )}
             </div>
           )}
 
@@ -3250,7 +3535,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                         )}
                         {filteredPetugasForLog.map((ptg, i) => {
                           const hasTelegram = Boolean(ptg.chatId || ptg.chat_id);
-                          const isMasterAktivasi = woTaskType === 'aktivasi' && masterPetugasList.length > 0;
+                          const isMasterAktivasi = (woTaskType === 'aktivasi' || woTaskType === 'dismantle') && masterPetugasList.length > 0;
                           const isSelected = formData.petugas === ptg.nama;
                           const isSameStation = Boolean(internalData?.stasiun && ptg.stasiun && isStationMatch(ptg.stasiun, internalData.stasiun));
                           return (
@@ -3335,7 +3620,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                       </div>
                     )}
 
-                    {woTaskType !== 'aktivasi' && selectedPetugasObj && !selectedPetugasObj.chatId && !selectedPetugasObj.chat_id && (
+                    {woTaskType !== 'aktivasi' && woTaskType !== 'dismantle' && selectedPetugasObj && !selectedPetugasObj.chatId && !selectedPetugasObj.chat_id && (
                       <div className="mt-2 p-2.5 bg-amber-50 border border-amber-200/80 rounded-xl flex items-start gap-2 text-xs text-amber-900 animate-fade">
                         <Icon name="alert-triangle" size={15} className="text-amber-600 shrink-0 mt-0.5" />
                         <div className="leading-snug">
@@ -3493,122 +3778,129 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                     </>
                   )}
 
+                  {/* SINKRONISASI PENUGASAN IKR KE STARLITE PARTNER API (UNTUK AKTIVASI & DISMANTLE) */}
+                  {(woTaskType === 'aktivasi' || woTaskType === 'dismantle') && (
+                    <div className={`rounded-xl border px-3 py-2.5 text-xs ${
+                      starliteInstallWo && !starliteInstallWo.isClosed
+                        ? 'bg-blue-50/60 border-blue-200'
+                        : starliteInstallWo?.isDone
+                          ? 'bg-emerald-50/60 border-emerald-200'
+                          : starliteWoError
+                            ? 'bg-rose-50/60 border-rose-200'
+                            : 'bg-slate-50/80 border-slate-200'
+                    }`}>
+                      {loadingStarliteInstallWo ? (
+                        <div className="flex items-center justify-between gap-2 text-slate-500">
+                          <span className="inline-flex items-center gap-1.5 font-medium">
+                            <Icon name="link" size={13} className="text-slate-400" />
+                            Mengecek WO Starlite...
+                          </span>
+                        </div>
+                      ) : starliteInstallWo && !starliteInstallWo.isClosed ? (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <Icon name="link" size={13} className="text-blue-600 shrink-0" />
+                              <span className="font-bold text-slate-700 whitespace-nowrap">Starlite WO</span>
+                              <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 font-mono text-[10px] font-bold truncate">
+                                {starliteInstallWo.ticketNumber}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setShowManualStarlitePicker((v) => !v)}
+                              className="text-[11px] font-bold text-blue-600 hover:text-blue-800 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              {showManualStarlitePicker ? 'Tutup' : (selectedStarliteIkrName ? 'Ubah' : 'Pilih Akun')}
+                            </button>
+                          </div>
+
+                          <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-[11px] text-slate-600">
+                            <span className="whitespace-nowrap">Tugaskan ke akun IKR:</span>
+                            {selectedStarliteIkrName ? (
+                              <strong className="text-slate-800 break-words">{selectedStarliteIkrName}</strong>
+                            ) : (
+                              <span className="text-amber-700 font-semibold">
+                                {formData.petugas ? 'Belum cocok (pilih manual)' : 'Belum ditugaskan'}
+                              </span>
+                            )}
+                          </div>
+
+                          {showManualStarlitePicker && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1.5 border-t border-blue-200/70">
+                              <select
+                                value={selectedStarlitePartnerId}
+                                onChange={async (e) => {
+                                  const nextPid = e.target.value;
+                                  setSelectedStarlitePartnerId(nextPid);
+                                  setSelectedStarliteIkrId('');
+                                  await loadStarliteTechsForAktivasi(nextPid);
+                                }}
+                                disabled={isSaving || loadingStarliteTechs}
+                                className="w-full px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500 text-slate-700"
+                              >
+                                <option value="">Semua Mitra ({starlitePartners.length})</option>
+                                {starlitePartners.map((p) => (
+                                  <option key={p.id} value={String(p.id)}>{p.name}</option>
+                                ))}
+                              </select>
+                              <select
+                                value={selectedStarliteIkrId}
+                                onChange={(e) => setSelectedStarliteIkrId(e.target.value)}
+                                disabled={isSaving || loadingStarliteTechs}
+                                className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500 text-slate-800"
+                              >
+                                <option value="">
+                                  {loadingStarliteTechs ? 'Memuat teknisi...' : '-- Pilih Akun IKR --'}
+                                </option>
+                                {(starliteIkrTechs.length > 0 ? starliteIkrTechs : allStarliteIkrTechs).map((t) => (
+                                  <option key={t.id} value={String(t.id)}>{t.name}</option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+                        </div>
+                      ) : starliteInstallWo?.isDone ? (
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-800">
+                          <span className="inline-flex items-center gap-1.5 font-semibold truncate">
+                            <Icon name="check-circle" size={13} className="text-emerald-600 shrink-0" />
+                            Starlite WO {starliteInstallWo.ticketNumber} · Selesai
+                          </span>
+                          <strong className="shrink-0">{starliteInstallWo.ikrName || '-'}</strong>
+                        </div>
+                      ) : starliteWoError ? (
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-rose-700">
+                          <span className="truncate">{starliteWoError}</span>
+                          <button
+                            type="button"
+                            onClick={() => setStarliteReloadKey((k) => k + 1)}
+                            className="font-bold underline shrink-0 cursor-pointer"
+                          >
+                            Coba Lagi
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                          <span>
+                            {woTaskType === 'dismantle'
+                              ? 'WO Dismantle di Starlite belum terbit untuk pelanggan ini.'
+                              : 'WO Starlite belum terbit (menunggu pembayaran pertama)'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setStarliteReloadKey((k) => k + 1)}
+                            className="font-semibold text-slate-600 hover:text-slate-800 underline shrink-0 cursor-pointer"
+                          >
+                            Cek Ulang
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {/* FORM KHUSUS WO AKTIVASI / IKR */}
                   {woTaskType === 'aktivasi' && (
                     <>
-                      {/* SINKRONISASI PENUGASAN IKR KE STARLITE PARTNER API (COMPACT AUTO-MATCH) */}
-                      <div className={`rounded-xl border px-3 py-2.5 text-xs ${
-                        starliteInstallWo && !starliteInstallWo.isClosed
-                          ? 'bg-blue-50/60 border-blue-200'
-                          : starliteInstallWo?.isDone
-                            ? 'bg-emerald-50/60 border-emerald-200'
-                            : starliteWoError
-                              ? 'bg-rose-50/60 border-rose-200'
-                              : 'bg-slate-50/80 border-slate-200'
-                      }`}>
-                        {loadingStarliteInstallWo ? (
-                          <div className="flex items-center justify-between gap-2 text-slate-500">
-                            <span className="inline-flex items-center gap-1.5 font-medium">
-                              <Icon name="link" size={13} className="text-slate-400" />
-                              Mengecek WO Starlite...
-                            </span>
-                          </div>
-                        ) : starliteInstallWo && !starliteInstallWo.isClosed ? (
-                          <div className="space-y-2">
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <Icon name="link" size={13} className="text-blue-600 shrink-0" />
-                                <span className="font-bold text-slate-700 whitespace-nowrap">Starlite WO</span>
-                                <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 font-mono text-[10px] font-bold truncate">
-                                  {starliteInstallWo.ticketNumber}
-                                </span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => setShowManualStarlitePicker((v) => !v)}
-                                className="text-[11px] font-bold text-blue-600 hover:text-blue-800 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
-                              >
-                                {showManualStarlitePicker ? 'Tutup' : (selectedStarliteIkrName ? 'Ubah' : 'Pilih Akun')}
-                              </button>
-                            </div>
-
-                            <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-[11px] text-slate-600">
-                              <span className="whitespace-nowrap">Tugaskan ke akun IKR:</span>
-                              {selectedStarliteIkrName ? (
-                                <strong className="text-slate-800 break-words">{selectedStarliteIkrName}</strong>
-                              ) : (
-                                <span className="text-amber-700 font-semibold">
-                                  {formData.petugas ? 'Belum cocok (pilih manual)' : 'Belum ditugaskan'}
-                                </span>
-                              )}
-                            </div>
-
-                            {showManualStarlitePicker && (
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1.5 border-t border-blue-200/70">
-                                <select
-                                  value={selectedStarlitePartnerId}
-                                  onChange={async (e) => {
-                                    const nextPid = e.target.value;
-                                    setSelectedStarlitePartnerId(nextPid);
-                                    setSelectedStarliteIkrId('');
-                                    await loadStarliteTechsForAktivasi(nextPid);
-                                  }}
-                                  disabled={isSaving || loadingStarliteTechs}
-                                  className="w-full px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500 text-slate-700"
-                                >
-                                  <option value="">Semua Mitra ({starlitePartners.length})</option>
-                                  {starlitePartners.map((p) => (
-                                    <option key={p.id} value={String(p.id)}>{p.name}</option>
-                                  ))}
-                                </select>
-                                <select
-                                  value={selectedStarliteIkrId}
-                                  onChange={(e) => setSelectedStarliteIkrId(e.target.value)}
-                                  disabled={isSaving || loadingStarliteTechs}
-                                  className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500 text-slate-800"
-                                >
-                                  <option value="">
-                                    {loadingStarliteTechs ? 'Memuat teknisi...' : '-- Pilih Akun IKR --'}
-                                  </option>
-                                  {(starliteIkrTechs.length > 0 ? starliteIkrTechs : allStarliteIkrTechs).map((t) => (
-                                    <option key={t.id} value={String(t.id)}>{t.name}</option>
-                                  ))}
-                                </select>
-                              </div>
-                            )}
-                          </div>
-                        ) : starliteInstallWo?.isDone ? (
-                          <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-800">
-                            <span className="inline-flex items-center gap-1.5 font-semibold truncate">
-                              <Icon name="check-circle" size={13} className="text-emerald-600 shrink-0" />
-                              Starlite WO {starliteInstallWo.ticketNumber} · Selesai
-                            </span>
-                            <strong className="shrink-0">{starliteInstallWo.ikrName || '-'}</strong>
-                          </div>
-                        ) : starliteWoError ? (
-                          <div className="flex items-center justify-between gap-2 text-[11px] text-rose-700">
-                            <span className="truncate">{starliteWoError}</span>
-                            <button
-                              type="button"
-                              onClick={() => setStarliteReloadKey((k) => k + 1)}
-                              className="font-bold underline shrink-0 cursor-pointer"
-                            >
-                              Coba Lagi
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
-                            <span>WO Starlite belum terbit (menunggu pembayaran pertama)</span>
-                            <button
-                              type="button"
-                              onClick={() => setStarliteReloadKey((k) => k + 1)}
-                              className="font-semibold text-slate-600 hover:text-slate-800 underline shrink-0 cursor-pointer"
-                            >
-                              Cek Ulang
-                            </button>
-                          </div>
-                        )}
-                      </div>
 
                       <div>
                         <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">

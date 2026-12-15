@@ -316,7 +316,6 @@ async function runNewCustomerSync(supabase: any, starliteHeaders: Record<string,
 
   let insertedCount = 0;
   let updatedWaitingCount = 0;
-  let reactivatedFromWaitingCount = 0;
 
   if (toInsert.length > 0) {
     const { error: insErr } = await supabase
@@ -334,58 +333,15 @@ async function runNewCustomerSync(supabase: any, starliteHeaders: Record<string,
     if (!updErr) updatedWaitingCount++;
   }
 
-  // Cek halaman 1 /customer/active per stasiun untuk WAITING yang langsung aktif
-  const stationActiveResults = await Promise.allSettled(
-    stationEntries.map(async ([stationName, partnerId]) => {
-      const json = await fetchJsonWithTimeout(
-        `${STARLITE_BASE}/customer/active?page=1&page_size=10&sales_partner_id=${partnerId}`,
-        starliteHeaders
-      );
-      return { stationName, items: Array.isArray(json?.data) ? json.data : [] };
-    })
-  );
-
-  for (const settled of stationActiveResults) {
-    if (settled.status !== 'fulfilled') continue;
-    for (const item of settled.value.items) {
-      const rawId = item?.customer_id && typeof item.customer_id === 'string'
-        ? item.customer_id
-        : item?.customer_id?.customer_id;
-      const idPelanggan = String(rawId || '').trim();
-      if (!idPelanggan) continue;
-      const prev = nonActiveMap.get(idPelanggan.toUpperCase());
-      if (!prev) continue;
-      const prevAkt = String(prev.status_aktivasi || '').trim().toUpperCase();
-      if (prevAkt === 'SUSPEND' || prevAkt.includes('DISMANTLE')) continue;
-
-      const { expire_date_bill: expBill, sn_ont_extra: snExtra, ...billingDevice } = extractPartnerBillingAndDevice(item);
-      const snOnt = extractSnOnt(item) || snExtra || null;
-      const { odp, portOdp } = extractOdpInfo(item);
-
-      const patchPayload: Record<string, any> = {
-        status_ikr: 'Sudah',
-        status_aktivasi: 'Sudah',
-        ...billingDevice,
-        ...(expBill ? { tanggal_berakhir: expBill } : {}),
-        ...(snOnt ? { sn_ont: snOnt } : {}),
-        ...(odp ? { odp } : {}),
-        ...(portOdp ? { port_odp: portOdp } : {}),
-        updated_at: new Date().toISOString(),
-      };
-
-      const { error: actErr } = await supabase
-        .from('data_pelanggan')
-        .update(patchPayload)
-        .eq('id_pelanggan', idPelanggan);
-      if (!actErr) reactivatedFromWaitingCount++;
-    }
-  }
+  // CATATAN OPERASIONAL:
+  // Sengaja TIDAK mengubah status WAITING -> Sudah (AKTIF) dari /customer/active di cron ini,
+  // agar pelanggan yang baru diaktivasi tetap menunggu reporting manual teknisi via OpsTracker Mobile
+  // (pengisian ODP, Port, SN ONT, Precon, dan foto evidence) sebelum berubah status menjadi AKTIF.
 
   return {
     mode: 'new',
     insertedCount,
     updatedWaitingCount,
-    activatedWaitingCount: reactivatedFromWaitingCount,
   };
 }
 

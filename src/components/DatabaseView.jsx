@@ -2479,6 +2479,15 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
               const candidates = [item.tanggalRegistrasi, item.createdAt].filter(Boolean);
               for (const c of candidates) {
                 const str = String(c).trim();
+                // Jika format ISO memiliki zona waktu eksplisit (mis. ...Z atau +00:00 / +07:00 dari Supabase),
+                // gunakan new Date(str) langsung agar tidak salah baca UTC sebagai waktu lokal WIB (selisih 7 jam).
+                if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(str)) {
+                  const dtIso = new Date(str);
+                  if (!isNaN(dtIso.getTime())) {
+                    rawDateObj = dtIso;
+                    break;
+                  }
+                }
                 const mDmy = str.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})(?:[\sT]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
                 if (mDmy) {
                   const [, d, mo, y, h = 0, mi = 0, sec = 0] = mDmy;
@@ -3119,6 +3128,15 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                   const candidates = [item.tanggalRegistrasi, item.createdAt].filter(Boolean);
                   for (const c of candidates) {
                     const str = String(c).trim();
+                    // Jika format ISO memiliki zona waktu eksplisit (mis. ...Z atau +00:00 / +07:00 dari Supabase),
+                    // gunakan new Date(str) langsung agar tidak salah baca UTC sebagai waktu lokal WIB (selisih 7 jam).
+                    if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(str)) {
+                      const dtIso = new Date(str);
+                      if (!isNaN(dtIso.getTime())) {
+                        rawDateObj = dtIso;
+                        break;
+                      }
+                    }
                     const mDmy = str.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})(?:[\sT]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
                     if (mDmy) {
                       const [, d, mo, y, h = 0, mi = 0, sec = 0] = mDmy;

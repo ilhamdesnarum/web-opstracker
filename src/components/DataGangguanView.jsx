@@ -244,7 +244,7 @@ export default function DataGangguanView({
               if (targetVisit && targetVisit.id) {
                 try {
                   await supabase.from('log_visit')
-                    .update({ no_wo: pt.ticketNumber, tipe_visit: 'WO_VISIT' })
+                    .update({ no_wo: pt.ticketNumber, tipe_visit: pt.tipeVisitCode || 'WO_VISIT' })
                     .eq('id', targetVisit.id);
                 } catch (_e) { }
               }
@@ -338,7 +338,7 @@ export default function DataGangguanView({
       });
     }
 
-    // 2. Mapping jenis keluhan
+    // 2. Mapping jenis keluhan (termasuk Rebinding ONT & Ganti / Replacement ONT)
     let matchedKeluhan = 'Tindak Lanjut Visit Teknisi';
     const rawCategory = (
       (partnerTicket.problemCategory || '') + ' ' +
@@ -347,7 +347,11 @@ export default function DataGangguanView({
       (partnerTicket.notes || '')
     ).toLowerCase();
 
-    if (rawCategory.includes('los') || rawCategory.includes('merah')) {
+    if (partnerTicket.taskType === 'rebinding' || rawCategory.includes('rebinding') || rawCategory.includes('binding ulang')) {
+      matchedKeluhan = 'Binding Ulang ONT';
+    } else if (partnerTicket.taskType === 'reinstallation' || rawCategory.includes('reinstallation') || rawCategory.includes('replacement') || rawCategory.includes('ganti ont')) {
+      matchedKeluhan = 'Ganti / Replacement ONT';
+    } else if (rawCategory.includes('los') || rawCategory.includes('merah')) {
       matchedKeluhan = 'Modem LOS / Nyala Merah';
     } else if (rawCategory.includes('mati') || rawCategory.includes('no internet') || rawCategory.includes('tidak ada internet')) {
       matchedKeluhan = 'Tidak Ada Internet';
@@ -355,7 +359,7 @@ export default function DataGangguanView({
       matchedKeluhan = 'Koneksi Putus-Putus / Lambat';
     } else if (rawCategory.includes('kabel') || rawCategory.includes('jatuh')) {
       matchedKeluhan = 'Kabel Putus / Jatuh';
-    } else if (rawCategory.includes('ganti ont') || rawCategory.includes('modem rusak') || rawCategory.includes('perangkat')) {
+    } else if (rawCategory.includes('modem rusak') || rawCategory.includes('perangkat')) {
       matchedKeluhan = 'Perangkat Mati / Modem Rusak';
     }
 
@@ -403,7 +407,7 @@ export default function DataGangguanView({
     setNewTicketPetugasSearch('');
     setNewTicketSearch('');
     setNewTicketNoWo(partnerTicket.ticketNumber || '');
-    setNewTicketTipeVisit('WO_VISIT');
+    setNewTicketTipeVisit(partnerTicket.tipeVisitCode || 'WO_VISIT');
     setNewTicketPartnerVisit(partnerTicket);
     setSelectedNewTicketStarliteIkrId(partnerTicket.ikrId ? String(partnerTicket.ikrId) : '');
     setShowManualVisitStarlitePicker(false);
@@ -667,6 +671,8 @@ export default function DataGangguanView({
     "Koneksi Putus-Putus / Lambat",
     "Kabel Putus / Jatuh",
     "Perangkat Mati / Modem Rusak",
+    "Ganti / Replacement ONT",
+    "Binding Ulang ONT",
     "Tindak Lanjut Visit Teknisi",
     "Lainnya"
   ];
@@ -1089,8 +1095,15 @@ export default function DataGangguanView({
       const canAttachPartnerWo = Boolean(partnerTicket && !item.noWo && !item.no_wo && (isItemOpen || isSamePartnerDay));
 
       const resolvedNoWo = item.noWo || item.no_wo || (canAttachPartnerWo ? partnerTicket.ticketNumber : '');
-      const rawTipe = item.tipeVisit || item.tipe_visit || '';
-      const resolvedTipeVisit = (resolvedNoWo || String(rawTipe).toUpperCase().includes('WO')) ? 'WO_VISIT' : (rawTipe || 'PROAKTIF');
+      const rawTipe = String(item.tipeVisit || item.tipe_visit || '').trim();
+      const rawTipeUpper = rawTipe.toUpperCase();
+      const resolvedTipeVisit = rawTipeUpper === 'WO_REBINDING' || rawTipeUpper === 'WO_REPLACEMENT'
+        ? rawTipeUpper
+        : (canAttachPartnerWo && partnerTicket?.tipeVisitCode)
+          ? partnerTicket.tipeVisitCode
+          : (resolvedNoWo || rawTipeUpper.includes('WO'))
+            ? 'WO_VISIT'
+            : (rawTipe || 'PROAKTIF');
 
       const resolvedStation = normalizeStationName(item.stasiun || customer?.stasiun || '');
 
@@ -2124,7 +2137,7 @@ export default function DataGangguanView({
                 )}
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
-                Sinkronisasi tiket kunjungan mitra untuk input dan penanganan cepat teknisi
+                Visit, Ganti ONT & Rebinding ONT Portal Mitra
                 {partnerLastSync && (
                   <span className="text-slate-400 ml-1.5 font-medium">
                     • Terakhir dicek {partnerLastSync.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })} WIB
@@ -2135,9 +2148,9 @@ export default function DataGangguanView({
           </div>
 
           {/* Action buttons & counters */}
-          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap justify-between sm:justify-end">
+          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap justify-between sm:justify-end shrink-0">
             {/* Quick filter pills */}
-            <div className="flex items-center p-0.5 bg-slate-100 rounded-xl border border-slate-200/60 text-xs font-bold">
+            <div className="flex items-center p-0.5 bg-slate-100 rounded-xl border border-slate-200/60 text-xs font-bold whitespace-nowrap">
               <button
                 type="button"
                 onClick={() => setPartnerFilterMode('need_input')}
@@ -2294,6 +2307,11 @@ export default function DataGangguanView({
                             {item.stationName && (
                               <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
                                 {item.stationName}
+                              </span>
+                            )}
+                            {item.taskLabel && item.taskType !== 'visit' && (
+                              <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${item.taskBadgeColor || 'bg-slate-100 text-slate-700 border-slate-200'}`}>
+                                {item.taskLabel}
                               </span>
                             )}
                           </div>
@@ -2634,15 +2652,30 @@ export default function DataGangguanView({
                     <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
                       {(() => {
                         const woNum = item.noWo || item.no_wo || '';
-                        const isWo = Boolean(woNum) || String(item.tipeVisit || item.tipe_visit || '').toUpperCase().includes('WO');
-                        return isWo ? (
-                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[8.5px] font-bold font-mono bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
-                            {woNum ? `WO: ${woNum}` : 'WO'}
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[8.5px] font-bold font-mono uppercase bg-purple-50 text-purple-700 border border-purple-200 shrink-0">
-                            PROAKTIF
-                          </span>
+                        const tipeUpper = String(item.tipeVisit || item.tipe_visit || '').toUpperCase();
+                        const isWo = Boolean(woNum) || tipeUpper.includes('WO');
+                        return (
+                          <>
+                            {isWo ? (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[8.5px] font-bold font-mono bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
+                                {woNum ? `WO: ${woNum}` : 'WO'}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[8.5px] font-bold font-mono uppercase bg-purple-50 text-purple-700 border border-purple-200 shrink-0">
+                                PROAKTIF
+                              </span>
+                            )}
+                            {tipeUpper === 'WO_REBINDING' && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[8.5px] font-bold bg-teal-50 text-teal-700 border border-teal-200 shrink-0">
+                                Rebinding ONT
+                              </span>
+                            )}
+                            {tipeUpper === 'WO_REPLACEMENT' && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[8.5px] font-bold bg-violet-50 text-violet-700 border border-violet-200 shrink-0">
+                                Ganti ONT
+                              </span>
+                            )}
+                          </>
                         );
                       })()}
                     </div>
@@ -2836,15 +2869,30 @@ export default function DataGangguanView({
                         </span>
                         {(() => {
                           const woNum = item.noWo || item.no_wo || '';
-                          const isWo = Boolean(woNum) || String(item.tipeVisit || item.tipe_visit || '').toUpperCase().includes('WO');
-                          return isWo ? (
-                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-semibold tabular-nums bg-blue-50 text-blue-700 border border-blue-200/80">
-                              {woNum ? `WO: ${woNum}` : 'WO'}
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-semibold uppercase tracking-wide bg-purple-50 text-purple-700 border border-purple-200/80">
-                              PROAKTIF
-                            </span>
+                          const tipeUpper = String(item.tipeVisit || item.tipe_visit || '').toUpperCase();
+                          const isWo = Boolean(woNum) || tipeUpper.includes('WO');
+                          return (
+                            <>
+                              {isWo ? (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-semibold tabular-nums bg-blue-50 text-blue-700 border border-blue-200/80">
+                                  {woNum ? `WO: ${woNum}` : 'WO'}
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-semibold uppercase tracking-wide bg-purple-50 text-purple-700 border border-purple-200/80">
+                                  PROAKTIF
+                                </span>
+                              )}
+                              {tipeUpper === 'WO_REBINDING' && (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-teal-50 text-teal-700 border border-teal-200/80">
+                                  Rebinding ONT
+                                </span>
+                              )}
+                              {tipeUpper === 'WO_REPLACEMENT' && (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-violet-50 text-violet-700 border border-violet-200/80">
+                                  Ganti ONT
+                                </span>
+                              )}
+                            </>
                           );
                         })()}
                       </div>
