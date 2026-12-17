@@ -15,6 +15,7 @@ import {
 import { supabase } from '../supabaseClient';
 import { logActivity } from '../services/activityLogService';
 import { cleanOdpStr, isStationMatch } from '../utils';
+import { fetchProjectHubProjects, matchOpsPoToProjectHub } from '../services/projectHubService';
 
 const DEFAULT_STATIONS = [
   'Alastua',
@@ -36,6 +37,7 @@ export const ManagePoFormModal = ({
   initialStation = '',
   poToEdit = null, // If null -> Add mode. If provided -> Edit mode.
   odpData = [],
+  projectHubMap = null,
   onSuccess
 }) => {
   const isEdit = Boolean(poToEdit);
@@ -53,6 +55,9 @@ export const ManagePoFormModal = ({
   });
 
   const [isAutoRfs, setIsAutoRfs] = useState(true);
+  const [phProjectsLocal, setPhProjectsLocal] = useState([]);
+  const [phLoading, setPhLoading] = useState(false);
+  const [showPhLogs, setShowPhLogs] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -125,7 +130,44 @@ export const ManagePoFormModal = ({
     }
     setErrorMessage('');
     setShowConfirmDelete(false);
+    setShowPhLogs(false);
   }, [poToEdit, initialStation, isOpen]);
+
+  // Ambil data ProjectHub jika belum tersedia lewat props
+  useEffect(() => {
+    if (!isOpen) return;
+    if (projectHubMap && Object.keys(projectHubMap).length > 0) return;
+    let cancelled = false;
+    setPhLoading(true);
+    fetchProjectHubProjects(false)
+      .then(res => {
+        if (!cancelled && res?.success) {
+          setPhProjectsLocal(res.projects || []);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setPhLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [isOpen, projectHubMap]);
+
+  const matchedPhPo = useMemo(() => {
+    const poNum = String(formData.noPoRelease || poToEdit?.noPoRelease || '').trim();
+    const poKey = poToEdit?.id || poNum || `${formData.stasiun}_${formData.tahapPembangunan}_${poNum}`;
+    if (projectHubMap) {
+      if (poKey && projectHubMap[poKey]) return projectHubMap[poKey];
+      if (poNum && projectHubMap[poNum]) return projectHubMap[poNum];
+    }
+    if (phProjectsLocal.length > 0) {
+      return matchOpsPoToProjectHub({
+        stasiun: formData.stasiun,
+        noPoRelease: formData.noPoRelease,
+        tahapPembangunan: formData.tahapPembangunan
+      }, phProjectsLocal);
+    }
+    return null;
+  }, [projectHubMap, phProjectsLocal, poToEdit, formData.noPoRelease, formData.stasiun, formData.tahapPembangunan]);
 
   // Sinkronkan HP RFS otomatis dari total kapasitas ODP terdaftar (jika ada ODP yang cocok dan mode Auto ODP aktif)
   useEffect(() => {
@@ -426,48 +468,72 @@ export const ManagePoFormModal = ({
               </span>
             </div>
             <div className="grid grid-cols-2 gap-3 pt-1 items-start">
-              {formData.segmen === 'Reguler' && (
-                <div>
-                  <div className="min-h-[22px] flex items-center mb-1">
-                    <label className="block text-[10px] font-bold text-slate-500 uppercase">HP Reguler</label>
+              {(() => {
+                const segField = formData.segmen === 'Percepatan' ? 'hpPercepatan' : 'hpReguler';
+                const segValue = formData[segField];
+                const segStyle = formData.segmen === 'Percepatan'
+                  ? { label: 'HP Percepatan', labelCls: 'text-purple-700', inputCls: 'bg-white border-slate-200 focus:ring-purple-500/20 focus:border-purple-500' }
+                  : formData.segmen === 'Innercity'
+                    ? { label: 'HP Innercity', labelCls: 'text-amber-700', inputCls: 'bg-white border-amber-200 focus:ring-amber-500/20 focus:border-amber-500' }
+                    : { label: 'HP Reguler', labelCls: 'text-slate-500', inputCls: 'bg-white border-slate-200 focus:ring-blue-500/20 focus:border-blue-500' };
+
+                const phAktual = matchedPhPo ? Number(matchedPhPo.hp_aktual || 0) : 0;
+                const phOdp = matchedPhPo ? Number(matchedPhPo.total_odp || 0) : 0;
+                const isSyncedPh = phAktual > 0 && Number(segValue || 0) === phAktual;
+
+                return (
+                  <div>
+                    <div className="min-h-[22px] flex items-center justify-between gap-1.5 mb-1">
+                      <label className={`block text-[10px] font-bold uppercase ${segStyle.labelCls}`}>
+                        {segStyle.label}
+                      </label>
+                      {matchedPhPo && phAktual > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleChange(segField, phAktual)}
+                          className={`px-1.5 py-0.5 rounded text-[9px] font-bold border transition-colors cursor-pointer ${
+                            isSyncedPh
+                              ? 'bg-indigo-100 text-indigo-700 border-indigo-200'
+                              : 'bg-white text-indigo-600 border-indigo-200 hover:bg-indigo-50'
+                          }`}
+                          title={`Sinkronkan ${segStyle.label} dari ProjectHub (${phOdp} ODP × 8 = ${phAktual} HP)`}
+                        >
+                          {isSyncedPh
+                            ? `✓ ProjectHub (${phOdp} ODP)`
+                            : `Sync PH: ${phAktual.toLocaleString('id-ID')}`}
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="number"
+                      min="0"
+                      value={segValue}
+                      onChange={(e) => handleChange(segField, e.target.value)}
+                      className={`w-full px-3 py-2 border rounded-lg text-xs sm:text-sm font-bold text-slate-800 outline-none focus:ring-2 transition-all ${segStyle.inputCls}`}
+                    />
+                    {phLoading ? (
+                      <p className="text-[10px] text-slate-400 mt-1">Memuat HP Aktual ProjectHub...</p>
+                    ) : matchedPhPo ? (
+                      <div className="mt-1 space-y-1">
+                        <p className="text-[10px] text-indigo-700 font-medium leading-tight">
+                          ProjectHub: <span className="font-bold">{phOdp} ODP</span> terpasang ={' '}
+                          <span className="font-bold">{phAktual.toLocaleString('id-ID')} HP</span>
+                          {matchedPhPo.target_hp > 0 ? ` • Target PO: ${matchedPhPo.target_hp.toLocaleString('id-ID')}` : ''}
+                        </p>
+                        {matchedPhPo.odp_logs && matchedPhPo.odp_logs.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setShowPhLogs(prev => !prev)}
+                            className="text-[10px] font-bold text-indigo-600 hover:text-indigo-800 underline cursor-pointer"
+                          >
+                            {showPhLogs ? 'Tutup rincian log subcon' : `Lihat log subcon (${matchedPhPo.odp_logs.length} laporan)`}
+                          </button>
+                        )}
+                      </div>
+                    ) : null}
                   </div>
-                  <input
-                    type="number"
-                    min="0"
-                    value={formData.hpReguler}
-                    onChange={(e) => handleChange('hpReguler', e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs sm:text-sm font-bold text-slate-800 outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
-                  />
-                </div>
-              )}
-              {formData.segmen === 'Percepatan' && (
-                <div>
-                  <div className="min-h-[22px] flex items-center mb-1">
-                    <label className="block text-[10px] font-bold text-purple-700 uppercase">HP Percepatan</label>
-                  </div>
-                  <input
-                    type="number"
-                    min="0"
-                    value={formData.hpPercepatan}
-                    onChange={(e) => handleChange('hpPercepatan', e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs sm:text-sm font-bold text-slate-800 outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 transition-all"
-                  />
-                </div>
-              )}
-              {formData.segmen === 'Innercity' && (
-                <div>
-                  <div className="min-h-[22px] flex items-center mb-1">
-                    <label className="block text-[10px] font-bold text-amber-700 uppercase">HP Innercity</label>
-                  </div>
-                  <input
-                    type="number"
-                    min="0"
-                    value={formData.hpReguler}
-                    onChange={(e) => handleChange('hpReguler', e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-amber-200 rounded-lg text-xs sm:text-sm font-bold text-slate-800 outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 transition-all"
-                  />
-                </div>
-              )}
+                );
+              })()}
               <div>
                 <div className="min-h-[22px] flex items-center justify-between gap-1.5 mb-1">
                   <label className="block text-[10px] font-bold text-slate-500 uppercase">HP RFS</label>
@@ -515,6 +581,38 @@ export const ManagePoFormModal = ({
                 ) : null}
               </div>
             </div>
+            {showPhLogs && matchedPhPo?.odp_logs?.length > 0 && (
+              <div className="mt-2 pt-2 border-t border-slate-200/80">
+                <div className="flex items-center justify-between text-[10px] font-bold text-slate-600 mb-1.5">
+                  <span>Riwayat ODP Terpasang ({matchedPhPo.id_proyek})</span>
+                  <span>Total: {matchedPhPo.odp_from_reports} ODP ({matchedPhPo.auto_hp_aktual.toLocaleString('id-ID')} HP)</span>
+                </div>
+                <div className="max-h-36 overflow-y-auto rounded-lg border border-slate-200 bg-white">
+                  <table className="w-full text-left text-[10px]">
+                    <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
+                      <tr>
+                        <th className="px-2 py-1">Tanggal</th>
+                        <th className="px-2 py-1">Subcon</th>
+                        <th className="px-2 py-1">BOQ</th>
+                        <th className="px-2 py-1 text-right">ODP</th>
+                        <th className="px-2 py-1 text-right">HP</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {matchedPhPo.odp_logs.map((lg, lIdx) => (
+                        <tr key={lg.id || lIdx} className="hover:bg-indigo-50/40">
+                          <td className="px-2 py-1 font-mono text-slate-600">{lg.report_date}</td>
+                          <td className="px-2 py-1 font-semibold text-slate-800">{lg.subcon}</td>
+                          <td className="px-2 py-1 font-mono text-slate-500">{lg.id_boq}</td>
+                          <td className="px-2 py-1 text-right font-bold text-indigo-700">{lg.qty_odp}</td>
+                          <td className="px-2 py-1 text-right font-bold text-slate-800">{lg.hp_aktual}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Info Dinamis */}

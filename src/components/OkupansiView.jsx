@@ -236,11 +236,82 @@ export function OkupansiView({ data, setData }) {
       });
 
       const BATCH_SIZE = 100;
+      const savedDbRows = [];
       for (let i = 0; i < records.length; i += BATCH_SIZE) {
         const batch = records.slice(i, i + BATCH_SIZE);
-        const { error } = await supabase.from('odp').upsert(batch, { onConflict: 'kode_odp' });
+        const { data: upsertedRows, error } = await supabase
+          .from('odp')
+          .upsert(batch, { onConflict: 'kode_odp' })
+          .select();
         if (error) throw error;
+        if (Array.isArray(upsertedRows) && upsertedRows.length > 0) {
+          savedDbRows.push(...upsertedRows);
+        } else {
+          savedDbRows.push(...batch);
+        }
       }
+
+      // Perbarui state lokal & cache secara langsung tanpa reload halaman agar modal Kelola ODP tetap terbuka
+      if (typeof setData === 'function') {
+        setData(prev => {
+          const currentList = Array.isArray(prev.odpData) ? [...prev.odpData] : [];
+          const indexByCode = new Map();
+          const indexById = new Map();
+
+          currentList.forEach((o, idx) => {
+            const codeKey = cleanOdpStr(o.kodeOdp || o.kode_odp || o.label || '').toUpperCase();
+            if (codeKey) indexByCode.set(codeKey, idx);
+            if (o.id !== undefined && o.id !== null) indexById.set(String(o.id), idx);
+          });
+
+          savedDbRows.forEach(row => {
+            const kOdp = row.kode_odp || row.kodeOdp || row.label || '';
+            const kOdc = row.kode_odc || row.kodeOdc || '';
+            const normalizedItem = {
+              id: row.id ?? null,
+              label: row.label || kOdp,
+              latitude: row.latitude ?? '',
+              longitude: row.longitude ?? '',
+              portTerpakai: Number(row.port_terpakai ?? row.portTerpakai ?? 0) || 0,
+              port_terpakai: Number(row.port_terpakai ?? row.portTerpakai ?? 0) || 0,
+              tahapPembangunan: row.tahap_pembangunan || row.tahapPembangunan || '',
+              tahap_pembangunan: row.tahap_pembangunan || row.tahapPembangunan || '',
+              kapasitas: Number(row.kapasitas) || 8,
+              kodeOdp: kOdp,
+              kode_odp: kOdp,
+              kodeOdc: kOdc,
+              kode_odc: kOdc,
+              stasiun: row.stasiun || ''
+            };
+
+            const codeKey = cleanOdpStr(kOdp).toUpperCase();
+            const existingIdx = (codeKey && indexByCode.has(codeKey))
+              ? indexByCode.get(codeKey)
+              : (row.id !== undefined && row.id !== null && indexById.has(String(row.id)) ? indexById.get(String(row.id)) : -1);
+
+            if (existingIdx !== -1) {
+              currentList[existingIdx] = { ...currentList[existingIdx], ...normalizedItem };
+            } else {
+              const newIdx = currentList.length;
+              currentList.push(normalizedItem);
+              if (codeKey) indexByCode.set(codeKey, newIdx);
+              if (normalizedItem.id !== null) indexById.set(String(normalizedItem.id), newIdx);
+            }
+          });
+
+          setCachedData('otas_odp_cache_v5', currentList);
+          return { ...prev, odpData: currentList };
+        });
+      }
+
+      try {
+        logActivity({
+          module: 'ODP Coverage',
+          action: 'UPLOAD_ODP',
+          description: `Menambahkan/memperbarui ${records.length} data ODP (${records[0]?.stasiun || '-'} - ${records[0]?.tahap_pembangunan || '-'})`,
+          metadata: { count: records.length, stasiun: records[0]?.stasiun || null, tahap: records[0]?.tahap_pembangunan || null }
+        });
+      } catch (_logErr) {}
 
       setIsUploadSuccess(true);
       setSyncToast({
@@ -251,14 +322,16 @@ export function OkupansiView({ data, setData }) {
       setTimeout(() => {
         setIsUploadSuccess(false);
         setParsedExcelData([]);
-        setInputTahap('');
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        setInputTahap(manageTahapFilter || '');
         setIsNewTahap(false);
         setIsManualNewTahap(false);
         setManualNewTahapInput('');
         setManualOdpRows([{ kodeOdp: '', kodeOdc: '', kapasitas: 8, latitude: '', longitude: '', isOdcCustom: false }]);
-        setShowBulkModal(false);
-        window.location.reload();
-      }, 2000);
+      }, 1500);
+      setTimeout(() => {
+        setSyncToast(prev => prev.type === 'success' ? { ...prev, show: false } : prev);
+      }, 4000);
     } catch (error) {
       console.error("Upload ODP error:", error);
       const friendlyMsg = formatHumanErrorMessage(error, 'Gagal mengupload data');
@@ -2117,13 +2190,14 @@ export function OkupansiView({ data, setData }) {
                     setUploadDuplicateError(null);
                     setShowBulkModal(false);
                     setParsedExcelData([]);
+                    if (fileInputRef.current) fileInputRef.current.value = '';
                     setInputTahap(manageTahapFilter || '');
                     setIsNewTahap(false);
                   }}
                   disabled={isUploading}
                   className="px-4 py-2 text-xs sm:text-sm font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
                 >
-                  Batal
+                  Tutup
                 </button>
                 <button
                   type="button"

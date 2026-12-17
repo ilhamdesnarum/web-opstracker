@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Layers,
   TrendingUp,
@@ -20,7 +20,8 @@ import {
   CheckCircle2,
   AlertCircle,
   Clock,
-  XCircle
+  XCircle,
+  RefreshCw
 } from 'lucide-react';
 import { toProperCase, buildOdpLookupMap, isPoPercepatan, isPoInnercity, isInnercityCustomer, isPercepatanCustomer } from '../utils';
 import { matchCustomerToPo, cleanTahapStr } from './PoReleaseModal';
@@ -28,6 +29,7 @@ import { CustomerStatusDrilldownModal } from './CustomerStatusDrilldownModal';
 import { ManagePoFormModal } from './ManagePoFormModal';
 import { HomepassDetailModal } from './HomepassDetailModal';
 import { TakeUpRateDetailModal } from './TakeUpRateDetailModal';
+import { fetchProjectHubProjects, buildProjectHubPoMap } from '../services/projectHubService';
 
 // KONFIGURASI SEKTOR STASIUN
 const SECTOR_CONFIG = [
@@ -95,6 +97,34 @@ export const ExecutiveRolloutTracker = ({
 
   // Take-Up Rate & Potensi HC Detail Modal State
   const [isTakeUpModalOpen, setIsTakeUpModalOpen] = useState(false);
+
+  // ProjectHub HP Aktual Integration State
+  const [phProjects, setPhProjects] = useState([]);
+  const [isPhLoading, setIsPhLoading] = useState(false);
+  const [phError, setPhError] = useState('');
+
+  const loadProjectHubHpAktual = async (forceRefresh = false) => {
+    setIsPhLoading(true);
+    setPhError('');
+    try {
+      const res = await fetchProjectHubProjects(forceRefresh);
+      if (res?.success) {
+        setPhProjects(res.projects || []);
+      }
+    } catch (err) {
+      setPhError(err?.message || 'Gagal memuat ProjectHub');
+    } finally {
+      setIsPhLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadProjectHubHpAktual(false);
+  }, []);
+
+  const projectHubMap = useMemo(() => {
+    return buildProjectHubPoMap(detailPoData, phProjects);
+  }, [detailPoData, phProjects]);
 
   // Toggle Accordion
   const toggleStation = (stName) => {
@@ -863,12 +893,22 @@ export const ExecutiveRolloutTracker = ({
                   {/* --- INLINE ACCORDION BODY (PO RELEASE CARDS) --- */}
                   {isExpanded && (
                     <div className="px-5 py-4 bg-slate-50/90 border-t border-slate-100 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-1.5">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <Sparkles size={13} className="text-blue-600" />
                           <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-700">
                             Rincian PO Release ({stationPoList.length} PO)
                           </h4>
+                          <button
+                            type="button"
+                            onClick={() => loadProjectHubHpAktual(true)}
+                            disabled={isPhLoading}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition-colors cursor-pointer disabled:opacity-60"
+                            title={phError ? `ProjectHub error: ${phError}` : 'Segarkan data HP Aktual ODP subcon dari ProjectHub'}
+                          >
+                            <RefreshCw size={10} className={isPhLoading ? 'animate-spin' : ''} />
+                            <span>{isPhLoading ? 'Sync HP Aktual' : 'Sync ProjectHub'}</span>
+                          </button>
                         </div>
                         <span className="text-[10px] font-medium text-slate-400">
                           Klik angka status pada kartu PO untuk melihat rincian pelanggan aktual.
@@ -1673,6 +1713,7 @@ export const ExecutiveRolloutTracker = ({
         initialStation={manageStation}
         poToEdit={poToEdit}
         odpData={odpData}
+        projectHubMap={projectHubMap}
         onSuccess={onRefresh}
       />
 
@@ -1684,6 +1725,7 @@ export const ExecutiveRolloutTracker = ({
         detailPoData={detailPoData}
         totals={totals}
         totalRfs={totalRfs}
+        projectHubMap={projectHubMap}
       />
 
       {/* Take-Up Rate & Akumulasi Potensi HC Detail Modal */}

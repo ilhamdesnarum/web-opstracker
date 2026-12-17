@@ -22,6 +22,7 @@ export const HomepassDetailModal = ({
   detailPoData = [],
   totals = {},
   totalRfs = 0,
+  projectHubMap = null,
   onSelectStation
 }) => {
   // State
@@ -92,6 +93,19 @@ export const HomepassDetailModal = ({
       const rfs = pos.reduce((acc, p) => acc + Number(p.hp_rfs || p.hpRfs || 0), 0);
       const rfsRatio = totalHp > 0 ? (rfs / totalHp) * 100 : 0;
 
+      let phAktual = 0;
+      let phOdp = 0;
+      if (projectHubMap) {
+        pos.forEach(p => {
+          const pKey = p.id || p.noPoRelease || `${stName}_${p.tahapPembangunan || ''}_${p.noPoRelease || ''}`;
+          const ph = projectHubMap[pKey] || (p.noPoRelease ? projectHubMap[p.noPoRelease] : null);
+          if (ph) {
+            phAktual += Number(ph.hp_aktual || 0);
+            phOdp += Number(ph.total_odp || 0);
+          }
+        });
+      }
+
       return {
         stasiun: stName,
         pos,
@@ -101,10 +115,12 @@ export const HomepassDetailModal = ({
         hpInner,
         totalHp,
         rfs,
-        rfsRatio
+        rfsRatio,
+        phAktual,
+        phOdp
       };
     });
-  }, [dynamicStationData, stationPoMap]);
+  }, [dynamicStationData, stationPoMap, projectHubMap]);
 
   // Filtered Station Rows
   const filteredStationRows = useMemo(() => {
@@ -148,6 +164,8 @@ export const HomepassDetailModal = ({
       const rfs = Number(po.hp_rfs || po.hpRfs || 0);
       const rfsRatio = totalHp > 0 ? (rfs / totalHp) * 100 : 0;
       const tahap = po.tahapPembangunan || po.tahap_pembangunan || (isInner ? 'Innercity' : (isPerc ? 'Percepatan' : 'Reguler'));
+      const poKey = po.id || po.noPoRelease || `${po.stasiun || ''}_${po.tahapPembangunan || ''}_${po.noPoRelease || ''}`;
+      const ph = projectHubMap ? (projectHubMap[poKey] || (po.noPoRelease ? projectHubMap[po.noPoRelease] : null)) : null;
 
       return {
         ...po,
@@ -159,10 +177,13 @@ export const HomepassDetailModal = ({
         hpInner,
         totalHp,
         rfs,
-        rfsRatio
+        rfsRatio,
+        phAktual: ph ? Number(ph.hp_aktual || 0) : 0,
+        phOdp: ph ? Number(ph.total_odp || 0) : 0,
+        phTarget: ph ? Number(ph.target_hp || 0) : 0
       };
     });
-  }, [detailPoData]);
+  }, [detailPoData, projectHubMap]);
 
   // Filtered PO Rows
   const filteredPoRows = useMemo(() => {
@@ -201,9 +222,11 @@ export const HomepassDetailModal = ({
         hpPerc: acc.hpPerc + r.hpPerc,
         hpInner: acc.hpInner + r.hpInner,
         totalHp: acc.totalHp + r.totalHp,
-        rfs: acc.rfs + r.rfs
+        rfs: acc.rfs + r.rfs,
+        phAktual: acc.phAktual + r.phAktual,
+        phOdp: acc.phOdp + r.phOdp
       }),
-      { poCount: 0, hpReg: 0, hpPerc: 0, hpInner: 0, totalHp: 0, rfs: 0 }
+      { poCount: 0, hpReg: 0, hpPerc: 0, hpInner: 0, totalHp: 0, rfs: 0, phAktual: 0, phOdp: 0 }
     );
   }, [filteredStationRows]);
 
@@ -214,9 +237,11 @@ export const HomepassDetailModal = ({
         hpPerc: acc.hpPerc + r.hpPerc,
         hpInner: acc.hpInner + r.hpInner,
         totalHp: acc.totalHp + r.totalHp,
-        rfs: acc.rfs + r.rfs
+        rfs: acc.rfs + r.rfs,
+        phAktual: acc.phAktual + r.phAktual,
+        phOdp: acc.phOdp + r.phOdp
       }),
-      { hpReg: 0, hpPerc: 0, hpInner: 0, totalHp: 0, rfs: 0 }
+      { hpReg: 0, hpPerc: 0, hpInner: 0, totalHp: 0, rfs: 0, phAktual: 0, phOdp: 0 }
     );
   }, [filteredPoRows]);
 
@@ -464,6 +489,7 @@ export const HomepassDetailModal = ({
                     <th className="px-3.5 py-2.5 text-right bg-purple-50/40 text-purple-700">HP Percepatan</th>
                     <th className="px-3.5 py-2.5 text-right bg-amber-50/40 text-amber-700">HP Innercity</th>
                     <th className="px-3.5 py-2.5 text-right font-black text-slate-800">Total HP</th>
+                    <th className="px-3.5 py-2.5 text-right bg-indigo-50/50 text-indigo-700" title="HP Aktual terpasang subcon dari Desnarum ProjectHub (1 ODP = 8 HP)">Aktual (PH)</th>
                     <th className="px-3.5 py-2.5 text-right bg-emerald-50/50 text-emerald-700">Total RFS</th>
                     <th className="px-3.5 py-2.5 text-center">Kesiapan RFS</th>
                     <th className="px-3.5 py-2.5 text-center w-24">Aksi</th>
@@ -472,7 +498,7 @@ export const HomepassDetailModal = ({
                 <tbody className="divide-y divide-slate-100 text-slate-700 font-medium">
                   {filteredStationRows.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="py-12 text-center text-slate-400">
+                      <td colSpan={11} className="py-12 text-center text-slate-400">
                         <Building2 size={36} className="opacity-30 mx-auto mb-2" />
                         <p className="text-xs font-semibold text-slate-600">Tidak ada stasiun yang cocok dengan filter</p>
                       </td>
@@ -505,6 +531,16 @@ export const HomepassDetailModal = ({
                         </td>
                         <td className="px-3.5 py-2.5 text-right font-extrabold text-slate-900">
                           {row.totalHp.toLocaleString('id-ID')}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-bold text-indigo-700 bg-indigo-50/20">
+                          {row.phAktual > 0 ? (
+                            <div>
+                              <span>{row.phAktual.toLocaleString('id-ID')}</span>
+                              <span className="block text-[9px] font-semibold text-indigo-500">{row.phOdp} ODP</span>
+                            </div>
+                          ) : (
+                            <span className="text-slate-300 font-normal">-</span>
+                          )}
                         </td>
                         <td className="px-3.5 py-2.5 text-right font-black text-emerald-700 bg-emerald-50/20">
                           {row.rfs.toLocaleString('id-ID')}
@@ -561,6 +597,14 @@ export const HomepassDetailModal = ({
                       <td className="px-3.5 py-3 text-right text-slate-900 text-[13px]">
                         {activeStationTotals.totalHp.toLocaleString('id-ID')}
                       </td>
+                      <td className="px-3.5 py-3 text-right text-indigo-700 bg-indigo-50/30">
+                        <div>
+                          <span>{activeStationTotals.phAktual.toLocaleString('id-ID')}</span>
+                          {activeStationTotals.phOdp > 0 && (
+                            <span className="block text-[9px] font-semibold text-indigo-500">{activeStationTotals.phOdp} ODP</span>
+                          )}
+                        </div>
+                      </td>
                       <td className="px-3.5 py-3 text-right text-emerald-700 bg-emerald-50/30 text-[13px]">
                         {activeStationTotals.rfs.toLocaleString('id-ID')}
                       </td>
@@ -590,6 +634,7 @@ export const HomepassDetailModal = ({
                     <th className="px-3.5 py-2.5 text-right bg-purple-50/40 text-purple-700">HP Percepatan</th>
                     <th className="px-3.5 py-2.5 text-right bg-amber-50/40 text-amber-700">HP Innercity</th>
                     <th className="px-3.5 py-2.5 text-right font-black text-slate-800">Total HP</th>
+                    <th className="px-3.5 py-2.5 text-right bg-indigo-50/50 text-indigo-700" title="HP Aktual terpasang subcon dari Desnarum ProjectHub (1 ODP = 8 HP)">Aktual (PH)</th>
                     <th className="px-3.5 py-2.5 text-right bg-emerald-50/50 text-emerald-700">HP RFS</th>
                     <th className="px-3.5 py-2.5 text-center">Status RFS</th>
                   </tr>
@@ -597,7 +642,7 @@ export const HomepassDetailModal = ({
                 <tbody className="divide-y divide-slate-100 text-slate-700 font-medium">
                   {filteredPoRows.length === 0 ? (
                     <tr>
-                      <td colSpan={11} className="py-12 text-center text-slate-400">
+                      <td colSpan={12} className="py-12 text-center text-slate-400">
                         <FileText size={36} className="opacity-30 mx-auto mb-2" />
                         <p className="text-xs font-semibold text-slate-600">Tidak ada PO Release yang cocok dengan filter</p>
                       </td>
@@ -643,6 +688,16 @@ export const HomepassDetailModal = ({
                         <td className="px-3.5 py-2.5 text-right font-extrabold text-slate-900">
                           {po.totalHp.toLocaleString('id-ID')}
                         </td>
+                        <td className="px-3.5 py-2.5 text-right font-bold text-indigo-700 bg-indigo-50/20">
+                          {po.phAktual > 0 ? (
+                            <div>
+                              <span>{po.phAktual.toLocaleString('id-ID')}</span>
+                              <span className="block text-[9px] font-semibold text-indigo-500">{po.phOdp} ODP</span>
+                            </div>
+                          ) : (
+                            <span className="text-slate-300 font-normal">-</span>
+                          )}
+                        </td>
                         <td className="px-3.5 py-2.5 text-right font-black text-emerald-700 bg-emerald-50/20">
                           {po.rfs > 0 ? (
                             <span className="text-emerald-700 font-extrabold">
@@ -686,6 +741,14 @@ export const HomepassDetailModal = ({
                       </td>
                       <td className="px-3.5 py-3 text-right text-slate-900 text-[13px]">
                         {activePoTotals.totalHp.toLocaleString('id-ID')}
+                      </td>
+                      <td className="px-3.5 py-3 text-right text-indigo-700 bg-indigo-50/30">
+                        <div>
+                          <span>{activePoTotals.phAktual.toLocaleString('id-ID')}</span>
+                          {activePoTotals.phOdp > 0 && (
+                            <span className="block text-[9px] font-semibold text-indigo-500">{activePoTotals.phOdp} ODP</span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-3.5 py-3 text-right text-emerald-700 bg-emerald-50/30 text-[13px]">
                         {activePoTotals.rfs.toLocaleString('id-ID')}
