@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useDeferredValue } from 'react';
 import { toProperCase, getGlobalStatusStr } from '../utils';
+import { SUPABASE_URL, SUPABASE_KEY } from '../supabaseClient';
+import { logActivity } from '../services/activityLogService';
 import MasterKmlModal from './MasterKmlModal';
 
 import Icon from './Icon';
@@ -528,6 +530,66 @@ export default function CustomerMapView({ data, currentUser }) {
   const deferredFolderSearchQuery = useDeferredValue(folderSearchQuery);
   const [showOdpLayer, setShowOdpLayer] = useState(false);
   const [showMasterKmlModal, setShowMasterKmlModal] = useState(false);
+  const [isGeneratingKmz, setIsGeneratingKmz] = useState(false);
+  const [kmzNotice, setKmzNotice] = useState(null);
+
+  const handleGenerateKmz = async () => {
+    const stationName = String(filterStation || '').trim();
+    if (!stationName || isGeneratingKmz) return;
+
+    setIsGeneratingKmz(true);
+    setKmzNotice(null);
+    try {
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/generate-kmz`, {
+        method: 'POST',
+        headers: {
+          'apikey': SUPABASE_KEY,
+          'Authorization': `Bearer ${SUPABASE_KEY}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ station: stationName }),
+        signal: AbortSignal.timeout(45000)
+      });
+
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success || !json?.url) {
+        throw new Error(json?.error || json?.message || `Gagal generate KMZ (HTTP ${res.status})`);
+      }
+
+      const filename = json.filename || `HC_${stationName.replace(/\s+/g, '_')}.kmz`;
+      const a = document.createElement('a');
+      a.href = json.url;
+      a.download = filename;
+      a.target = '_blank';
+      a.rel = 'noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+
+      setKmzNotice({
+        type: 'success',
+        text: `File KMZ ${stationName} berhasil dibuat (${filename})`,
+        url: json.url,
+        filename
+      });
+
+      try {
+        logActivity({
+          module: 'Peta Pelanggan',
+          action: 'GENERATE_KMZ',
+          description: `Generate file KMZ untuk stasiun ${stationName} (${filename})`,
+          metadata: { station: stationName, filename, url: json.url }
+        });
+      } catch (_e) {}
+    } catch (err) {
+      setKmzNotice({
+        type: 'error',
+        text: err?.message || 'Gagal membuat file KMZ. Silakan coba lagi.'
+      });
+    } finally {
+      setIsGeneratingKmz(false);
+    }
+  };
 
   // Pre-indexing pelanggan dengan koordinat valid sekali saja
   const indexedCustomersWithCoords = useMemo(() => {
@@ -1380,6 +1442,24 @@ export default function CustomerMapView({ data, currentUser }) {
                 Tampil: <strong className="tabular-nums">{renderedCount.toLocaleString('id-ID')}</strong>
               </span>
             )}
+            {/* Tombol Generate KMZ per Stasiun */}
+            <button
+              type="button"
+              onClick={handleGenerateKmz}
+              disabled={!filterStation || isGeneratingKmz}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 border ${
+                !filterStation
+                  ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                  : isGeneratingKmz
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 cursor-wait'
+                    : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 shadow-sm shadow-emerald-600/20 active:scale-95 cursor-pointer'
+              }`}
+              title={filterStation ? `Generate & unduh file KMZ stasiun ${filterStation}` : 'Pilih Stasiun terlebih dahulu untuk generate KMZ'}
+            >
+              <Icon name={isGeneratingKmz ? 'loader' : 'download'} size={14} className={isGeneratingKmz ? 'animate-spin' : ''} />
+              <span>{isGeneratingKmz ? 'Membuat KMZ...' : (filterStation ? `Generate KMZ (${filterStation})` : 'Generate KMZ')}</span>
+            </button>
+
             {/* Tombol Pop-up Master KML */}
             <button
               onClick={() => setShowMasterKmlModal(true)}
@@ -1391,6 +1471,42 @@ export default function CustomerMapView({ data, currentUser }) {
             </button>
           </div>
         </div>
+
+        {/* Notifikasi Hasil Generate KMZ */}
+        {kmzNotice && (
+          <div className={`mt-2 px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 flex-wrap ${
+            kmzNotice.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-rose-50 border-rose-200 text-rose-700'
+          }`}>
+            <div className="flex items-center gap-2 min-w-0">
+              <Icon name={kmzNotice.type === 'success' ? 'check-circle' : 'alert-circle'} size={15} className="shrink-0" />
+              <span className="font-semibold truncate">{kmzNotice.text}</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {kmzNotice.url && (
+                <a
+                  href={kmzNotice.url}
+                  download={kmzNotice.filename || true}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-emerald-700 font-bold hover:bg-emerald-100/70"
+                >
+                  <Icon name="download" size={12} />
+                  <span>Unduh Ulang</span>
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => setKmzNotice(null)}
+                className="p-1 rounded-lg hover:bg-black/5 cursor-pointer"
+                title="Tutup"
+              >
+                <Icon name="x" size={14} />
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Baris 1B: Ringkasan Status Data Tampil */}
         {isLoaded && renderedCount > 0 && (
