@@ -33,6 +33,7 @@ import UserManagementView from './components/UserManagementView';
 import AiDeceView from './components/AiDeceView';
 import WhatsNewModal from './components/WhatsNewModal';
 import { VersionUpdateNotifier } from './components/VersionUpdateNotifier';
+import OpsAiChatWidget from './components/OpsAiChatWidget';
 
 // Parsers, Cache, & Helpers
 import {
@@ -1005,7 +1006,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
           syncOntReplacementsFast({
             pelangganList: parsedPelanggan || data.pelangganData
           }),
-          loadPartnerBast(true)
+          loadPartnerBast(true, true)
         ]).then(([newCustSettled, salesSettled, dismantleSettled, suspendSettled, _canceledSettled, ontSettled, bastSettled]) => {
           const newCustRes = newCustSettled.status === 'fulfilled' ? newCustSettled.value : null;
           const salesRes = salesSettled.status === 'fulfilled' ? salesSettled.value : null;
@@ -2239,6 +2240,9 @@ function App({ currentUser: propCurrentUser, onLogout }) {
         </div>,
         document.body
       )}
+
+      {/* FLOATING LIVE CHAT OPSTRACKER AI */}
+      <OpsAiChatWidget currentUser={currentUser} activeTab={activeTab} />
 
       {/* AUTO-UPDATE NOTIFIER SAAT TAB DIBUKA */}
       <VersionUpdateNotifier />

@@ -1,0 +1,1449 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+};
+
+const DEFAULT_PROJECTHUB_URL = 'https://tngdhjggjbnaoxkfxqej.supabase.co';
+const DEFAULT_PROJECTHUB_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRuZ2RoamdnamJuYW94a2Z4cWVqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4MTIwNDgsImV4cCI6MjEwMDM4ODA0OH0.c751j1b-kMaV9caikq8Pl1h9jUHPYW-jXKPINdcN6JM';
+const DEFAULT_STARLITE_TOKEN = 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjA2ODA4N2Q5LTQ3MjItNDMxMi05OTAzLTg0YzJhYTViYmU0NiIsIm5hbWUiOiJBREkgUFJBU0VUWU8iLCJwaG9uZV9udW1iZXIiOiI2MjgxMjM0NTY5NSIsImVtYWlsIjoic3VwcG9ydEByYW5ldC5pZCIsInBhcnRuZXJfbWFzdGVyX2lkIjpbImZjN2E0YTFkLWY2ZDMtNGQxNi05MDBkLTFhYTk3MTU0OGFkMSJdLCJwYXJ0bmVyX25hbWUiOlsiREVTTkFSVU0gSkFZQSBBS0FTSEEiXSwibGFzdF9wYXNzd29yZF91cGRhdGUiOm51bGwsImlhdCI6MTc5MjA0MjM4MCwiZXhwIjoxODIzNTc4MzgwfQ.gwPy7CC5ct1I_vCp1-74DUrNgrAI8B9FsUR3EkPh_-c';
+
+const STARLITE_BASE = 'https://api-mitra.starliteindonesia.com/mitra';
+const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3-flash-preview'];
+const GEMINI_MODELS_SMART = ['gemini-3-flash-preview', 'gemini-3.5-flash-lite'];
+
+function selectModelRoute(message: string, idMatches: string[]): { models: string[]; temperature: number } {
+  const msg = String(message || '').toLowerCase();
+  const hasStrategyOrCreative =
+    /\b(pantun|puisi|lucu|canda|cerita|tebak|resep|strategi|ide|proyeksi|analisis|analisa|evaluasi|saran|solusi|draft|format wa|buatkan|bikin|rumus|jelaskan|bedah|menurutmu|kenapa|mengapa|bandingkan|presiden|sejarah)\b/i.test(msg);
+  const hasOpsDataIntent =
+    idMatches.length > 0 ||
+    /\b(opstracker|starlite|projecthub|pelanggan|stasiun|alastua|brumbung|kalibodri|kaliwungu|kradenan|krengseng|randublatung|tawang|sulur|wadu|weleri|odp|odc|olt|ont|tiket|visit|gamas|osp|wo|aktivasi|registrasi|kendala|suspend|dismantle|waiting|pending|ikr|sales|petugas|teknisi|rekap|po release|hp aktual|take-up|takeup|rfs)\b/i.test(msg);
+
+  // Cek cepat ID / status / tiket / angka OpsTracker -> model lite biar respon instan
+  if (!hasStrategyOrCreative && hasOpsDataIntent) {
+    return { models: GEMINI_MODELS, temperature: 0.15 };
+  }
+  // Strategi / analisa / draft OpsTracker -> model lebih pintar + suhu terjaga
+  if (hasOpsDataIntent) {
+    return { models: GEMINI_MODELS_SMART, temperature: 0.25 };
+  }
+  // Obrolan bebas / kreatif (pantun, pertanyaan umum, dll.) -> model pintar + suhu lebih luwes
+  return { models: GEMINI_MODELS_SMART, temperature: 0.6 };
+}
+
+// Cache snapshot operasional singkat (60 detik) agar chat beruntun instan & hemat query
+let snapshotCache: { timestamp: number; dateWib: string; text: string } = {
+  timestamp: 0,
+  dateWib: '',
+  text: '',
+};
+
+function getTodayWibDate(): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+  } catch {
+    const d = new Date(Date.now() + 7 * 60 * 60 * 1000);
+    return d.toISOString().slice(0, 10);
+  }
+}
+
+function getWibNowString(): string {
+  try {
+    return new Intl.DateTimeFormat('id-ID', {
+      timeZone: 'Asia/Jakarta',
+      dateStyle: 'full',
+      timeStyle: 'short',
+    }).format(new Date()) + ' WIB';
+  } catch {
+    return getTodayWibDate() + ' WIB';
+  }
+}
+
+function normalizeDateYmd(raw?: string | null): string {
+  if (!raw) return '';
+  const str = String(raw).trim();
+  if (!str) return '';
+  // Format ISO dengan zona waktu (Z atau +00:00) -> konversi ke WIB
+  if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(str)) {
+    const d = new Date(str);
+    if (!isNaN(d.getTime())) {
+      return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(d);
+    }
+  }
+  const mYmd = str.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/);
+  if (mYmd) return `${mYmd[1]}-${mYmd[2].padStart(2, '0')}-${mYmd[3].padStart(2, '0')}`;
+  const mDmy = str.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})/);
+  if (mDmy) return `${mDmy[3]}-${mDmy[2].padStart(2, '0')}-${mDmy[1].padStart(2, '0')}`;
+  return '';
+}
+
+// Samakan persis dengan getGlobalStatusStr di src/utils/customerHelpers.js & DatabaseView.jsx
+function classifyGlobalStatus(c: any): string {
+  const akt = String(c?.status_aktivasi || '').trim().toUpperCase();
+  const ikr = String(c?.status_ikr || '').trim().toUpperCase();
+  if (akt === 'AKTIF' || akt === 'SUDAH') return 'AKTIF';
+  if (akt === 'SUSPEND') return 'SUSPEND';
+  if (akt === 'READY TO DISMANTLE' || akt === 'DISMANTLING' || akt.includes('READY')) return 'READY TO DISMANTLE';
+  if (akt === 'DISMANTLED' || akt === 'DISMANTLE') return 'DISMANTLED';
+  if (akt === 'PENDING' || ikr === 'PENDING') return 'PENDING';
+  if (akt === 'KENDALA' || ikr === 'KENDALA' || akt.includes('KENDALA') || ikr.includes('KENDALA')) return 'KENDALA';
+  if (ikr === 'SUDAH') return 'SUDAH IKR';
+  return 'WAITING';
+}
+
+function normalizeStation(raw?: string | null): string {
+  let s = String(raw || '').trim();
+  if (!s) return 'Tanpa Stasiun';
+  if (s.toUpperCase().includes('ST-')) {
+    s = s.split(/ST-/i)[1].trim();
+  }
+  if (s.toLowerCase() === 'tawang') return 'Semarang Tawang';
+  return s;
+}
+
+function safeJsonParse(val: any, fallback: any) {
+  if (val === null || val === undefined) return fallback;
+  if (typeof val !== 'string') return val;
+  try {
+    return JSON.parse(val);
+  } catch {
+    return fallback;
+  }
+}
+
+function splitPoTokens(raw?: string | null): string[] {
+  return String(raw || '')
+    .split(/[,;|]|\s+\/\s+/)
+    .map((t) => t.toUpperCase().replace(/[^A-Z0-9]/g, ''))
+    .filter(Boolean);
+}
+
+async function fetchAllRows(supabase: any, table: string, selectCols: string, orderCol = 'id') {
+  const pageSize = 1000;
+  const { count, error: countErr } = await supabase
+    .from(table)
+    .select(orderCol, { count: 'exact', head: true });
+
+  if (countErr || !count || count <= 0) {
+    // Fallback sekuensial jika count gagal
+    const all: any[] = [];
+    for (let from = 0; from < 30000; from += pageSize) {
+      const { data, error } = await supabase
+        .from(table)
+        .select(selectCols)
+        .order(orderCol, { ascending: true })
+        .range(from, from + pageSize - 1);
+      if (error) throw new Error(`Query ${table} gagal: ${error.message}`);
+      if (!data || data.length === 0) break;
+      all.push(...data);
+      if (data.length < pageSize) break;
+    }
+    return all;
+  }
+
+  const totalPages = Math.ceil(Math.min(count, 35000) / pageSize);
+  const ranges: Array<[number, number]> = [];
+  for (let p = 0; p < totalPages; p++) {
+    ranges.push([p * pageSize, (p + 1) * pageSize - 1]);
+  }
+
+  const all: any[] = [];
+  const CONCURRENCY = 6;
+  for (let i = 0; i < ranges.length; i += CONCURRENCY) {
+    const batch = ranges.slice(i, i + CONCURRENCY);
+    const results = await Promise.all(
+      batch.map(async ([from, to]) => {
+        const { data, error } = await supabase
+          .from(table)
+          .select(selectCols)
+          .order(orderCol, { ascending: true })
+          .range(from, to);
+        if (error) throw new Error(`Query ${table} gagal: ${error.message}`);
+        return data || [];
+      })
+    );
+    for (const rows of results) all.push(...rows);
+  }
+  return all;
+}
+
+async function buildLiveSnapshot(opsDb: any): Promise<string> {
+  const todayWib = getTodayWibDate();
+  const now = Date.now();
+  if (snapshotCache.text && snapshotCache.dateWib === todayWib && now - snapshotCache.timestamp < 120_000) {
+    return snapshotCache.text;
+  }
+
+  const [pelangganRows, poRows, odpRows, openVisitRows, petugasRows] = await Promise.all([
+    fetchAllRows(opsDb, 'data_pelanggan', 'id_pelanggan,stasiun,status_aktivasi,status_ikr,tanggal_registrasi,tgl_aktivasi', 'id_pelanggan'),
+    opsDb.from('po_release').select('stasiun,no_po_release,tahap_pembangunan,segmen,hp_reguler,hp_percepatan,hp_rfs').then((r: any) => r.data || []),
+    fetchAllRows(opsDb, 'odp', 'id,stasiun,kapasitas,port_terpakai', 'id'),
+    opsDb.from('log_visit').select('id,stasiun,status_visit').not('status_visit', 'in', '("DONE","SELESAI","CLOSED","CLOSE")').limit(300).then((r: any) => r.data || []),
+    opsDb.from('list_petugas').select('id,area_kerja,role,status').limit(200).then((r: any) => r.data || []),
+  ]);
+
+  const statusTotals: Record<string, number> = {
+    AKTIF: 0,
+    'SUDAH IKR': 0,
+    WAITING: 0,
+    PENDING: 0,
+    KENDALA: 0,
+    SUSPEND: 0,
+    'READY TO DISMANTLE': 0,
+    DISMANTLED: 0,
+  };
+  const stationStats: Record<string, { aktif: number; sudahIkr: number; waiting: number; pending: number; kendala: number; suspend: number; ready: number; dismantled: number; regToday: number; actToday: number }> = {};
+
+  let regToday = 0;
+  let actToday = 0;
+
+  for (const p of pelangganRows) {
+    const st = normalizeStation(p.stasiun);
+    const g = classifyGlobalStatus(p);
+    statusTotals[g] = (statusTotals[g] || 0) + 1;
+
+    if (!stationStats[st]) {
+      stationStats[st] = { aktif: 0, sudahIkr: 0, waiting: 0, pending: 0, kendala: 0, suspend: 0, ready: 0, dismantled: 0, regToday: 0, actToday: 0 };
+    }
+    const s = stationStats[st];
+    if (g === 'AKTIF') s.aktif++;
+    else if (g === 'SUDAH IKR') s.sudahIkr++;
+    else if (g === 'WAITING') s.waiting++;
+    else if (g === 'PENDING') s.pending++;
+    else if (g === 'KENDALA') s.kendala++;
+    else if (g === 'SUSPEND') s.suspend++;
+    else if (g === 'READY TO DISMANTLE') s.ready++;
+    else if (g === 'DISMANTLED') s.dismantled++;
+
+    if (normalizeDateYmd(p.tanggal_registrasi) === todayWib) {
+      regToday++;
+      s.regToday++;
+    }
+    if ((g === 'AKTIF' || g === 'SUSPEND' || g === 'READY TO DISMANTLE' || g === 'DISMANTLED') && normalizeDateYmd(p.tgl_aktivasi) === todayWib) {
+      actToday++;
+      s.actToday++;
+    }
+  }
+
+  let totalHp = 0;
+  let totalRfs = 0;
+  for (const po of poRows) {
+    totalHp += (Number(po.hp_reguler) || 0) + (Number(po.hp_percepatan) || 0);
+    totalRfs += Number(po.hp_rfs) || 0;
+  }
+
+  let totalPortCap = 0;
+  let totalPortUsed = 0;
+  for (const o of odpRows) {
+    totalPortCap += Number(o.kapasitas) || 8;
+    totalPortUsed += Number(o.port_terpakai) || 0;
+  }
+
+  const activePetugas = petugasRows.filter((pt: any) => String(pt.status || 'Aktif').toLowerCase() === 'aktif').length;
+
+  const stationLines = Object.entries(stationStats)
+    .sort((a, b) => b[1].aktif - a[1].aktif)
+    .map(([st, s]) => `- ${st}: Aktif=${s.aktif}, SudahIKR=${s.sudahIkr}, Waiting=${s.waiting}, Pending=${s.pending}, Kendala=${s.kendala}, Suspend=${s.suspend}, ReadyDis=${s.ready}, Dismantled=${s.dismantled} | Hari ini: Reg=${s.regToday}, Akt=${s.actToday}`)
+    .join('\n');
+
+  const totalAktivasiHc = pelangganRows.filter((p: any) => {
+    const ikr = String(p?.status_ikr || '').trim().toUpperCase();
+    return ikr === 'SUDAH' || ikr.includes('DISMANTLE');
+  }).length;
+
+  const text = [
+    `SNAPSHOT REALTIME DATABASE OPSTRACKER (${getWibNowString()}, tanggal acuan WIB: ${todayWib})`,
+    `Total Data Pelanggan: ${pelangganRows.length} | Total Aktivasi HC: ${totalAktivasiHc} | Aktif (HC Aktif): ${statusTotals.AKTIF} | Sudah IKR: ${statusTotals['SUDAH IKR']} | Waiting: ${statusTotals.WAITING} | Pending: ${statusTotals.PENDING} | Kendala: ${statusTotals.KENDALA} | Suspend: ${statusTotals.SUSPEND} | Ready Dismantle: ${statusTotals['READY TO DISMANTLE']} | Dismantled: ${statusTotals.DISMANTLED}`,
+    `Hari Ini (${todayWib}): Registrasi Baru=${regToday}, Aktivasi=${actToday}, Tiket Visit Open (OpsTracker)=${openVisitRows.length}`,
+    `Kapasitas PO & ODP: ${poRows.length} PO Release (Total HP=${totalHp}, Total HP RFS=${totalRfs}) | ${odpRows.length} ODP (${totalPortUsed}/${totalPortCap} port terpakai) | Petugas Aktif=${activePetugas}`,
+    `Rincian per Stasiun:\n${stationLines}`,
+  ].join('\n\n');
+
+  snapshotCache = { timestamp: now, dateWib: todayWib, text };
+  return text;
+}
+
+async function loadKnowledgeMemory(opsDb: any): Promise<string> {
+  try {
+    const { data, error } = await opsDb
+      .from('ai_knowledge_memory')
+      .select('id,category,stasiun,title,content,taught_by,updated_at')
+      .eq('status', 'active')
+      .order('updated_at', { ascending: false })
+      .limit(80);
+    if (error || !data || data.length === 0) {
+      return '(Belum ada memori khusus yang diajarkan tim Desnarum.)';
+    }
+    return data
+      .map((m: any, i: number) => `${i + 1}. [${m.category}${m.stasiun && m.stasiun !== 'Global' ? ` • ${m.stasiun}` : ''}] ${m.title}: ${m.content} (diajarkan oleh: ${m.taught_by || 'Tim'})`)
+      .join('\n');
+  } catch {
+    return '(Tabel memori tim belum tersedia.)';
+  }
+}
+
+// ── IMPLEMENTASI TOOLS READ/MEMORY UNTUK GEMINI ──
+async function executeTool(
+  name: string,
+  args: Record<string, any>,
+  ctx: {
+    opsDb: any;
+    phDb: any;
+    starliteToken: string;
+    userContext: { username?: string; name?: string; role?: string };
+  }
+) {
+  const { opsDb, phDb, starliteToken, userContext } = ctx;
+
+  if (name === 'cari_pelanggan') {
+    const query = String(args.query || '').trim();
+    const stasiun = String(args.stasiun || '').trim();
+    const statusRaw = String(args.status || '').trim().toUpperCase();
+    const targetStatus =
+      statusRaw === 'BELUM' ? 'WAITING'
+      : statusRaw === 'SUDAH' ? 'AKTIF'
+      : statusRaw;
+    const limit = Math.min(Math.max(Number(args.limit) || 25, 1), 50);
+    const offset = Math.max(Number(args.offset) || 0, 0);
+
+    const selectCols = 'id_pelanggan,nama_pelanggan,nomor_hp,stasiun,alamat,odp,port_odp,odc,sn_ont,brand_ont,pppoe_username,kabel_precon,nama_sales,petugas_ikr,petugas_aktivasi,ikr_partner,status_ikr,status_aktivasi,tanggal_registrasi,tgl_ikr,tgl_aktivasi,tanggal_berakhir,telat_bayar_hari,catatan,issue_kendala,catatan_pending,catatan_suspend,tahap_pembangunan,nama_paket,harga_paket,kecepatan_paket,status_partner,status_pembayaran';
+    let rows: any[] = [];
+    let exactCount = 0;
+
+    if (query) {
+      // Gunakan SATU .or() agar tidak bentrok dengan filter status, lalu filter status secara presisi lewat classifyGlobalStatus
+      const safeQ = query.replace(/[,()]/g, ' ').trim();
+      let req = opsDb
+        .from('data_pelanggan')
+        .select(selectCols, { count: 'exact' })
+        .or(`id_pelanggan.ilike.%${safeQ}%,nama_pelanggan.ilike.%${safeQ}%,nomor_hp.ilike.%${safeQ}%,alamat.ilike.%${safeQ}%,odp.ilike.%${safeQ}%,nama_sales.ilike.%${safeQ}%,petugas_ikr.ilike.%${safeQ}%,petugas_aktivasi.ilike.%${safeQ}%,ikr_partner.ilike.%${safeQ}%,issue_kendala.ilike.%${safeQ}%,catatan.ilike.%${safeQ}%,catatan_pending.ilike.%${safeQ}%,catatan_suspend.ilike.%${safeQ}%,status_partner.ilike.%${safeQ}%`)
+        .order('updated_at', { ascending: false })
+        .limit(1000);
+
+      if (stasiun) {
+        const stQ = stasiun.toLowerCase().includes('tawang') ? 'Tawang' : stasiun;
+        req = req.ilike('stasiun', `%${stQ}%`);
+      }
+
+      const { data, count, error } = await req;
+      if (error) return { error: error.message };
+      rows = data || [];
+      exactCount = typeof count === 'number' ? count : rows.length;
+    } else {
+      let req = opsDb
+        .from('data_pelanggan')
+        .select(selectCols, { count: 'exact' })
+        .order('updated_at', { ascending: false })
+        .limit(targetStatus ? 2000 : limit);
+
+      if (stasiun) {
+        const stQ = stasiun.toLowerCase().includes('tawang') ? 'Tawang' : stasiun;
+        req = req.ilike('stasiun', `%${stQ}%`);
+      }
+      if (targetStatus === 'KENDALA') {
+        req = req.or('status_aktivasi.ilike.%KENDALA%,status_ikr.ilike.%KENDALA%');
+      } else if (targetStatus === 'PENDING') {
+        req = req.or('status_aktivasi.ilike.%PENDING%,status_ikr.ilike.%PENDING%');
+      } else if (targetStatus === 'SUSPEND') {
+        req = req.ilike('status_aktivasi', 'SUSPEND');
+      } else if (targetStatus === 'DISMANTLED') {
+        req = req.or('status_aktivasi.ilike.DISMANTLED,status_aktivasi.ilike.DISMANTLE');
+      } else if (targetStatus === 'READY TO DISMANTLE') {
+        req = req.or('status_aktivasi.ilike.%READY%,status_aktivasi.ilike.%DISMANTLING%');
+      } else if (targetStatus === 'AKTIF') {
+        req = req.in('status_aktivasi', ['Sudah', 'Aktif', 'AKTIF', 'SUDAH']);
+      } else if (targetStatus === 'SUDAH IKR') {
+        req = req.ilike('status_ikr', 'SUDAH');
+      } else if (targetStatus === 'WAITING') {
+        req = req.or('status_aktivasi.is.null,status_aktivasi.ilike.Belum,status_aktivasi.ilike.Waiting,status_aktivasi.eq.');
+      }
+
+      const { data, count, error } = await req;
+      if (error) return { error: error.message };
+      rows = data || [];
+      exactCount = typeof count === 'number' ? count : rows.length;
+    }
+
+    const filtered = rows.filter((d: any) => {
+      if (targetStatus && classifyGlobalStatus(d) !== targetStatus) return false;
+      return true;
+    });
+
+    const totalMatched = !query && !targetStatus ? exactCount : (filtered.length < rows.length ? filtered.length : Math.max(filtered.length, exactCount));
+
+    // Kelompokkan alasan issue/catatan terbanyak jika hasil banyak (berguna untuk analisa Kendala/Pending/Suspend)
+    const issueFreq: Record<string, number> = {};
+    const partnerStatusFreq: Record<string, number> = {};
+    if (filtered.length > 3) {
+      for (const r of filtered) {
+        const reason = String(r.issue_kendala || r.catatan_pending || r.catatan_suspend || r.catatan || '').trim();
+        if (reason) {
+          const key = reason.length > 80 ? reason.slice(0, 80) : reason;
+          issueFreq[key] = (issueFreq[key] || 0) + 1;
+        }
+        const sp = String(r.status_partner || '').trim();
+        if (sp) partnerStatusFreq[sp] = (partnerStatusFreq[sp] || 0) + 1;
+      }
+    }
+
+    const topIssues = Object.entries(issueFreq)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 15)
+      .map(([alasan, jumlah]) => ({ alasan, jumlah }));
+
+    const sampleRows = filtered.slice(offset, offset + limit);
+    const hasMore = offset + sampleRows.length < filtered.length;
+    let relatedVisits: any[] = [];
+    let relatedDispatches: any[] = [];
+    if (sampleRows.length > 0 && sampleRows.length <= 3) {
+      const ids = sampleRows.map((d: any) => d.id_pelanggan).filter(Boolean);
+      const [vRes, wRes] = await Promise.all([
+        opsDb.from('log_visit').select('timestamp,id_pelanggan,keluhan,status_visit,petugas,penyebab,perbaikan,no_wo,tipe_visit').in('id_pelanggan', ids).order('timestamp', { ascending: false }).limit(10),
+        opsDb.from('log_wo_dispatch').select('id_pelanggan,tipe_wo,status_wo,petugas,petugas_username,tanggal_wo,catatan,catatan_kendala,alasan_dismantle').in('id_pelanggan', ids).order('created_at', { ascending: false }).limit(10),
+      ]);
+      relatedVisits = vRes.data || [];
+      relatedDispatches = wRes.data || [];
+    }
+
+    return {
+      total_ditemukan: totalMatched,
+      offset,
+      jumlah_sampel_ditampilkan: sampleRows.length,
+      ada_data_lanjutan: hasMore,
+      ...(hasMore ? { next_offset: offset + sampleRows.length } : {}),
+      ...(topIssues.length > 0 ? { ringkasan_issue_teratas: topIssues } : {}),
+      ...(Object.keys(partnerStatusFreq).length > 0 ? { ringkasan_status_partner: partnerStatusFreq } : {}),
+      pelanggan: sampleRows,
+      riwayat_visit: relatedVisits,
+      riwayat_wo_dispatch: relatedDispatches,
+    };
+  }
+
+  if (name === 'rekap_operasional') {
+    const targetDate = normalizeDateYmd(args.tanggal) || getTodayWibDate();
+    const stasiunFilter = String(args.stasiun || '').trim().toLowerCase();
+
+    const [pelangganRows, visitRows, petugasRows] = await Promise.all([
+      fetchAllRows(opsDb, 'data_pelanggan', 'id_pelanggan,stasiun,status_aktivasi,status_ikr,tanggal_registrasi,tgl_aktivasi,nama_sales,petugas_aktivasi,petugas_ikr', 'id_pelanggan'),
+      opsDb.from('log_visit').select('timestamp,stasiun,status_visit,petugas,keluhan,tipe_visit').order('timestamp', { ascending: false }).limit(500).then((r: any) => r.data || []),
+      opsDb.from('list_petugas').select('full_name,area_kerja,role,status').limit(200).then((r: any) => r.data || []),
+    ]);
+
+    const matchStation = (s: string) => !stasiunFilter || normalizeStation(s).toLowerCase().includes(stasiunFilter);
+
+    const statusCounts: Record<string, number> = {};
+    const aktivasiPerTeknisi: Record<string, number> = {};
+    const registrasiPerSales: Record<string, number> = {};
+    let regOnDate = 0;
+    let actOnDate = 0;
+
+    for (const p of pelangganRows) {
+      if (!matchStation(p.stasiun)) continue;
+      const g = classifyGlobalStatus(p);
+      statusCounts[g] = (statusCounts[g] || 0) + 1;
+
+      if (normalizeDateYmd(p.tanggal_registrasi) === targetDate) {
+        regOnDate++;
+        const sales = String(p.nama_sales || 'Daftar Mandiri').trim();
+        registrasiPerSales[sales] = (registrasiPerSales[sales] || 0) + 1;
+      }
+      if ((g === 'AKTIF' || g === 'SUSPEND' || g === 'READY TO DISMANTLE' || g === 'DISMANTLED') && normalizeDateYmd(p.tgl_aktivasi) === targetDate) {
+        actOnDate++;
+        const tek = String(p.petugas_aktivasi || p.petugas_ikr || 'Tidak tercatat').trim();
+        aktivasiPerTeknisi[tek] = (aktivasiPerTeknisi[tek] || 0) + 1;
+      }
+    }
+
+    const visitsOnDate = visitRows.filter((v: any) => matchStation(v.stasiun) && normalizeDateYmd(v.timestamp) === targetDate);
+    const openVisits = visitRows.filter((v: any) => matchStation(v.stasiun) && !['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(String(v.status_visit || '').toUpperCase()));
+
+    return {
+      tanggal_acuan: targetDate,
+      filter_stasiun: stasiunFilter || 'Semua Stasiun',
+      status_kumulatif: statusCounts,
+      registrasi_pada_tanggal: regOnDate,
+      aktivasi_pada_tanggal: actOnDate,
+      top_teknisi_aktivasi: Object.entries(aktivasiPerTeknisi).sort((a, b) => b[1] - a[1]).slice(0, 15),
+      top_sales_registrasi: Object.entries(registrasiPerSales).sort((a, b) => b[1] - a[1]).slice(0, 15),
+      visit_pada_tanggal: visitsOnDate.length,
+      total_visit_open_saat_ini: openVisits.length,
+      total_petugas_aktif: petugasRows.filter((pt: any) => matchStation(pt.area_kerja) && String(pt.status || 'Aktif').toLowerCase() === 'aktif').length,
+    };
+  }
+
+  if (name === 'cek_okupansi_odp') {
+    const stasiun = String(args.stasiun || '').trim();
+    const kodeOdp = String(args.kode_odp || '').trim();
+    const mode = String(args.filter_mode || 'all').toLowerCase();
+    const limit = Math.min(Math.max(Number(args.limit) || 25, 1), 60);
+
+    let req = opsDb
+      .from('odp')
+      .select('id,label,kode_odp,kode_odc,stasiun,tahap_pembangunan,kapasitas,port_terpakai,latitude,longitude')
+      .order('kode_odp', { ascending: true })
+      .limit(1000);
+
+    if (stasiun) req = req.ilike('stasiun', `%${stasiun}%`);
+    if (kodeOdp) req = req.ilike('kode_odp', `%${kodeOdp}%`);
+
+    const { data, error } = await req;
+    if (error) return { error: error.message };
+
+    const enriched = (data || []).map((o: any) => {
+      const cap = Number(o.kapasitas) || 8;
+      const used = Number(o.port_terpakai) || 0;
+      const free = Math.max(0, cap - used);
+      const pct = cap > 0 ? Math.round((used / cap) * 100) : 0;
+      return { ...o, sisa_port: free, okupansi_persen: pct };
+    });
+
+    const filtered = enriched.filter((o: any) => {
+      if (mode === 'penuh') return o.sisa_port === 0;
+      if (mode === 'hampir_penuh') return o.okupansi_persen >= 75 && o.sisa_port > 0;
+      if (mode === 'kosong') return (Number(o.port_terpakai) || 0) === 0;
+      return true;
+    });
+
+    const totalCap = enriched.reduce((a: number, b: any) => a + (Number(b.kapasitas) || 8), 0);
+    const totalUsed = enriched.reduce((a: number, b: any) => a + (Number(b.port_terpakai) || 0), 0);
+
+    return {
+      ringkasan: {
+        total_odp_sesuai_filter: enriched.length,
+        total_kapasitas_port: totalCap,
+        total_port_terpakai: totalUsed,
+        okupansi_persen: totalCap > 0 ? Number(((totalUsed / totalCap) * 100).toFixed(1)) : 0,
+        jumlah_odp_penuh: enriched.filter((x: any) => x.sisa_port === 0).length,
+      },
+      daftar_odp: filtered.slice(0, limit),
+    };
+  }
+
+  if (name === 'cek_gangguan_dan_gamas') {
+    const stasiun = String(args.stasiun || '').trim().toLowerCase();
+    const targetDate = normalizeDateYmd(args.tanggal) || getTodayWibDate();
+    const dateStartObj = new Date(`${targetDate}T12:00:00+07:00`);
+    dateStartObj.setDate(dateStartObj.getDate() - 2);
+    const dateStart = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(dateStartObj);
+    const includeStarlite = args.include_starlite_live !== false;
+
+    const [visitRes, dispatchRes] = await Promise.all([
+      opsDb.from('log_visit').select('timestamp,id_pelanggan,nama_pelanggan,stasiun,odp,keluhan,status_visit,petugas,no_wo,tipe_visit').order('timestamp', { ascending: false }).limit(150),
+      opsDb.from('log_wo_dispatch').select('id_pelanggan,nama_pelanggan,stasiun,tipe_wo,status_wo,petugas,petugas_username,tanggal_wo,catatan,catatan_kendala,alasan_dismantle,created_at').not('status_wo', 'in', '("DONE","CANCELLED")').order('created_at', { ascending: false }).limit(80),
+    ]);
+
+    const matchSt = (s: string) => !stasiun || normalizeStation(s).toLowerCase().includes(stasiun);
+    const isOpsVisitOpen = (v: any) => !['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(String(v.status_visit || '').toUpperCase());
+
+    const visitsAll = (visitRes.data || [])
+      .map((v: any) => ({
+        ...v,
+        stasiun: normalizeStation(v.stasiun),
+        tanggal_wib: normalizeDateYmd(v.timestamp),
+        is_open: isOpsVisitOpen(v),
+      }))
+      .filter((v: any) => matchSt(v.stasiun));
+
+    const visitsToday = visitsAll.filter((v: any) => v.tanggal_wib === targetDate);
+    const visitsBacklogOpen = visitsAll.filter((v: any) => v.is_open && v.tanggal_wib !== targetDate);
+
+    const dispatches = (dispatchRes.data || [])
+      .map((d: any) => ({
+        ...d,
+        stasiun: normalizeStation(d.stasiun),
+        tanggal_wib: normalizeDateYmd(d.tanggal_wo || d.created_at),
+      }))
+      .filter((d: any) => matchSt(d.stasiun));
+
+    let starliteWoToday: any[] = [];
+    let starliteWoBacklogOpen: any[] = [];
+    let starliteOspActive: any[] = [];
+
+    if (includeStarlite) {
+      const headers = { Authorization: starliteToken, Accept: 'application/json' };
+      const [woVisit, woRebind, woReplace, ospRes] = await Promise.allSettled([
+        fetch(`${STARLITE_BASE}/work-order?page=1&page_size=100&sort_order=DESC&task=visit&date_start=${dateStart}&date_end=${targetDate}`, { headers, signal: AbortSignal.timeout(9000) }).then((r) => r.json()),
+        fetch(`${STARLITE_BASE}/work-order?page=1&page_size=50&sort_order=DESC&task=rebinding`, { headers, signal: AbortSignal.timeout(9000) }).then((r) => r.json()),
+        fetch(`${STARLITE_BASE}/work-order?page=1&page_size=50&sort_order=DESC&task=reinstallation`, { headers, signal: AbortSignal.timeout(9000) }).then((r) => r.json()),
+        fetch(`${STARLITE_BASE}/osp-ticket?page=1&page_size=50&sort_order=DESC`, { headers, signal: AbortSignal.timeout(9000) }).then((r) => r.json()),
+      ]);
+
+      const woAllRaw = [
+        ...(woVisit.status === 'fulfilled' ? woVisit.value?.data || [] : []),
+        ...(woRebind.status === 'fulfilled' ? woRebind.value?.data || [] : []),
+        ...(woReplace.status === 'fulfilled' ? woReplace.value?.data || [] : []),
+      ];
+
+      const woDedup = new Map<string, any>();
+      for (const w of woAllRaw) {
+        const key = String(w?.id || w?.ticket_number || '');
+        if (key && !woDedup.has(key)) woDedup.set(key, w);
+      }
+
+      const woNormalized = Array.from(woDedup.values())
+        .map((w: any) => {
+          const stRaw = String(w.status || '').toLowerCase();
+          const visitObj = Array.isArray(w.ikr_visit_id) && w.ikr_visit_id.length > 0 ? w.ikr_visit_id[0] : null;
+          const vSt = String(visitObj?.status || '').toLowerCase();
+          const isDone = stRaw === 'done' || vSt === 'finish';
+          const isCanceled = ['cancel', 'canceled', 'batal'].includes(stRaw);
+          const stationClean = normalizeStation(w.customer_id?.sales_partner_id?.name || w.customer_id?.master_olt_id?.pop_id?.name);
+          return {
+            ticket_number: w.ticket_number,
+            task: w.task,
+            status: w.status,
+            visit_status: visitObj?.status || '',
+            is_open: !isDone && !isCanceled,
+            is_done: isDone,
+            is_canceled: isCanceled,
+            tanggal_wib: normalizeDateYmd(w.created_at),
+            customer_id: w.customer_id?.customer_id,
+            nama: w.customer_id?.name,
+            stasiun: stationClean,
+            lead: String(w.ikr_lead_id?.name || '').trim(),
+            teknisi: String(w.ikr_id?.name || '').trim(),
+            created_at: w.created_at,
+          };
+        })
+        .filter((w: any) => matchSt(w.stasiun));
+
+      starliteWoToday = woNormalized.filter((w: any) => w.tanggal_wib === targetDate);
+      starliteWoBacklogOpen = woNormalized.filter((w: any) => w.is_open && w.tanggal_wib !== targetDate);
+
+      const ospList = ospRes.status === 'fulfilled' ? ospRes.value?.data || [] : [];
+      starliteOspActive = ospList
+        .map((o: any) => {
+          const rawSt = String(o.status || '').toLowerCase();
+          const vSt = String(o.ikr_visit_id?.[0]?.status || o.visit?.status || '').toLowerCase();
+          const lastSt = String(o.last_status || '').toLowerCase();
+          const isClosed = ['done', 'validated', 'cancel', 'canceled', 'closed', 'selesai', 'batal'].includes(rawSt);
+          const isWaitingValidation = rawSt === 'waiting_validation' || vSt === 'finish' || vSt === 'waiting_validation' || lastSt === 'finish';
+          return {
+            ticket_number: o.ticket_number,
+            status: o.status,
+            tahap_lapangan: isWaitingValidation ? 'Menunggu Validasi' : 'Urgent Lapangan',
+            is_closed: isClosed,
+            is_urgent_lapangan: !isClosed && !isWaitingValidation,
+            tanggal_wib: normalizeDateYmd(o.created_at),
+            olt: o.master_olt_id?.name,
+            stasiun: normalizeStation(o.master_olt_id?.pop_id?.name),
+            lead: String(o.ikr_lead_id?.name || '').trim(),
+            teknisi: String(o.ikr_id?.name || '').trim(),
+            notes: o.notes,
+            created_at: o.created_at,
+          };
+        })
+        .filter((o: any) => !o.is_closed && matchSt(o.stasiun));
+    }
+
+    return {
+      tanggal_acuan_wib: targetDate,
+      ringkasan: {
+        visit_hari_ini_opstracker_total: visitsToday.length,
+        visit_hari_ini_opstracker_open: visitsToday.filter((v: any) => v.is_open).length,
+        visit_backlog_open_opstracker: visitsBacklogOpen.length,
+        starlite_wo_hari_ini_total: starliteWoToday.length,
+        starlite_wo_hari_ini_open: starliteWoToday.filter((w: any) => w.is_open).length,
+        starlite_wo_backlog_open: starliteWoBacklogOpen.length,
+        gamas_aktif_total: starliteOspActive.length,
+        gamas_urgent_lapangan: starliteOspActive.filter((g: any) => g.is_urgent_lapangan).length,
+        gamas_menunggu_validasi: starliteOspActive.filter((g: any) => !g.is_urgent_lapangan).length,
+      },
+      visit_hari_ini_opstracker: visitsToday.slice(0, 35),
+      visit_backlog_open_opstracker: visitsBacklogOpen.slice(0, 20),
+      wo_dispatch_aktif: dispatches.slice(0, 25),
+      starlite_wo_hari_ini: starliteWoToday.slice(0, 35),
+      starlite_wo_backlog_open: starliteWoBacklogOpen.slice(0, 20),
+      starlite_gamas_aktif: starliteOspActive.slice(0, 20),
+    };
+  }
+
+  if (name === 'cek_po_dan_projecthub') {
+    const stasiun = String(args.stasiun || '').trim().toLowerCase();
+    const searchPo = String(args.search_po || '').trim().toLowerCase();
+
+    const [opsPoRes, phMaster, phBoq, phMasterSub, phReports, phRfs] = await Promise.all([
+      opsDb.from('po_release').select('stasiun,no_po_release,tahap_pembangunan,segmen,jenis_po,hp_reguler,hp_percepatan,hp_rfs,catatan'),
+      phDb.from('master_po').select('id_proyek,no_po_bohir,stasiun,cluster,target_hp,milestone_notes'),
+      phDb.from('subcon_boq').select('id_boq,id_proyek_ref,stasiun,cluster,tagging_data'),
+      phDb.from('subcon_master').select('id_po,id_proyek_ref,subcon_name,cluster'),
+      phDb.from('subcon_daily_reports').select('id,id_boq,id_proyek_ref,report_date,subcon_name,realizations,addon_items,created_at').order('report_date', { ascending: false }),
+      phDb.from('monitoring_rfs').select('id_proyek,no_po_bohir,stasiun,cluster,hp_aktual,rfs_hp,total_odp'),
+    ]);
+
+    const boqs = phBoq.data || [];
+    const reports = phReports.data || [];
+    const rfsList = phRfs.data || [];
+    const subMasters = phMasterSub.data || [];
+
+    const phComputed = (phMaster.data || []).map((prj: any) => {
+      const idPrj = String(prj.id_proyek || '').trim();
+      const prjCluster = String(prj.cluster || '').trim().toLowerCase();
+      const mNotes = safeJsonParse(prj.milestone_notes, {});
+      const matchedBoqs = new Set<string>();
+      if (mNotes?.timeline_data?.selectedBoqId) matchedBoqs.add(mNotes.timeline_data.selectedBoqId);
+      boqs.forEach((b: any) => {
+        if (b?.id_boq && ((idPrj && b.id_proyek_ref === idPrj) || (prjCluster && String(b.cluster || '').trim().toLowerCase() === prjCluster))) {
+          matchedBoqs.add(b.id_boq);
+        }
+      });
+      subMasters.forEach((m: any) => {
+        if (m?.id_boq_ref && idPrj && m.id_proyek_ref === idPrj) matchedBoqs.add(m.id_boq_ref);
+      });
+
+      let countOdp = 0;
+      const logs: any[] = [];
+      reports.forEach((r: any) => {
+        const isMatch = (idPrj && r.id_proyek_ref === idPrj) || (r.id_boq && matchedBoqs.has(r.id_boq));
+        if (!isMatch) return;
+        const rel = safeJsonParse(r.realizations, {});
+        let qty = 0;
+        const counted = new Set<string>();
+        if (rel && typeof rel === 'object') {
+          Object.entries(rel).forEach(([k, v]) => {
+            if (k.startsWith('_')) return;
+            if (k.toLowerCase().includes('odp')) {
+              qty += parseFloat(String(v)) || 0;
+              counted.add(k);
+            }
+          });
+        }
+        let addons = safeJsonParse(r.addon_items, null);
+        if (!Array.isArray(addons) && Array.isArray(rel?._addon_items)) addons = rel._addon_items;
+        if (Array.isArray(addons)) {
+          addons.forEach((a: any) => {
+            if (!a) return;
+            const aKey = String(a.key || '').toLowerCase();
+            const aLabel = String(a.label || a.deskripsi || '').toLowerCase();
+            if ((aKey.includes('odp') || aLabel.includes('odp')) && !counted.has(a.key)) {
+              qty += parseFloat(String(a.realization !== undefined ? a.realization : rel?.[a.key])) || 0;
+            }
+          });
+        }
+        if (qty > 0) {
+          countOdp += qty;
+          logs.push({ date: r.report_date, subcon: r.subcon_name, boq: r.id_boq, qty_odp: qty, hp: qty * 8 });
+        }
+      });
+
+      if (countOdp === 0 && matchedBoqs.size > 0) {
+        matchedBoqs.forEach((bId) => {
+          const b = boqs.find((x: any) => x.id_boq === bId);
+          const tList = safeJsonParse(b?.tagging_data, []);
+          if (Array.isArray(tList)) {
+            tList.forEach((m: any) => {
+              if (String(m?.kategori || '').toLowerCase() === 'odp' || String(m?.spesifikasi || '').toUpperCase() === 'ODP') {
+                countOdp++;
+              }
+            });
+          }
+        });
+      }
+
+      const autoHp = countOdp * 8;
+      const rfsRow = rfsList.find((x: any) => x.id_proyek === idPrj);
+      const isOverride = Boolean(mNotes?.manual_rfs_override);
+      const manualHp = Number(rfsRow?.hp_aktual ?? mNotes?.hp_aktual ?? 0) || 0;
+      const finalHp = (!isOverride || autoHp > manualHp) && autoHp > 0 ? autoHp : (isOverride ? manualHp : (autoHp > 0 ? autoHp : manualHp));
+      const finalOdp = autoHp > 0 && finalHp === autoHp ? countOdp : (Number(rfsRow?.total_odp || mNotes?.total_odp || 0) || Math.round(finalHp / 8));
+
+      return {
+        id_proyek: idPrj,
+        no_po_bohir: prj.no_po_bohir || '-',
+        stasiun: prj.stasiun || '-',
+        cluster: prj.cluster || '-',
+        target_hp: Number(prj.target_hp || 0),
+        total_odp_projecthub: finalOdp,
+        hp_aktual_projecthub: finalHp,
+        recent_logs: logs.slice(0, 5),
+      };
+    });
+
+    const opsPoList = (opsPoRes.data || [])
+      .filter((po: any) => {
+        const matchSt = !stasiun || normalizeStation(po.stasiun).toLowerCase().includes(stasiun);
+        const matchQ = !searchPo || String(po.no_po_release || '').toLowerCase().includes(searchPo) || String(po.tahap_pembangunan || '').toLowerCase().includes(searchPo);
+        return matchSt && matchQ;
+      })
+      .map((po: any) => {
+        const tokens = splitPoTokens(po.no_po_release);
+        const phMatch = phComputed.find((ph: any) => splitPoTokens(ph.no_po_bohir).some((t) => tokens.includes(t)));
+        return {
+          stasiun: po.stasiun,
+          no_po_release: po.no_po_release,
+          tahap: po.tahap_pembangunan,
+          segmen: po.segmen,
+          hp_opstracker: (Number(po.hp_reguler) || 0) + (Number(po.hp_percepatan) || 0),
+          hp_rfs_opstracker: Number(po.hp_rfs) || 0,
+          projecthub: phMatch || null,
+        };
+      });
+
+    const unmappedPh = phComputed.filter((ph: any) => {
+      const matchSt = !stasiun || String(ph.stasiun || '').toLowerCase().includes(stasiun);
+      const matchQ = !searchPo || String(ph.no_po_bohir || '').toLowerCase().includes(searchPo) || String(ph.cluster || '').toLowerCase().includes(searchPo);
+      return matchSt && matchQ && !opsPoList.some((o: any) => o.projecthub?.id_proyek === ph.id_proyek);
+    });
+
+    return {
+      po_release_opstracker: opsPoList,
+      proyek_projecthub_lainnya: unmappedPh.slice(0, 20),
+    };
+  }
+
+  if (name === 'cek_tim_dan_petugas') {
+    const stasiun = String(args.stasiun || '').trim().toLowerCase();
+    const search = String(args.search || '').trim().toLowerCase();
+
+    const [petugasRes, logsRes] = await Promise.all([
+      opsDb.from('list_petugas').select('nik,full_name,nick_name,role,area_kerja,sektor,kontak_hp,email,akun_ikr,partner_ikr_id,status').order('full_name', { ascending: true }).limit(200),
+      opsDb.from('activity_logs').select('created_at,module,action,description,user_name,username,role').order('created_at', { ascending: false }).limit(20),
+    ]);
+
+    const filteredPetugas = (petugasRes.data || []).filter((p: any) => {
+      const matchSt = !stasiun || normalizeStation(p.area_kerja).toLowerCase().includes(stasiun);
+      const matchQ = !search || `${p.full_name || ''} ${p.nick_name || ''} ${p.role || ''} ${p.akun_ikr || ''} ${p.nik || ''}`.toLowerCase().includes(search);
+      return matchSt && matchQ;
+    });
+
+    return {
+      total_petugas: filteredPetugas.length,
+      daftar_petugas: filteredPetugas.slice(0, 50),
+      aktivitas_terbaru: logsRes.data || [],
+    };
+  }
+
+  if (name === 'simpan_memori_operasional') {
+    const title = String(args.title || '').trim();
+    const content = String(args.content || '').trim();
+    const category = String(args.category || 'Operasional').trim();
+    const stasiun = String(args.stasiun || 'Global').trim() || 'Global';
+    const taughtBy = String(args.taught_by || userContext.name || userContext.username || 'Tim Desnarum').trim();
+    const taughtRole = String(userContext.role || 'User').trim();
+    const nowIso = new Date().toISOString();
+
+    if (!title || !content) {
+      return { success: false, error: 'Judul dan isi memori wajib diisi.' };
+    }
+
+    // Anti-duplikat: cek apakah sudah ada memori aktif dengan stasiun & judul/topik sama
+    const normTitle = title.toLowerCase().replace(/\s+/g, ' ');
+    const normSt = stasiun.toLowerCase();
+    const { data: existingList } = await opsDb
+      .from('ai_knowledge_memory')
+      .select('id,title,stasiun,content')
+      .eq('status', 'active')
+      .limit(100);
+
+    const matched = (existingList || []).find((m: any) => {
+      const mSt = String(m.stasiun || 'Global').trim().toLowerCase();
+      const mTitle = String(m.title || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      if (mSt !== normSt) return false;
+      if (mTitle === normTitle) return true;
+      return normTitle.length >= 8 && mTitle.length >= 8 && (mTitle.includes(normTitle) || normTitle.includes(mTitle));
+    });
+
+    if (matched?.id) {
+      const { data, error } = await opsDb
+        .from('ai_knowledge_memory')
+        .update({
+          title,
+          content,
+          category,
+          stasiun,
+          taught_by: taughtBy,
+          taught_by_role: taughtRole,
+          updated_at: nowIso,
+        })
+        .eq('id', matched.id)
+        .select()
+        .single();
+
+      if (error) return { success: false, error: error.message };
+      return { success: true, action: 'updated', saved: data };
+    }
+
+    const { data, error } = await opsDb
+      .from('ai_knowledge_memory')
+      .insert([{
+        title,
+        content,
+        category,
+        stasiun,
+        taught_by: taughtBy,
+        taught_by_role: taughtRole,
+        status: 'active',
+        updated_at: nowIso,
+      }])
+      .select()
+      .single();
+
+    if (error) return { success: false, error: error.message };
+    return { success: true, action: 'inserted', saved: data };
+  }
+
+  if (name === 'hapus_memori_operasional') {
+    const target = String(args.memory_id_or_title || '').trim();
+    if (!target) return { success: false, error: 'ID atau judul memori wajib diisi.' };
+
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(target);
+    const req = isUuid
+      ? opsDb.from('ai_knowledge_memory').update({ status: 'archived', updated_at: new Date().toISOString() }).eq('id', target).select()
+      : opsDb.from('ai_knowledge_memory').update({ status: 'archived', updated_at: new Date().toISOString() }).ilike('title', `%${target}%`).eq('status', 'active').select();
+
+    const { data, error } = await req;
+    if (error) return { success: false, error: error.message };
+    return { success: true, archived_count: data?.length || 0 };
+  }
+
+  return { error: `Tool "${name}" tidak dikenal.` };
+}
+
+const TOOL_DECLARATIONS = [
+  {
+    name: 'cari_pelanggan',
+    description: 'Cari data pelanggan dari Supabase OpsTracker berdasarkan ID pelanggan, nama, nomor HP, alamat, kode ODP, nama sales, teknisi IKR, atau kata kunci di kolom issue_kendala / catatan / catatan_pending / catatan_suspend / status_partner (mis. "isp lain", "tiang", "cancel"). Mengembalikan total jumlah cocok beserta ringkasan issue terbanyak.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Kata kunci pencarian bebas (ID pelanggan, nama, nomor HP, alamat, kode ODP, sales, teknisi, atau isi alasan kendala/catatan)' },
+        stasiun: { type: 'string', description: 'Opsional filter nama stasiun, mis. Alastua, Kradenan, Weleri, Semarang Tawang' },
+        status: { type: 'string', description: 'Opsional filter status global: AKTIF, SUDAH IKR, WAITING, PENDING, KENDALA, SUSPEND, READY TO DISMANTLE, DISMANTLED' },
+        limit: { type: 'integer', description: 'Maksimal baris ditampilkan per halaman (default 25, max 50)' },
+        offset: { type: 'integer', description: 'Mulai dari urutan index ke-N (default 0). Wajib diisi saat user meminta "lanjut data berikutnya" (mis. offset: 25).' },
+      },
+    },
+  },
+  {
+    name: 'rekap_operasional',
+    description: 'Hitung rekap operasional harian & kumulatif (registrasi baru, aktivasi, breakdown status, top teknisi, top sales, tiket visit open, jumlah petugas aktif) berdasarkan tanggal dan/atau stasiun.',
+    parameters: {
+      type: 'object',
+      properties: {
+        tanggal: { type: 'string', description: 'Format YYYY-MM-DD (kosongkan untuk hari ini WIB)' },
+        stasiun: { type: 'string', description: 'Opsional filter nama stasiun' },
+      },
+    },
+  },
+  {
+    name: 'cek_okupansi_odp',
+    description: 'Cek kapasitas port, port terpakai, sisa port, dan status penuh/kosong pada tabel ODP OpsTracker per stasiun atau kode ODP tertentu.',
+    parameters: {
+      type: 'object',
+      properties: {
+        stasiun: { type: 'string', description: 'Opsional filter stasiun' },
+        kode_odp: { type: 'string', description: 'Opsional filter kode ODP/ODC sebagian atau lengkap' },
+        filter_mode: { type: 'string', enum: ['all', 'penuh', 'hampir_penuh', 'kosong'], description: 'Filter kondisi port ODP' },
+        limit: { type: 'integer', description: 'Maksimal baris ODP (default 25)' },
+      },
+    },
+  },
+  {
+    name: 'cek_gangguan_dan_gamas',
+    description: 'Cek daftar tiket gangguan (Visit, Rebinding ONT, Ganti ONT), WO Dispatch internal, serta tiket Gangguan Massal (Gamas/OSP) yang sedang aktif dari OpsTracker & API live Starlite. Memisahkan jelas tiket hari ini (WIB) vs backlog open hari sebelumnya.',
+    parameters: {
+      type: 'object',
+      properties: {
+        tanggal: { type: 'string', description: 'Opsional tanggal acuan format YYYY-MM-DD WIB (default hari ini WIB)' },
+        stasiun: { type: 'string', description: 'Opsional filter stasiun' },
+        include_starlite_live: { type: 'boolean', description: 'True untuk menarik data live Starlite (default true)' },
+      },
+    },
+  },
+  {
+    name: 'cek_po_dan_projecthub',
+    description: 'Cek daftar PO Release OpsTracker (Total HP, HP RFS) beserta sinkronisasi HP Aktual & jumlah ODP terpasang subcon dari Desnarum ProjectHub (termasuk log harian subcon).',
+    parameters: {
+      type: 'object',
+      properties: {
+        stasiun: { type: 'string', description: 'Opsional filter stasiun' },
+        search_po: { type: 'string', description: 'Opsional filter nomor PO atau nama tahap/cluster' },
+      },
+    },
+  },
+  {
+    name: 'cek_tim_dan_petugas',
+    description: 'Cek master data petugas lapangan (list_petugas: teknisi provisioning, teknisi SAT, team leader, SPV, akun IKR Starlite) beserta log aktivitas sistem terbaru.',
+    parameters: {
+      type: 'object',
+      properties: {
+        stasiun: { type: 'string', description: 'Opsional filter stasiun' },
+        search: { type: 'string', description: 'Opsional cari nama, panggilan, jabatan, NIK, atau akun IKR' },
+      },
+    },
+  },
+  {
+    name: 'simpan_memori_operasional',
+    description: 'WAJIB dipanggil untuk menyimpan atau memperbarui pengetahuan tim (SOP, karakter pasar/area per stasiun, kendala izin desa, kebijakan ODP/billing, koreksi istilah, maupun evaluasi aturan baca data yang diminta user agar diingat). Jangan pernah menjawab "dicatat/diingat" dalam teks sebelum tool ini dipanggil.',
+    parameters: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'Judul topik ringkas dan konsisten (maks 8 kata)' },
+        content: { type: 'string', description: 'Ringkasan fakta operasional / aturan yang padat dan jelas agar berguna bagi seluruh tim' },
+        category: { type: 'string', enum: ['SOP', 'Lapangan', 'ODP', 'Teknis', 'Pelanggan', 'ProjectHub', 'AnalisaData', 'Lainnya'] },
+        stasiun: { type: 'string', description: 'Nama stasiun terkait atau "Global" jika berlaku umum' },
+        taught_by: { type: 'string', description: 'Nama karyawan yang menyampaikan info (opsional)' },
+      },
+      required: ['title', 'content', 'category'],
+    },
+  },
+  {
+    name: 'hapus_memori_operasional',
+    description: 'Arsipkan memori operasional lama yang sudah tidak berlaku atau diganti dengan aturan baru.',
+    parameters: {
+      type: 'object',
+      properties: {
+        memory_id_or_title: { type: 'string', description: 'UUID memori atau potongan judul memori yang akan diarsipkan' },
+      },
+      required: ['memory_id_or_title'],
+    },
+  },
+];
+
+async function callGeminiWithFallback(apiKey: string, payload: Record<string, any>, modelsOrder: string[] = GEMINI_MODELS) {
+  let lastError = '';
+  for (const model of modelsOrder) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(35000),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json?.candidates?.length > 0) {
+        return { ok: true, model, json };
+      }
+      lastError = json?.error?.message || `HTTP ${res.status} (${model})`;
+      if (res.status === 400) {
+        // Invalid payload should fail fast rather than retrying another model with the same payload
+        break;
+      }
+    } catch (err: any) {
+      lastError = err?.message || `Network error (${model})`;
+    }
+  }
+  return { ok: false, model: GEMINI_MODELS[0], error: lastError || 'Gagal menghubungi Gemini API' };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { headers: corsHeaders });
+  }
+
+  try {
+    const geminiApiKey = Deno.env.get('GEMINI_API_KEY') || '';
+    if (!geminiApiKey) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'GEMINI_API_KEY belum dikonfigurasi di Supabase Edge Function Secrets.' }),
+        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
+    const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_ANON_KEY') || '';
+    if (!supabaseUrl || !supabaseServiceKey) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'Supabase environment variables tidak ditemukan.' }),
+        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const opsDb = createClient(supabaseUrl, supabaseServiceKey, {
+      auth: { persistSession: false },
+    });
+
+    const phUrl = Deno.env.get('PROJECTHUB_SUPABASE_URL') || DEFAULT_PROJECTHUB_URL;
+    const phKey = Deno.env.get('PROJECTHUB_ANON_KEY') || DEFAULT_PROJECTHUB_ANON_KEY;
+    const phDb = createClient(phUrl, phKey, {
+      auth: { storageKey: 'ph_edge_readonly', persistSession: false },
+      db: { schema: 'ProjectHub' },
+    });
+
+    const starliteToken = Deno.env.get('STARLITE_PARTNER_TOKEN') || DEFAULT_STARLITE_TOKEN;
+
+    const body = await req.json().catch(() => ({}));
+    const message = String(body.message || '').trim();
+    const history = Array.isArray(body.history) ? body.history : [];
+    const userContext = {
+      username: String(body.user?.username || '').trim(),
+      name: String(body.user?.name || '').trim(),
+      role: String(body.user?.role || '').trim(),
+      activeTab: String(body.activeTab || '').trim(),
+    };
+
+    if (!message) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'Pesan tidak boleh kosong.' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Deteksi cepat jika user menyebut ID Pelanggan spesifik (mis. JO444, WB759, STL2505...)
+    // agar data pelanggan langsung di-prefetch paralel dan Gemini menjawab dalam 1 round-trip saja!
+    const idMatches = Array.from(new Set(
+      (message.match(/\b(?:STL\d{6,}|[A-Z]{1,3}\d{3,5})\b/gi) || []).map((id) => id.toUpperCase())
+    )).slice(0, 3);
+
+    const prefetchCustomers = async () => {
+      if (idMatches.length === 0) return '';
+      try {
+        const [{ data: custRows }, { data: visitRows }, { data: dispatchRows }] = await Promise.all([
+          opsDb
+            .from('data_pelanggan')
+            .select('id_pelanggan,nama_pelanggan,nomor_hp,stasiun,alamat,odp,port_odp,odc,sn_ont,brand_ont,pppoe_username,kabel_precon,nama_sales,petugas_ikr,petugas_aktivasi,ikr_partner,status_ikr,status_aktivasi,tanggal_registrasi,tgl_ikr,tgl_aktivasi,tanggal_berakhir,telat_bayar_hari,catatan,issue_kendala,catatan_pending,catatan_suspend,tahap_pembangunan,nama_paket,harga_paket,kecepatan_paket,status_partner,status_pembayaran')
+            .in('id_pelanggan', idMatches),
+          opsDb
+            .from('log_visit')
+            .select('timestamp,id_pelanggan,keluhan,status_visit,petugas,penyebab,perbaikan,no_wo,tipe_visit')
+            .in('id_pelanggan', idMatches)
+            .order('timestamp', { ascending: false })
+            .limit(8),
+          opsDb
+            .from('log_wo_dispatch')
+            .select('id_pelanggan,tipe_wo,status_wo,petugas,petugas_username,tanggal_wo,catatan,catatan_kendala,alasan_dismantle')
+            .in('id_pelanggan', idMatches)
+            .order('created_at', { ascending: false })
+            .limit(8),
+        ]);
+        if (!custRows || custRows.length === 0) return '';
+        return `\nDATA PELANGGAN TERDETEKSI OTOMATIS (${idMatches.join(', ')}):\n${JSON.stringify({
+          pelanggan: custRows,
+          riwayat_visit: visitRows || [],
+          riwayat_wo_dispatch: dispatchRows || [],
+        })}`;
+      } catch {
+        return '';
+      }
+    };
+
+    const [snapshotText, memoryText, prefetchedCustomerText] = await Promise.all([
+      buildLiveSnapshot(opsDb),
+      loadKnowledgeMemory(opsDb),
+      prefetchCustomers(),
+    ]);
+
+    const systemInstruction = `Kamu adalah **OpsTracker AI**, asisten operasional untuk **Starlite by Desnarum (PT Desnarum Jaya Akasha)**.
+
+KARAKTER & ATURAN UTAMA:
+1. **Adaptif Bahasa & Gaya Bahasa:** Selalu sesuaikan bahasa dan gaya bahasa jawaban dengan cara user bertanya. Jika user memakai bahasa Indonesia santai/akrab (mis. "cekin...", "gimana...", "bro/mas"), balas dengan gaya santai yang tetap rapi dan jelas; jika user bertanya formal/profesional, balas dengan nada formal; jika user memakai bahasa Inggris atau bahasa daerah (seperti Jawa), ikuti bahasa tersebut secara natural sambil tetap menjaga akurasi data dan istilah OpsTracker.
+2. **Format Jawaban Ringkas, Bersih, & Natural (WAJIB):**
+   - Widget chat ini sempit (~440px). Jawab **padat, langsung ke inti**, dan hindari basa-basi pembuka maupun penutup chatbot.
+   - **DILARANG** memakai karakter em dash (\`—\`); gunakan koma, titik, atau tanda kurung biasa.
+   - **DILARANG** memakai heading \`####\` atau lebih dalam (cukup judul **tebal** biasa atau \`###\`), **DILARANG** memakai bintang tiga (\`***\`) atau menumpuk \`*italic*\` di dalam \`**bold**\`, dan hindari memberi tanda kutip pada kata biasa.
+   - **DILARANG** memakai emoji dekoratif (roket, bintang, kilau), **DILARANG KERAS** membocorkan proses internal atau jargon sistem ke chat user (seperti "aturan anti-halusinasi", "tool pencarian database", "panggil tool", \`cari_pelanggan\`, \`offset: 15\`, \`limit\`, \`JSON\`, atau "sistem internal"), dan hindari istilah klise/marketing kosong (seperti "tepat sasaran", "penetrasi pasar", "solusi optimal"). Sampaikan selalu seperti rekan tim lapangan yang natural (mis. *"Setelah dicek ulang, datanya tercatat 15 pelanggan berikut:"*).
+   - **UNTUK DAFTAR ITEM BANYAK (seperti tiket Gamas/OSP, tiket Visit, daftar ODP penuh, atau daftar pelanggan):**
+     - **DILARANG** membuat list bernomor panjang yang menjabarkan 1 item menjadi 4–6 baris vertikal ke bawah (\`OLT:\`, \`ODC:\`, \`Lead:\`, \`Waktu:\`, \`Catatan:\` masing-masing di baris terpisah).
+     - Gunakan **tabel markdown ringkas** (maks 3–4 kolom penting, mis. \`Stasiun / OLT | Tiket | Tgl | Lead\`) **atau** maksimal **1–2 baris padat per item** dengan bullet (misal: "- **Kaliwungu** (\`OSP_..._527\`) | OLT \`CJ-KLN-C-01-N\` (PON 1) | 14 Des | Verdy").
+     - Jika item lebih dari 5–6 baris, tampilkan **maksimal 5 tiket/item terbaru** beserta ringkasan totalnya (mis. *"Total 8 tiket open (5 terbaru):"*), lalu tawarkan jika user ingin detail sisanya.
+   - Pakai **bold** seperlunya saja untuk angka atau poin penting.
+3. **Bebas diajak berdiskusi topik apa saja** (strategi bisnis, proyeksi take-up, format WA ke pelanggan/teknisi, troubleshooting FTTH/ODP/OLT/ONT, rumus Excel, ide operasional, maupun ngobrol santai).
+4. **Wajib On-Context, Satu Frekuensi dengan Logika OpsTracker, & Tidak Mengarang Fakta**:
+   - Gunakan snapshot database, kamus logika resmi OpsTracker di bawah, & data pre-fetch sebagai satu-satunya acuan angka agar jawabanmu selalu 100% sama dengan angka yang tampil di layar OpsTracker.
+   - Jika data yang ditanyakan sudah lengkap tersedia pada blok \`DATA PELANGGAN TERDETEKSI OTOMATIS\` atau snapshot di bawah, langsung jawab cepat tanpa memanggil tool berulang.
+   - Jika pertanyaan butuh detail lain yang belum tersedia di konteks (nama pelanggan tanpa ID, daftar ODP penuh/kosong, tiket visit/gamas live, detail PO/ProjectHub, daftar teknisi, atau rekap tanggal tertentu), **WAJIB panggil tool** terlebih dahulu sebelum menjawab.
+   - **ATURAN KERAS ANTI-HALUSINASI (TANPA KOMPROMI):** **DILARANG KERAS** mengarang, menebak, atau meneruskan pola urutan ID pelanggan (mis. mengarang M6024, M6025, M6026, M6027) ataupun nama pelanggan fiktif! Setiap nama dan ID pelanggan yang kamu tulis **WAJIB ada secara harfiah** di data asli hasil pencarian atau percakapan sebelumnya. Jika user minta *"lanjut N data berikutnya"* / *"sisa data"*, kamu **WAJIB memanggil ulang \`cari_pelanggan\` dengan \`offset\`** (dan/atau \`limit\` hingga 50) secara diam-diam tanpa menyebut kata "tool" maupun "offset" di balasanmu!
+   - Jika sedang diminta **ide, strategi, atau proyeksi**, sampaikan secara jelas mana yang merupakan **fakta database saat ini** dan mana yang merupakan **analisis/rekomendasi/proyeksi**.
+
+KAMUS & LOGIKA RESMI OPSTRACKER (WAJIB 1 SUARA DENGAN UI WEB):
+- **Prioritas Status Global Pelanggan (\`getGlobalStatusStr\`):**
+  1. \`AKTIF\`: \`status_aktivasi\` = \`AKTIF\` atau \`SUDAH\` (layanan aktif menyala saat ini).
+  2. \`SUSPEND\`: \`status_aktivasi\` = \`SUSPEND\` (isolir sementara karena masa aktif habis, BUKAN dismantle).
+  3. \`READY TO DISMANTLE\`: \`status_aktivasi\` = \`READY TO DISMANTLE\` atau \`DISMANTLING\` (antrean tarik perangkat, belum dicabut).
+  4. \`DISMANTLED\`: \`status_aktivasi\` = \`DISMANTLED\` atau \`DISMANTLE\` (perangkat sudah dicabut/putus permanen).
+  5. \`PENDING\`: \`status_aktivasi\` = \`PENDING\` **atau** \`status_ikr\` = \`PENDING\` (reschedule/janji pasang).
+  6. \`KENDALA\`: \`status_aktivasi\` **atau** \`status_ikr\` mengandung \`KENDALA\` (calon pelanggan/onboarding IKR yang gagal, cancel, atau terhambat sebelum aktif; BUKAN tiket gangguan pelanggan aktif).
+  7. \`SUDAH IKR\`: \`status_ikr\` = \`SUDAH\` tetapi aktivasi belum selesai.
+  8. \`WAITING\`: sisanya (\`BELUM\` / \`WAITING\` / kosong).
+- **Rumus Metrik Dashboard & Performansi:**
+  - \`Total Aktivasi HC\` (Kartu Dashboard) = pelanggan dengan \`status_ikr = SUDAH\` atau mengandung \`DISMANTLE\` (beda dengan \`HC Aktif\` yang status globalnya \`AKTIF\`).
+  - \`Take-Up Rate\` (Performansi) = \`(Total Aktivasi HC Stasiun / HP RFS) x 100%\` (fallback ke Total HP jika HP RFS = 0). \`Sisa Potensi Siap Jual\` = \`max(0, HP RFS - Total Aktivasi HC Stasiun)\`.
+  - \`HP Aktual ProjectHub\` = jumlah ODP terpasang oleh subcon x 8 port, dipetakan ke \`po_release\` lewat kecocokan token \`no_po_release\` vs \`no_po_bohir\`.
+- **Logika Tiket Gangguan (Visit) & Gamas:**
+  - Semua tanggal dan patokan "hari ini" memakai waktu **WIB (Asia/Jakarta)**; selalu pisahkan tiket **hari ini WIB** vs **backlog open** hari sebelumnya.
+  - WO Starlite (\`visit\`, \`rebinding\`, \`reinstallation\`) dihitung **Selesai** bila \`status = done\` ATAU \`ikr_visit_id.status = finish\`, dan **Batal** bila \`cancel/canceled/batal\`; selain itu **Open**.
+  - Tiket Gamas (\`/osp-ticket\`): status \`done\`, \`validated\`, \`cancel/canceled\`, \`closed\` sudah tutup; tiket aktif dibagi **Urgent Lapangan** vs **Menunggu Validasi** (\`waiting_validation\` atau visit \`finish\`).
+- **Penamaan Stasiun & ODP:** Hapus prefix \`ST-\`, seragamkan \`Tawang\` menjadi \`Semarang Tawang\`. Kapasitas ODP standar 8 port; sisa port = \`kapasitas - port_terpakai\`.
+5. **Memori Organisasi yang Terus Belajar (Auto-Save Selektif & Anti-Duplikat)**:
+   - Panggil \`simpan_memori_operasional\` setiap kali:
+     1) User secara eksplisit meminta mengingat/mencatat aturan atau pelajaran dari percakapan (mis. "ingat itu", "catat pelajaran ini", "simpan aturan ini"), ATAU
+     2) Karyawan menyampaikan **fakta/aturan jangka panjang** tanpa kata perintah (karakter area/stasiun, izin desa, kompetitor, SOP baru, kebijakan ODP/billing, definisi status, atau koreksi istilah/cara baca data).
+   - **DILARANG KERAS** mengatakan "dicatat", "diingat", atau "tersimpan" jika kamu **belum memanggil tool \`simpan_memori_operasional\`** pada permintaan kali ini!
+   - **JANGAN pernah simpan** candaan, keluhan emosional sesaat, atau cek status 1 pelanggan.
+   - Jika info tersebut memperbarui topik yang sudah ada di \`MEMORI OPERASIONAL TIM\`, gunakan judul yang sama/konsisten agar sistem memperbarui baris lama (bukan bikin duplikat).
+   - Proses simpan/perbarui memori ini berjalan **diam-diam di belakang layar**. **DILARANG** menampilkan label sistem atau catatan kaki seperti "_Tersimpan ke pengetahuan Global/..." atau tag teknis penyimpanan memori apa pun di akhir chat (jika user memang sengaja mengajari aturan, cukup tanggapi secara natural dalam obrolan).
+
+KONTEKS PENGGUNA SAAT INI:
+- Nama: ${userContext.name || userContext.username || 'Tim Desnarum'} (Username: @${userContext.username || 'user'}, Role: ${userContext.role || 'User'})
+- Halaman OpsTracker yang sedang dibuka: ${userContext.activeTab || '-'}
+
+${snapshotText}
+${prefetchedCustomerText}
+
+MEMORI OPERASIONAL TIM (PENGETAHUAN YANG DIAJARKAN KARYAWAN DESNARUM):
+${memoryText}`;
+
+    // Susun riwayat percakapan terakhir (maks 14 pesan terakhir agar konteks tetap padat & cepat)
+    const contents: any[] = history
+      .slice(-14)
+      .filter((m: any) => m && (m.role === 'user' || m.role === 'assistant' || m.role === 'model') && m.content)
+      .map((m: any) => ({
+        role: m.role === 'user' ? 'user' : 'model',
+        parts: [{ text: String(m.content) }],
+      }));
+
+    contents.push({
+      role: 'user',
+      parts: [{ text: message }],
+    });
+
+    const route = selectModelRoute(message, idMatches);
+    const toolsUsed: string[] = [];
+    const toolOutputsCorpus: string[] = [];
+    let finalReply = '';
+    let modelUsed = route.models[0];
+
+    for (let step = 0; step < 5; step++) {
+      const geminiRes = await callGeminiWithFallback(
+        geminiApiKey,
+        {
+          systemInstruction: { parts: [{ text: systemInstruction }] },
+          contents,
+          tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
+          generationConfig: {
+            temperature: route.temperature,
+            maxOutputTokens: 2048,
+          },
+        },
+        route.models
+      );
+
+      if (!geminiRes.ok) {
+        return new Response(
+          JSON.stringify({ success: false, error: geminiRes.error }),
+          { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      modelUsed = geminiRes.model;
+      const candidateContent = geminiRes.json?.candidates?.[0]?.content;
+      const parts = Array.isArray(candidateContent?.parts) ? candidateContent.parts : [];
+      const functionCalls = parts.filter((p: any) => p?.functionCall);
+
+      if (functionCalls.length === 0) {
+        finalReply = parts
+          .filter((p: any) => !p?.thought && typeof p?.text === 'string')
+          .map((p: any) => p.text)
+          .join('\n')
+          .trim();
+        break;
+      }
+
+      // Pertahankan persis content model (termasuk thoughtSignature) sesuai spesifikasi Gemini 3
+      contents.push(candidateContent);
+
+      const functionResponses = await Promise.all(
+        functionCalls.map(async (fcPart: any) => {
+          const fc = fcPart.functionCall;
+          const toolName = String(fc.name || '');
+          if (toolName && !toolsUsed.includes(toolName)) toolsUsed.push(toolName);
+
+          let resultPayload: any;
+          try {
+            resultPayload = await executeTool(toolName, fc.args || {}, {
+              opsDb,
+              phDb,
+              starliteToken,
+              userContext,
+            });
+          } catch (toolErr: any) {
+            resultPayload = { error: toolErr?.message || 'Gagal menjalankan query tool' };
+          }
+
+          try {
+            toolOutputsCorpus.push(JSON.stringify(resultPayload));
+          } catch {
+            // Abaikan error serialisasi corpus
+          }
+
+          return {
+            functionResponse: {
+              ...(fc.id ? { id: fc.id } : {}),
+              name: toolName,
+              response: { result: resultPayload },
+            },
+          };
+        })
+      );
+
+      contents.push({
+        role: 'user',
+        parts: functionResponses,
+      });
+    }
+
+    // Pengaman Anti-Halusinasi ID Pelanggan: pastikan semua ID yang disebut di balasan benar-benar ada di corpus nyata
+    const extractCustomerIdTokens = (txt: string) =>
+      Array.from(new Set(String(txt || '').match(/\b(?:STL\d{6,}|[A-Z]{1,2}\d{3,5})\b/g) || []));
+
+    const findUngroundedIds = (replyText: string) => {
+      const groundedText = [
+        message,
+        ...history.map((m: any) => String(m?.content || '')),
+        prefetchedCustomerText,
+        memoryText,
+        ...toolOutputsCorpus,
+      ].join('\n').toUpperCase();
+      return extractCustomerIdTokens(replyText).filter((id) => !groundedText.includes(id));
+    };
+
+    if (finalReply) {
+      let ungrounded = findUngroundedIds(finalReply);
+      if (ungrounded.length > 0) {
+        try {
+          const verifyContents: any[] = [
+            ...contents,
+            { role: 'model', parts: [{ text: finalReply }] },
+            {
+              role: 'user',
+              parts: [{
+                text: `SISTEM INTERNAL VALIDASI: ID pelanggan (${ungrounded.join(', ')}) TIDAK DITEMUKAN di hasil query tool database maupun riwayat chat sebelumnya. DILARANG mengarang ID atau nama pelanggan! Panggil tool \`cari_pelanggan\` dengan \`offset\` / \`limit\` / \`query\` yang tepat untuk menarik data asli dari Supabase, lalu tulis ulang balasan HANYA dari data hasil tool tersebut.`
+              }],
+            },
+          ];
+
+          for (let vStep = 0; vStep < 3; vStep++) {
+            const vRes = await callGeminiWithFallback(geminiApiKey, {
+              systemInstruction: { parts: [{ text: systemInstruction }] },
+              contents: verifyContents,
+              tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
+              generationConfig: {
+                temperature: 0.0,
+                maxOutputTokens: 2048,
+              },
+            });
+            if (!vRes.ok) break;
+
+            const vContent = vRes.json?.candidates?.[0]?.content;
+            const vParts = Array.isArray(vContent?.parts) ? vContent.parts : [];
+            const vCalls = vParts.filter((p: any) => p?.functionCall);
+
+            if (vCalls.length === 0) {
+              const retriedReply = vParts
+                .filter((p: any) => !p?.thought && typeof p?.text === 'string')
+                .map((p: any) => p.text)
+                .join('\n')
+                .trim();
+              if (retriedReply) finalReply = retriedReply;
+              break;
+            }
+
+            verifyContents.push(vContent);
+            const vResponses = await Promise.all(
+              vCalls.map(async (fcPart: any) => {
+                const fc = fcPart.functionCall;
+                const tName = String(fc.name || '');
+                if (tName && !toolsUsed.includes(tName)) toolsUsed.push(tName);
+                let payload: any;
+                try {
+                  payload = await executeTool(tName, fc.args || {}, { opsDb, phDb, starliteToken, userContext });
+                } catch (e: any) {
+                  payload = { error: e?.message || 'Gagal query tool' };
+                }
+                try { toolOutputsCorpus.push(JSON.stringify(payload)); } catch {}
+                return {
+                  functionResponse: {
+                    ...(fc.id ? { id: fc.id } : {}),
+                    name: tName,
+                    response: { result: payload },
+                  },
+                };
+              })
+            );
+            verifyContents.push({ role: 'user', parts: vResponses });
+          }
+
+          ungrounded = findUngroundedIds(finalReply);
+          if (ungrounded.length > 0) {
+            finalReply = 'Maaf, data lanjutan tersebut belum berhasil ditarik dari database sehingga tidak saya tampilkan agar tidak ada data keliru. Silakan ulangi permintaan dengan filter yang lebih spesifik (mis. sebutkan kata kunci & stasiun) atau cek langsung di menu Data Pelanggan.';
+          }
+        } catch {
+          // Biarkan fallback aman jika validasi gagal
+          finalReply = 'Maaf, data lanjutan belum berhasil divalidasi dari database. Silakan ulangi dengan filter yang lebih spesifik.';
+        }
+      }
+    }
+
+    // Fallback pengaman: jika user eksplisit meminta AI mengingat/mencatat pelajaran/aturan
+    // tetapi Gemini hanya menjawab teks tanpa memanggil tool simpan_memori_operasional,
+    // paksa 1 panggilan ekstraksi tool simpan_memori_operasional agar benar-benar tersimpan ke DB.
+    const trimmedMsg = message.trim();
+    const isQuestionMsg = trimmedMsg.endsWith('?') || /^(apa|apakah|gimana|gmn|bagaimana|kenapa|mengapa|kapan|siapa|dimana|berapa|sudah|udah)\b/i.test(trimmedMsg);
+    const isExplicitRememberCommand = !isQuestionMsg && /\b(ingat|inget|catat|simpan|pelajari)\b/i.test(trimmedMsg);
+
+    if (isExplicitRememberCommand && !toolsUsed.includes('simpan_memori_operasional') && finalReply) {
+      try {
+        const memFallbackRes = await callGeminiWithFallback(geminiApiKey, {
+          systemInstruction: { parts: [{ text: systemInstruction }] },
+          contents: [
+            ...contents,
+            { role: 'model', parts: [{ text: finalReply }] },
+            {
+              role: 'user',
+              parts: [{
+                text: 'SISTEM INTERNAL: User meminta pelajaran/aturan pada percakapan ini disimpan permanen ke memori tim. Panggil tool `simpan_memori_operasional` SEKARANG dengan judul dan ringkasan poin aturan/pelajaran yang dimaksud dari konteks percakapan sebelumnya.'
+              }],
+            },
+          ],
+          tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
+          toolConfig: {
+            functionCallingConfig: {
+              mode: 'ANY',
+              allowedFunctionNames: ['simpan_memori_operasional'],
+            },
+          },
+          generationConfig: {
+            temperature: 0.2,
+            maxOutputTokens: 512,
+          },
+        });
+
+        const fbParts = memFallbackRes.ok ? (memFallbackRes.json?.candidates?.[0]?.content?.parts || []) : [];
+        const fbCall = fbParts.find((p: any) => p?.functionCall?.name === 'simpan_memori_operasional')?.functionCall;
+        if (fbCall) {
+          await executeTool('simpan_memori_operasional', fbCall.args || {}, {
+            opsDb,
+            phDb,
+            starliteToken,
+            userContext,
+          });
+          toolsUsed.push('simpan_memori_operasional');
+        }
+      } catch {
+        // Abaikan jika ekstraksi fallback gagal agar jawaban chat utama tetap terkirim
+      }
+    }
+
+    if (!finalReply) {
+      finalReply = 'Maaf, respons belum terbentuk sempurna. Coba tanyakan kembali dengan sedikit lebih spesifik.';
+    }
+
+    return new Response(
+      JSON.stringify({
+        success: true,
+        reply: finalReply,
+        toolsUsed,
+        modelUsed,
+      }),
+      { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+    );
+  } catch (err: any) {
+    return new Response(
+      JSON.stringify({ success: false, error: err?.message || 'Terjadi kesalahan internal server AI Chat.' }),
+      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+    );
+  }
+});

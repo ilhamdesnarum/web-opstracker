@@ -216,17 +216,17 @@ export function DashboardView({
     }
   }, [parentBastLastSync]);
 
-  const loadPartnerBast = async (force = false) => {
+  const loadPartnerBast = async (force = false, silent = false) => {
     if (!isSelectedToday) return;
     if (onRefreshBast) {
-      const res = await onRefreshBast(force);
+      const res = await onRefreshBast(force, silent);
       if (res && res.data) {
         setPartnerBastData(res.data);
         setBastLastSync(res.lastSync || new Date());
       }
       return res;
     }
-    setIsBastLoading(true);
+    if (!silent) setIsBastLoading(true);
     try {
       const res = await fetchPartnerBastToday(todayWib, force);
       if (res && res.success && res.data) {
@@ -237,18 +237,20 @@ export function DashboardView({
     } catch (err) {
       console.warn("Gagal load BAST partner:", err);
     } finally {
-      setIsBastLoading(false);
+      if (!silent) setIsBastLoading(false);
     }
   };
 
   useEffect(() => {
     if (isSelectedToday) {
-      loadPartnerBast(false);
+      loadPartnerBast(false, (partnerBastData || []).length > 0);
 
-      // Auto-sync BAST setiap 30 detik di level Dashboard
+      // Auto-sync BAST setiap 60 detik secara senyap (dijeda saat tab browser tidak aktif)
       const bastInterval = setInterval(() => {
-        loadPartnerBast(true);
-      }, 30000);
+        if (!document.hidden) {
+          loadPartnerBast(true, true);
+        }
+      }, 60000);
 
       return () => clearInterval(bastInterval);
     }
@@ -2875,7 +2877,7 @@ export function DashboardView({
         isLoading={parentBastLoading || isBastLoading}
         isLive={isSelectedToday && partnerBastData.length > 0}
         lastSync={bastLastSync || parentBastLastSync}
-        onRefresh={() => loadPartnerBast(true)}
+        onRefresh={(silent = false) => loadPartnerBast(true, silent)}
         initialFilterStatus={bastInitialFilter}
       />
 

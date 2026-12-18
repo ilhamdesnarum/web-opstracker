@@ -36,23 +36,26 @@ export default function BastPartnerModal({
     onRefreshRef.current = onRefresh;
   }, [onRefresh]);
 
-  // Auto-sync saat modal terbuka:
-  // 1. Langsung fetch data terbaru saat modal baru dibuka
-  // 2. Pasang interval polling berkala setiap 20 detik selama modal aktif terbuka
+  const hasRowsRef = useRef((bastData || []).length > 0);
+  useEffect(() => {
+    hasRowsRef.current = (bastData || []).length > 0;
+  }, [bastData]);
+
+  // Auto-sync saat modal terbuka (secara senyap di latar belakang agar daftar tidak berkedip/reset):
+  // 1. Jika data sudah ada, sinkronkan secara silent; jika masih kosong, tampilkan loader awal
+  // 2. Interval berkala tiap 60 detik secara silent, dan otomatis jeda saat tab browser tidak aktif
   useEffect(() => {
     if (!isOpen) return;
 
-    // Trigger refresh langsung saat modal dibuka (jika tidak sedang loading)
     if (onRefreshRef.current && !isLoadingRef.current) {
-      onRefreshRef.current();
+      onRefreshRef.current(hasRowsRef.current);
     }
 
-    // Interval polling berkala setiap 20 detik selama modal terbuka
     const intervalTimer = setInterval(() => {
-      if (onRefreshRef.current && !isLoadingRef.current) {
-        onRefreshRef.current();
+      if (!document.hidden && onRefreshRef.current && !isLoadingRef.current) {
+        onRefreshRef.current(true);
       }
-    }, 20000);
+    }, 60000);
 
     return () => clearInterval(intervalTimer);
   }, [isOpen]);
@@ -229,7 +232,7 @@ export default function BastPartnerModal({
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                     <span>Portal Mitra Real-Time</span>
-                    <span className="text-emerald-600/80 font-semibold">• Auto-Sync 20d</span>
+                    <span className="text-emerald-600/80 font-semibold">• Auto-Sync 60d</span>
                     {lastSync && (
                       <span className="text-emerald-700 font-medium tabular-nums">
                         • {new Date(lastSync).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
@@ -252,7 +255,7 @@ export default function BastPartnerModal({
             {onRefresh && (
               <button
                 type="button"
-                onClick={onRefresh}
+                onClick={() => onRefresh(false)}
                 disabled={isLoading}
                 className={`inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 rounded-xl border text-xs font-bold transition-all shadow-2xs cursor-pointer active:scale-95 disabled:cursor-wait ${isLoading
                     ? 'bg-emerald-50 text-emerald-700 border-emerald-300 ring-2 ring-emerald-500/20'
@@ -549,7 +552,7 @@ export default function BastPartnerModal({
 
         {/* Content Table / Card Container (Scrollable) */}
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-5 custom-scrollbar bg-slate-50/30">
-          {isLoading ? (
+          {isLoading && comparison.allReconciledList.length === 0 ? (
             <div className="py-24 px-4 flex flex-col items-center justify-center animate-fade">
               {/* Multi-layered Pulsing & Rotating Glow Ring */}
               <div className="relative flex items-center justify-center mb-6">
