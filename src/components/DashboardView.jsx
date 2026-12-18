@@ -220,7 +220,7 @@ export function DashboardView({
     if (!isSelectedToday) return;
     if (onRefreshBast) {
       const res = await onRefreshBast(force, silent);
-      if (res && res.data) {
+      if (res && res.success && Array.isArray(res.data) && (res.data.length > 0 || res.isComplete)) {
         setPartnerBastData(res.data);
         setBastLastSync(res.lastSync || new Date());
       }
@@ -229,7 +229,7 @@ export function DashboardView({
     if (!silent) setIsBastLoading(true);
     try {
       const res = await fetchPartnerBastToday(todayWib, force);
-      if (res && res.success && res.data) {
+      if (res && res.success && Array.isArray(res.data) && (res.data.length > 0 || res.isComplete)) {
         setPartnerBastData(res.data);
         setBastLastSync(res.lastSync || new Date());
         return res;

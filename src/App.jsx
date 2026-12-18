@@ -6,7 +6,7 @@ import { cleanOdpStr } from './utils';
 import { logActivity } from './services/activityLogService';
 
 // Services & Sync
-import { fetchPartnerBastToday, getTodayWibDateString } from './services/partnerBastService.js';
+import { fetchPartnerBastToday, getCachedBastToday, getTodayWibDateString } from './services/partnerBastService.js';
 import { fetchOpenPartnerVisits } from './services/partnerVisitService.js';
 import { syncSalesFromPartnerApi } from './services/partnerSalesService.js';
 import { syncNewCustomersFast } from './services/partnerNewCustomerService.js';
@@ -426,9 +426,9 @@ function App({ currentUser: propCurrentUser, onLogout }) {
   const [salesSyncToast, setSalesSyncToast] = useState({ show: false, message: '', type: 'success' });
 
   // --- LIVE BAST PARTNER STARLITE (STATE GLOBAL APP UNTUK AUTO-SYNC) ---
-  const [partnerBastData, setPartnerBastData] = useState([]);
+  const [partnerBastData, setPartnerBastData] = useState(() => getCachedBastToday()?.data || []);
   const [isBastLoading, setIsBastLoading] = useState(false);
-  const [bastLastSync, setBastLastSync] = useState(null);
+  const [bastLastSync, setBastLastSync] = useState(() => getCachedBastToday()?.lastSync || null);
   const bastRealtimeDebounceRef = useRef(null);
   const pelangganEventQueueRef = useRef([]);
   const pelangganFlushTimerRef = useRef(null);
@@ -438,8 +438,10 @@ function App({ currentUser: propCurrentUser, onLogout }) {
     try {
       const todayWib = getTodayWibDateString();
       const res = await fetchPartnerBastToday(todayWib, force);
-      if (res && res.success && res.data) {
-        setPartnerBastData(res.data);
+      if (res && res.success && Array.isArray(res.data)) {
+        if (res.data.length > 0 || res.isComplete) {
+          setPartnerBastData(prev => (res.data.length > 0 || res.isComplete ? res.data : prev));
+        }
         setBastLastSync(res.lastSync || new Date());
         return res;
       }

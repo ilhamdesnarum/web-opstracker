@@ -2168,13 +2168,39 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
             reason_dismantle: isDismantleStatus ? (updatePayload.reasonDismantle || null) : null,
             catatan_suspend: isSuspendUpdate ? (updatePayload.catatanSuspend || null) : null,
             reporter_suspend: isSuspendUpdate ? finalReporterSuspend : null,
-            tanggal_suspend: isSuspendUpdate ? cleanDbDate(finalTanggalSuspend || todayDateStr) : null
+            tanggal_suspend: isSuspendUpdate ? cleanDbDate(finalTanggalSuspend || todayDateStr) : null,
+            updated_at: new Date().toISOString()
           };
           if (updatePayload.namaSales !== undefined) updateData.nama_sales = updatePayload.namaSales;
           if (updatePayload.stasiun !== undefined) updateData.stasiun = updatePayload.stasiun;
           if (updatePayload.namaPelanggan !== undefined) updateData.nama_pelanggan = updatePayload.namaPelanggan;
           if (updatePayload.tahapPembangunan !== undefined) updateData.tahap_pembangunan = updatePayload.tahapPembangunan;
           if (updatePayload.ikrPartner !== undefined) updateData.ikr_partner = updatePayload.ikrPartner;
+
+          // Pengaman Anti-Stale Tab: cek data terbaru di Supabase sebelum menimpa
+          // agar edit catatan/konfirmasi dari tab lama tidak membalikkan laporan lapangan yang baru masuk
+          if (isWaitingUpdate && oldStatusUpper === 'WAITING') {
+            const { data: freshRow } = await supabase
+              .from('data_pelanggan')
+              .select('status_ikr,status_aktivasi,odp,sn_ont,petugas_ikr,petugas_aktivasi')
+              .eq('id_pelanggan', updatePayload.idPelanggan)
+              .maybeSingle();
+
+            if (freshRow) {
+              const freshAktUpper = String(freshRow.status_aktivasi || '').trim().toUpperCase();
+              const freshIkrUpper = String(freshRow.status_ikr || '').trim().toUpperCase();
+              const alreadyReportedInDb =
+                ['SUDAH', 'AKTIF', 'SUSPEND', 'DISMANTLED', 'DISMANTLE', 'READY TO DISMANTLE', 'DISMANTLING'].includes(freshAktUpper) ||
+                freshIkrUpper === 'SUDAH' ||
+                (!updatePayload.odpAktual && Boolean(String(freshRow.odp || '').trim())) ||
+                (!updatePayload.snOnt && Boolean(String(freshRow.sn_ont || '').trim()));
+
+              if (alreadyReportedInDb) {
+                const techInfo = freshRow.petugas_aktivasi || freshRow.petugas_ikr;
+                throw new Error(`Data pelanggan ini baru saja dilaporkan/diperbarui di lapangan${techInfo ? ` (${techInfo})` : ''}. Refresh halaman dulu agar laporan teknisi tidak tertimpa.`);
+              }
+            }
+          }
 
           let { error } = await supabase.from('data_pelanggan').update(updateData).eq('id_pelanggan', updatePayload.idPelanggan);
           if (error && (error.code === '42703' || String(error.message || '').includes('catatan_pending') || String(error.message || '').includes('catatan_suspend') || String(error.message || '').includes('reporter_suspend') || String(error.message || '').includes('tanggal_suspend') || String(error.message || '').includes('reporter_pending'))) {

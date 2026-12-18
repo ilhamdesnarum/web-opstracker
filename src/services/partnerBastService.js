@@ -72,12 +72,45 @@ export function cleanStationName(raw) {
   return proper;
 }
 
-// In-memory cache to prevent spamming the partner server
+// In-memory cache & sessionStorage cache to prevent empty flash on F5 and spamming partner API
+const BAST_SESSION_STORAGE_KEY = 'opstracker_bast_live_cache';
 let bastMemoryCache = {
   date: null,
   timestamp: 0,
   data: []
 };
+const inFlightBastRequests = new Map();
+
+export function getCachedBastToday(targetDate = null) {
+  const todayWib = targetDate || getTodayWibDateString();
+  const now = Date.now();
+  if (bastMemoryCache.date === todayWib && Array.isArray(bastMemoryCache.data) && bastMemoryCache.data.length > 0) {
+    return {
+      data: bastMemoryCache.data,
+      lastSync: bastMemoryCache.timestamp ? new Date(bastMemoryCache.timestamp) : null
+    };
+  }
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      const raw = sessionStorage.getItem(BAST_SESSION_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.date === todayWib && Array.isArray(parsed?.data) && parsed.data.length > 0 && (now - Number(parsed.timestamp || 0) < 15 * 60 * 1000)) {
+          bastMemoryCache = {
+            date: parsed.date,
+            timestamp: Number(parsed.timestamp || now),
+            data: parsed.data
+          };
+          return {
+            data: parsed.data,
+            lastSync: new Date(bastMemoryCache.timestamp)
+          };
+        }
+      }
+    }
+  } catch (_e) {}
+  return { data: [], lastSync: null };
+}
 
 /**
  * Fetch BAST customers activated on web partner today
@@ -99,6 +132,7 @@ export async function fetchPartnerBastToday(targetDate, forceRefresh = false) {
       count: bastMemoryCache.data.length,
       data: bastMemoryCache.data,
       isLive: true,
+      isComplete: true,
       lastSync: new Date(bastMemoryCache.timestamp)
     };
   }
@@ -110,8 +144,14 @@ export async function fetchPartnerBastToday(targetDate, forceRefresh = false) {
       count: 0,
       data: [],
       isLive: false,
+      isComplete: true,
       message: 'Live Partner API hanya menyediakan BAST hari ini'
     };
+  }
+
+  // Coalesce panggilan bersamaan (mis. App.jsx + DashboardView saat F5) menjadi 1 request
+  if (inFlightBastRequests.has(dateToFetch)) {
+    return inFlightBastRequests.get(dateToFetch);
   }
 
   const token = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_STARLITE_PARTNER_TOKEN)
@@ -126,14 +166,12 @@ export async function fetchPartnerBastToday(targetDate, forceRefresh = false) {
     ? '/api-mitra/mitra'
     : 'https://api-mitra.starliteindonesia.com/mitra';
 
-  try {
-    // 1. Ambil Pelanggan Reguler Aktif (halaman 1 sampai 4 secara paralel)
-    const pages = [1, 2, 3, 4];
-    const regPromises = pages.map(async (page) => {
+  const fetchJsonWithRetry = async (url, maxRetries = 1) => {
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 9000);
+      const timeoutId = setTimeout(() => controller.abort(), 15000);
       try {
-        const res = await fetch(`${partnerBaseUrl}/customer/active?page=${page}&page_size=10&sort_order=DESC`, {
+        const res = await fetch(url, {
           headers: {
             'Authorization': token,
             'Accept': 'application/json'
@@ -141,120 +179,168 @@ export async function fetchPartnerBastToday(targetDate, forceRefresh = false) {
           signal: controller.signal
         });
         clearTimeout(timeoutId);
-        if (!res.ok) return [];
-        const json = await res.json();
-        return (json?.data || []).map(item => ({ ...item, is_fasum: false }));
+        if (res.ok) {
+          const json = await res.json();
+          return { ok: true, data: Array.isArray(json?.data) ? json.data : [] };
+        }
+        if (attempt === maxRetries) return { ok: false, data: [] };
       } catch (_err) {
         clearTimeout(timeoutId);
-        return [];
+        if (attempt === maxRetries) return { ok: false, data: [] };
       }
-    });
-
-    // 2. Ambil Fasum Aktif (halaman 1 dan 2 secara paralel)
-    const fasumPages = [1, 2];
-    const fasumPromises = fasumPages.map(async (page) => {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 9000);
-      try {
-        const res = await fetch(`${partnerBaseUrl}/fasum/active?page=${page}&page_size=10&sort_order=DESC`, {
-          headers: {
-            'Authorization': token,
-            'Accept': 'application/json'
-          },
-          signal: controller.signal
-        });
-        clearTimeout(timeoutId);
-        if (!res.ok) return [];
-        const json = await res.json();
-        return (json?.data || []).map(item => ({ ...item, is_fasum: true, source: 'fasum' }));
-      } catch (_err) {
-        clearTimeout(timeoutId);
-        return [];
-      }
-    });
-
-    const [regBatches, fasumBatches] = await Promise.all([
-      Promise.all(regPromises),
-      Promise.all(fasumPromises)
-    ]);
-    const allCustomers = [...regBatches.flat(), ...fasumBatches.flat()];
-
-    const uniqueMap = new Map();
-
-    for (const c of allCustomers) {
-      if (!c) continue;
-      const rawId = c.customer_id && typeof c.customer_id === 'object' ? c.customer_id.customer_id : (c.customer_id || c.id);
-      const idPelanggan = String(rawId || '').trim();
-      if (!idPelanggan || uniqueMap.has(idPelanggan)) continue;
-
-      const ikrDoneAt = c.request_ikr_id?.done_at;
-      const ikrTask = c.submit_request_ikr_id?.task;
-      const ikrUpdated = c.submit_request_ikr_id?.updated_at;
-      const createdAts = c.created_ats || c.created_at;
-
-      // Jika IKR pelanggan ini sudah pernah selesai di tanggal lampau (sebelum hari ini),
-      // lewati karena ini pelanggan lama (misal tiket visit/gangguan) dan bukan BAST baru hari ini
-      if (ikrDoneAt && formatToWibDate(ikrDoneAt) !== dateToFetch) {
-        continue;
-      }
-
-      // Tentukan timestamp BAST / Aktivasi terbaik pada targetDate
-      let bestTimestamp = null;
-      if (ikrDoneAt && formatToWibDate(ikrDoneAt) === dateToFetch) {
-        bestTimestamp = ikrDoneAt;
-      } else if (ikrTask === 'installation' && formatToWibDate(ikrUpdated) === dateToFetch) {
-        bestTimestamp = ikrUpdated;
-      } else if (formatToWibDate(createdAts) === dateToFetch) {
-        bestTimestamp = createdAts;
-      } else if (Array.isArray(c.billing_id)) {
-        const todayBilling = c.billing_id.find(b => b.payment_date === dateToFetch || formatToWibDate(b.created_at) === dateToFetch);
-        if (todayBilling) bestTimestamp = todayBilling.payment_date || todayBilling.created_at;
-      }
-
-      if (bestTimestamp) {
-        const rawStation = c.customer_id?.sales_partner_id?.name || c.sales_partner_id?.name || c.sales_id?.sales_partner_id?.name || '';
-        const station = cleanStationName(rawStation);
-        const nama = c.name || c.customer_id?.name || 'Tanpa Nama';
-        const jam = formatToWibTime(bestTimestamp);
-        const isFasum = Boolean(c.is_fasum || c.source === 'fasum' || c.fasum_status || (nama && nama.toUpperCase().includes('(FASUM)')));
-
-        uniqueMap.set(idPelanggan, {
-          idPelanggan,
-          namaPelanggan: nama,
-          stasiun: station,
-          jam,
-          rawTimestamp: bestTimestamp,
-          isFasum,
-          rawPartnerData: c
-        });
-      }
+      await new Promise(r => setTimeout(r, 500));
     }
+    return { ok: false, data: [] };
+  };
 
-    const items = Array.from(uniqueMap.values());
+  const runPromise = (async () => {
+    try {
+      // 1. Ambil Pelanggan Reguler Aktif (halaman 1 sampai 5 secara paralel -> cover hingga 50 aktivasi terbaru)
+      const pages = [1, 2, 3, 4, 5];
+      const regPromises = pages.map(async (page) => {
+        const res = await fetchJsonWithRetry(`${partnerBaseUrl}/customer/active?page=${page}&page_size=10&sort_order=DESC`, 1);
+        return {
+          ok: res.ok,
+          rows: res.data.map(item => ({ ...item, is_fasum: false }))
+        };
+      });
 
-    // Update memory cache
-    bastMemoryCache = {
-      date: dateToFetch,
-      timestamp: Date.now(),
-      data: items
-    };
+      // 2. Ambil Fasum Aktif (halaman 1 dan 2 secara paralel)
+      const fasumPages = [1, 2];
+      const fasumPromises = fasumPages.map(async (page) => {
+        const res = await fetchJsonWithRetry(`${partnerBaseUrl}/fasum/active?page=${page}&page_size=10&sort_order=DESC`, 1);
+        return {
+          ok: res.ok,
+          rows: res.data.map(item => ({ ...item, is_fasum: true, source: 'fasum' }))
+        };
+      });
 
-    return {
-      success: true,
-      count: items.length,
-      data: items,
-      isLive: true,
-      lastSync: new Date()
-    };
-  } catch (err) {
-    console.warn("⚠️ Gagal mengambil live BAST Partner API:", err);
-    return {
-      success: false,
-      count: 0,
-      data: [],
-      error: err?.message || 'Gagal memuat'
-    };
-  }
+      const [regResults, fasumResults] = await Promise.all([
+        Promise.all(regPromises),
+        Promise.all(fasumPromises)
+      ]);
+
+      const succeededRegPages = regResults.filter(r => r.ok).length;
+      const failedRegPages = regResults.length - succeededRegPages;
+
+      // Jika seluruh endpoint reguler gagal/timeout saat F5, jangan timpa cache atau state BAST dengan []
+      if (succeededRegPages === 0) {
+        return {
+          success: false,
+          count: 0,
+          data: [],
+          isLive: false,
+          isComplete: false,
+          error: 'API Partner sedang sibuk/timeout saat memuat BAST.'
+        };
+      }
+
+      const allCustomers = [
+        ...regResults.flatMap(r => r.rows),
+        ...fasumResults.flatMap(r => r.rows)
+      ];
+
+      const uniqueMap = new Map();
+
+      for (const c of allCustomers) {
+        if (!c) continue;
+        const rawId = c.customer_id && typeof c.customer_id === 'object' ? c.customer_id.customer_id : (c.customer_id || c.id);
+        const idPelanggan = String(rawId || '').trim();
+        if (!idPelanggan || uniqueMap.has(idPelanggan)) continue;
+
+        const ikrDoneAt = c.request_ikr_id?.done_at;
+        const ikrTask = c.submit_request_ikr_id?.task;
+        const ikrUpdated = c.submit_request_ikr_id?.updated_at;
+        const createdAts = c.created_ats || c.created_at;
+
+        // Jika IKR pelanggan ini sudah pernah selesai di tanggal lampau (sebelum hari ini),
+        // lewati karena ini pelanggan lama (misal tiket visit/gangguan) dan bukan BAST baru hari ini
+        if (ikrDoneAt && formatToWibDate(ikrDoneAt) !== dateToFetch) {
+          continue;
+        }
+
+        // Tentukan timestamp BAST / Aktivasi terbaik pada targetDate
+        let bestTimestamp = null;
+        if (ikrDoneAt && formatToWibDate(ikrDoneAt) === dateToFetch) {
+          bestTimestamp = ikrDoneAt;
+        } else if (ikrTask === 'installation' && formatToWibDate(ikrUpdated) === dateToFetch) {
+          bestTimestamp = ikrUpdated;
+        } else if (formatToWibDate(createdAts) === dateToFetch) {
+          bestTimestamp = createdAts;
+        } else if (Array.isArray(c.billing_id)) {
+          const todayBilling = c.billing_id.find(b => b.payment_date === dateToFetch || formatToWibDate(b.created_at) === dateToFetch);
+          if (todayBilling) bestTimestamp = todayBilling.payment_date || todayBilling.created_at;
+        }
+
+        if (bestTimestamp) {
+          const rawStation = c.customer_id?.sales_partner_id?.name || c.sales_partner_id?.name || c.sales_id?.sales_partner_id?.name || '';
+          const station = cleanStationName(rawStation);
+          const nama = c.name || c.customer_id?.name || 'Tanpa Nama';
+          const jam = formatToWibTime(bestTimestamp);
+          const isFasum = Boolean(c.is_fasum || c.source === 'fasum' || c.fasum_status || (nama && nama.toUpperCase().includes('(FASUM)')));
+
+          uniqueMap.set(idPelanggan, {
+            idPelanggan,
+            namaPelanggan: nama,
+            stasiun: station,
+            jam,
+            rawTimestamp: bestTimestamp,
+            isFasum,
+            rawPartnerData: c
+          });
+        }
+      }
+
+      const items = Array.from(uniqueMap.values());
+
+      // Jika hasil kosong padahal ada halaman gagal, jangan racuni cache dengan []
+      if (items.length === 0 && failedRegPages > 0) {
+        return {
+          success: false,
+          count: 0,
+          data: [],
+          isLive: false,
+          isComplete: false,
+          error: 'Sebagian halaman BAST Partner gagal dimuat.'
+        };
+      }
+
+      // Simpan ke memory cache dan sessionStorage hanya jika sukses valid
+      bastMemoryCache = {
+        date: dateToFetch,
+        timestamp: Date.now(),
+        data: items
+      };
+      try {
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.setItem(BAST_SESSION_STORAGE_KEY, JSON.stringify(bastMemoryCache));
+        }
+      } catch (_e) {}
+
+      return {
+        success: true,
+        count: items.length,
+        data: items,
+        isLive: true,
+        isComplete: failedRegPages === 0,
+        lastSync: new Date()
+      };
+    } catch (err) {
+      console.warn("⚠️ Gagal mengambil live BAST Partner API:", err);
+      return {
+        success: false,
+        count: 0,
+        data: [],
+        isComplete: false,
+        error: err?.message || 'Gagal memuat'
+      };
+    } finally {
+      inFlightBastRequests.delete(dateToFetch);
+    }
+  })();
+
+  inFlightBastRequests.set(dateToFetch, runPromise);
+  return runPromise;
 }
 
 /**
