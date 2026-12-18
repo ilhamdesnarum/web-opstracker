@@ -346,28 +346,40 @@ async function runNewCustomerSync(supabase: any, starliteHeaders: Record<string,
 }
 
 async function runSuspendSync(supabase: any, starliteHeaders: Record<string, string>) {
-  // Tarik daftar pelanggan suspend aktif dari Starlite (page_size=50, biasanya hanya 5-7 halaman)
+  // Endpoint /customer/suspend Starlite selalu mengembalikan 10 data per halaman meskipun page_size=50 dikirim
   const firstJson = await fetchJsonWithTimeout(
-    `${STARLITE_BASE}/customer/suspend?page=1&page_size=50&sort_order=DESC&status=suspend`,
+    `${STARLITE_BASE}/customer/suspend?page=1&page_size=10&sort_order=DESC&status=suspend`,
     starliteHeaders
   );
   const allSuspendItems: any[] = Array.isArray(firstJson?.data) ? [...firstJson.data] : [];
   const totalCount = Number(firstJson?.count || allSuspendItems.length);
-  const totalPages = Math.min(20, Math.ceil(totalCount / 50));
+  const actualPageSize = allSuspendItems.length || 10;
+  const totalPages = Math.min(60, Math.ceil(totalCount / actualPageSize));
+  let failedPages = 0;
 
   if (totalPages > 1) {
-    const pagePromises = [];
-    for (let p = 2; p <= totalPages; p++) {
-      pagePromises.push(
-        fetchJsonWithTimeout(
-          `${STARLITE_BASE}/customer/suspend?page=${p}&page_size=50&sort_order=DESC&status=suspend`,
-          starliteHeaders
-        ).catch(() => ({ data: [] }))
+    const remaining: number[] = [];
+    for (let p = 2; p <= totalPages; p++) remaining.push(p);
+
+    const CONCURRENCY = 5;
+    for (let i = 0; i < remaining.length; i += CONCURRENCY) {
+      const batch = remaining.slice(i, i + CONCURRENCY);
+      const pages = await Promise.all(
+        batch.map(async (p) => {
+          try {
+            return await fetchJsonWithTimeout(
+              `${STARLITE_BASE}/customer/suspend?page=${p}&page_size=${actualPageSize}&sort_order=DESC&status=suspend`,
+              starliteHeaders
+            );
+          } catch {
+            failedPages++;
+            return null;
+          }
+        })
       );
-    }
-    const pages = await Promise.all(pagePromises);
-    for (const pg of pages) {
-      if (Array.isArray(pg?.data)) allSuspendItems.push(...pg.data);
+      for (const pg of pages) {
+        if (Array.isArray(pg?.data)) allSuspendItems.push(...pg.data);
+      }
     }
   }
 
@@ -404,23 +416,28 @@ async function runSuspendSync(supabase: any, starliteHeaders: Record<string, str
   const localSuspendSet = new Set<string>();
   let reactivatedCount = 0;
 
-  for (const r of localSuspendRows || []) {
-    const id = String(r.id_pelanggan || '').trim();
-    const idUpper = id.toUpperCase();
-    if (!idUpper) continue;
-    localSuspendSet.add(idUpper);
+  // Pengaman: HANYA reaktivasi jika seluruh halaman suspend Starlite terambil utuh (mencegah false-aktif massal)
+  const isCompleteFetch = failedPages === 0 && activeIsolirMap.size >= Math.floor(totalCount * 0.9);
 
-    if (!activeIsolirMap.has(idUpper)) {
-      const { error: reactErr } = await supabase
-        .from('data_pelanggan')
-        .update({
-          status_aktivasi: 'Sudah',
-          status_ikr: 'Sudah',
-          telat_bayar_hari: 0,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id_pelanggan', id);
-      if (!reactErr) reactivatedCount++;
+  if (isCompleteFetch) {
+    for (const r of localSuspendRows || []) {
+      const id = String(r.id_pelanggan || '').trim();
+      const idUpper = id.toUpperCase();
+      if (!idUpper) continue;
+      localSuspendSet.add(idUpper);
+
+      if (!activeIsolirMap.has(idUpper)) {
+        const { error: reactErr } = await supabase
+          .from('data_pelanggan')
+          .update({
+            status_aktivasi: 'Sudah',
+            status_ikr: 'Sudah',
+            telat_bayar_hari: 0,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id_pelanggan', id);
+        if (!reactErr) reactivatedCount++;
+      }
     }
   }
 

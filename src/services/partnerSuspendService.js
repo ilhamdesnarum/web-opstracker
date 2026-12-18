@@ -167,8 +167,9 @@ export async function syncSuspendCustomersFast({
     }
 
     const CONCURRENCY = 3;
-    const fetchPageWithRetry = async (pageNumber, maxRetries = 1) => {
-      const pageUrl = `${partnerBaseUrl}/customer/suspend?page=${pageNumber}&page_size=10&sort_order=DESC&status=suspend`;
+    let failedPages = 0;
+    const fetchPageWithRetry = async (pageNumber, maxRetries = 2) => {
+      const pageUrl = `${partnerBaseUrl}/customer/suspend?page=${pageNumber}&page_size=${itemsPerPage}&sort_order=DESC&status=suspend`;
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
         try {
           const res = await fetch(pageUrl, {
@@ -178,14 +179,20 @@ export async function syncSuspendCustomersFast({
           if (res.ok) {
             return await res.json();
           }
+          if (attempt === maxRetries) {
+            failedPages++;
+            console.warn(`[SYNC ISOLIR] HTTP ${res.status} hal ${pageNumber}`);
+            return null;
+          }
         } catch (err) {
           if (attempt === maxRetries) {
+            failedPages++;
             console.warn(`[SYNC ISOLIR] Gagal memuat hal ${pageNumber}:`, err.message);
             return null;
           }
-          // Delay sebentar sebelum retry
-          await new Promise(r => setTimeout(r, 600));
         }
+        // Delay sebentar sebelum retry
+        await new Promise(r => setTimeout(r, 700));
       }
       return null;
     };
@@ -325,28 +332,30 @@ export async function syncSuspendCustomersFast({
     });
 
     // B. Pelanggan yang di OpsTracker tercatat SUSPEND, tapi di Starlite SUDAH TIDAK ISOLIR (sudah bayar lunas)
-    // Sesuai permintaan user: history reminder (catatan_suspend, reporter_suspend, tanggal_suspend) dihapus
-    // agar data bersih & lurus kembali.
-    pelangganList.forEach(p => {
-      const idUpper = String(p.idPelanggan || p.id_pelanggan || '').trim().toUpperCase();
-      if (!idUpper) return;
+    // Pengaman: Hanya dijalankan jika seluruh halaman API berhasil ditarik agar tidak membalikkan SUSPEND -> AKTIF secara keliru
+    const isCompleteFetch = failedPages === 0 && activeIsolirMap.size >= Math.floor(totalCount * 0.9);
+    if (isCompleteFetch) {
+      pelangganList.forEach(p => {
+        const idUpper = String(p.idPelanggan || p.id_pelanggan || '').trim().toUpperCase();
+        if (!idUpper) return;
 
-      const curAktivasi = String(p.statusAktivasi || p.status_aktivasi || p.aktivasi || '').trim().toUpperCase();
-      const isDismantle = curAktivasi.includes('DISMANTLE') || Boolean(p.woDismantle);
+        const curAktivasi = String(p.statusAktivasi || p.status_aktivasi || p.aktivasi || '').trim().toUpperCase();
+        const isDismantle = curAktivasi.includes('DISMANTLE') || Boolean(p.woDismantle);
 
-      // Hanya reaktivasi jika statusnya SUSPEND dan BUKAN dalam tahap Dismantle
-      if (curAktivasi === 'SUSPEND' && !isDismantle && !activeIsolirMap.has(idUpper)) {
-        customersToReactivate.push({
-          id_pelanggan: p.idPelanggan || p.id_pelanggan,
-          status_aktivasi: 'Sudah',
-          status_ikr: 'Sudah',
-          telat_bayar_hari: 0,
-          catatan_suspend: null,
-          reporter_suspend: null,
-          tanggal_suspend: null
-        });
-      }
-    });
+        // Hanya reaktivasi jika statusnya SUSPEND dan BUKAN dalam tahap Dismantle
+        if (curAktivasi === 'SUSPEND' && !isDismantle && !activeIsolirMap.has(idUpper)) {
+          customersToReactivate.push({
+            id_pelanggan: p.idPelanggan || p.id_pelanggan,
+            status_aktivasi: 'Sudah',
+            status_ikr: 'Sudah',
+            telat_bayar_hari: 0,
+            catatan_suspend: null,
+            reporter_suspend: null,
+            tanggal_suspend: null
+          });
+        }
+      });
+    }
 
     // 5. Simpan pembaruan ke database Supabase
     if (customersToSuspend.length > 0) {
