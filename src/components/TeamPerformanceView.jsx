@@ -515,20 +515,84 @@ export default function TeamPerformanceView({
 
   // Helper: Warna badge PROD berjenjang (Hijau >=80%, Amber 50-79%, Rose <50%)
   const getProdBadgeClass = (prodVal, hasWO = true) => {
-    if (!hasWO) return 'bg-slate-50 text-slate-400 border-slate-200/80';
+    if (!hasWO) return 'bg-slate-50 text-slate-600 border-slate-200/80';
     if (prodVal >= 80) return 'bg-emerald-50 text-emerald-700 border-emerald-200/80';
     if (prodVal >= 50) return 'bg-amber-50 text-amber-700 border-amber-200/80';
     return 'bg-rose-50 text-rose-700 border-rose-200/80';
   };
 
+  // Helper: Tentukan track tim ('PROVISIONING' atau 'ASSURANCE'; legacy 'SAT' masuk ke ASSURANCE)
+  const getTeamTrack = (tm) => {
+    const jt = String(tm?.jenisTim || '').trim().toLowerCase();
+    if (
+      jt.includes('assur') ||
+      jt === 'sat' ||
+      jt.includes('sat ') ||
+      jt.includes('manage') ||
+      jt.includes('gangguan') ||
+      jt.includes('dismantle')
+    ) {
+      return 'ASSURANCE';
+    }
+    return 'PROVISIONING';
+  };
+
+  // Helper: Ambil nama Team Leader efektif untuk tim (prioritas TL tim -> TL Provisioning / TL Assurance -> legacy teamLeader)
+  const getTeamTL = (sc, tm) => {
+    const explicit = String(tm?.teamLeader || '').trim();
+    if (explicit) return explicit;
+    if (getTeamTrack(tm) === 'ASSURANCE') {
+      return String(sc?.tlAssurance || sc?.teamLeader || '').trim();
+    }
+    return String(sc?.tlProvisioning || sc?.teamLeader || '').trim();
+  };
+
+  // Helper: Ambil cakupan stasiun untuk satu tim (mendukung override stasiun per tim dalam cluster sektor)
+  const getTeamStationDisplay = (sc, tm) => {
+    const explicit = String(tm?.stasiun || '').trim();
+    return explicit || String(sc?.stasiun || '-').trim();
+  };
+
+  const getTeamStationList = (sc, tm) => {
+    if (Array.isArray(tm?.stasiunList) && tm.stasiunList.length > 0) {
+      return tm.stasiunList;
+    }
+    const explicit = String(tm?.stasiun || '').trim();
+    if (explicit) {
+      const parsed = explicit.split(/[-–—,]+/).map(s => s.trim().toUpperCase()).filter(Boolean);
+      if (parsed.length > 0) return parsed;
+    }
+    return getStationList(sc);
+  };
+
   // Handler Buka Modal Kelola Tim
   const handleOpenManageModal = () => {
     const list = JSON.parse(JSON.stringify(stationClusters || []));
+    const sektorSpvMap = new Map();
+    list.forEach(st => {
+      const sek = getClusterSektor(st).toLowerCase();
+      const spv = String(st.spvSite || '').trim();
+      if (sek && spv && !sektorSpvMap.has(sek)) {
+        sektorSpvMap.set(sek, spv);
+      }
+    });
     list.forEach(st => {
       if (!st.stasiunList || !Array.isArray(st.stasiunList) || st.stasiunList.length === 0) {
         st.stasiunList = st.stasiun
           ? String(st.stasiun).split(/[-–—,]+/).map(s => s.trim().toUpperCase()).filter(Boolean)
           : [];
+      }
+      const sek = getClusterSektor(st).toLowerCase();
+      if (!String(st.spvSite || '').trim() && sek && sektorSpvMap.has(sek)) {
+        st.spvSite = sektorSpvMap.get(sek);
+      }
+      if (st.tlProvisioning === undefined && st.teamLeader) {
+        const hasProv = (st.teams || []).some(t => getTeamTrack(t) === 'PROVISIONING');
+        if (hasProv) st.tlProvisioning = st.teamLeader;
+      }
+      if (st.tlAssurance === undefined && st.teamLeader) {
+        const hasAssur = (st.teams || []).some(t => getTeamTrack(t) === 'ASSURANCE');
+        if (hasAssur) st.tlAssurance = st.teamLeader;
       }
     });
 
@@ -536,12 +600,16 @@ export default function TeamPerformanceView({
       list.push({
         stasiun: '',
         stasiunList: [],
+        spvSite: '',
         teamLeader: '',
+        tlProvisioning: '',
+        tlAssurance: '',
         teams: [
           {
             id: `tm_${Date.now()}_1`,
             nama: '',
             stasiun: '',
+            jenisTim: 'Provisioning',
             anggota: [
               { nama: '', username: '' },
               { nama: '', username: '' }
@@ -689,12 +757,16 @@ export default function TeamPerformanceView({
     const newSt = {
       stasiun: '',
       stasiunList: [],
+      spvSite: '',
       teamLeader: '',
+      tlProvisioning: '',
+      tlAssurance: '',
       teams: [
         {
           id: `tm_${Date.now()}_1`,
           nama: 'TIM 1',
           stasiun: '',
+          jenisTim: 'Provisioning',
           anggota: [
             { nama: '', username: '' },
             { nama: '', username: '' }
@@ -705,6 +777,25 @@ export default function TeamPerformanceView({
     setDraftClusters(prev => [...prev, newSt]);
     setActiveStationIdx(draftClusters.length);
     setStationTagInput('');
+  };
+
+  // Handler Geser Urutan Stasiun (Atas / Bawah) di Kelola Tim
+  const handleMoveStation = (idx, dir, e) => {
+    if (e) e.stopPropagation();
+    const targetIdx = idx + dir;
+    if (targetIdx < 0 || targetIdx >= draftClusters.length) return;
+    setDraftClusters(prev => {
+      const next = [...prev];
+      const temp = next[idx];
+      next[idx] = next[targetIdx];
+      next[targetIdx] = temp;
+      return next;
+    });
+    if (activeStationIdx === idx) {
+      setActiveStationIdx(targetIdx);
+    } else if (activeStationIdx === targetIdx) {
+      setActiveStationIdx(idx);
+    }
   };
 
   // Handler Hapus Stasiun (Menggunakan Modal Konfirmasi Kustom)
@@ -729,7 +820,7 @@ export default function TeamPerformanceView({
     });
   };
 
-  // Handler Update Field Stasiun (Nama / TL)
+  // Handler Update Field Stasiun (Nama / SPV Site / TL / Sektor)
   const handleUpdateStationField = (field, val) => {
     setDraftClusters(prev => {
       const next = [...prev];
@@ -737,9 +828,66 @@ export default function TeamPerformanceView({
       if (field === 'stasiun') {
         cur.teams = (cur.teams || []).map(t => ({ ...t, stasiun: val }));
       }
+      if (field === 'tlProvisioning' || field === 'tlAssurance') {
+        cur.teamLeader = String(
+          (field === 'tlProvisioning' ? val : cur.tlProvisioning) ||
+          (field === 'tlAssurance' ? val : cur.tlAssurance) ||
+          cur.teamLeader ||
+          ''
+        ).trim();
+      }
+      if (field === 'sektor') {
+        const newSek = getClusterSektor(cur).toLowerCase();
+        if (newSek) {
+          const existingSpv = prev.find((sc, idx) => idx !== activeStationIdx && getClusterSektor(sc).toLowerCase() === newSek && String(sc.spvSite || '').trim())?.spvSite;
+          if (existingSpv !== undefined) {
+            cur.spvSite = existingSpv;
+          }
+        }
+      }
       next[activeStationIdx] = cur;
+      if (field === 'spvSite') {
+        const targetSektor = getClusterSektor(cur).toLowerCase();
+        if (targetSektor) {
+          return next.map((sc, idx) => {
+            if (idx !== activeStationIdx && getClusterSektor(sc).toLowerCase() === targetSektor) {
+              return { ...sc, spvSite: val };
+            }
+            return sc;
+          });
+        }
+      }
       return next;
     });
+  };
+
+  // Handler Terapkan TL Provisioning / TL Assurance ke seluruh stasiun pada Sektor yang sama
+  const handleApplySektorTL = (field, val) => {
+    const curSt = draftClusters[activeStationIdx];
+    const targetSektor = getClusterSektor(curSt);
+    const tlValue = String(val || '').trim();
+    if (!targetSektor) {
+      showToast('Pilih Wilayah Sektor terlebih dahulu!', 'error');
+      return;
+    }
+    if (!tlValue) {
+      showToast('Isi nama Team Leader terlebih dahulu!', 'error');
+      return;
+    }
+    let updatedClusters = 0;
+    setDraftClusters(prev => prev.map(sc => {
+      if (getClusterSektor(sc).toLowerCase() === targetSektor.toLowerCase()) {
+        updatedClusters++;
+        const nextSc = { ...sc, [field]: tlValue };
+        if (!nextSc.teamLeader) {
+          nextSc.teamLeader = tlValue;
+        }
+        return nextSc;
+      }
+      return sc;
+    }));
+    const label = field === 'tlAssurance' ? 'TL Assurance' : 'TL Provisioning';
+    showToast(`${label} "${tlValue}" diterapkan ke ${updatedClusters} wilayah di Sektor ${targetSektor}!`, 'success');
   };
 
   // Handler Tambah Tim di Stasiun Aktif
@@ -753,6 +901,7 @@ export default function TeamPerformanceView({
         id: `tm_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
         nama: `TIM ${newNum}`,
         stasiun: cur.stasiun,
+        jenisTim: 'Provisioning',
         anggota: [
           { nama: '', username: '' },
           { nama: '', username: '' }
@@ -902,8 +1051,12 @@ export default function TeamPerformanceView({
   const allTeamsFlat = useMemo(() => {
     const list = [];
     stationClusters.forEach(sc => {
-      const sCodes = getStationList(sc);
+      const clusterSektor = getClusterSektor(sc) || 'Lainnya';
       (sc.teams || []).forEach(tm => {
+        const track = getTeamTrack(tm);
+        const resolvedTL = getTeamTL(sc, tm);
+        const resolvedStasiun = getTeamStationDisplay(sc, tm);
+        const sCodes = getTeamStationList(sc, tm);
         const normalizedMembers = (tm.anggota || []).map(m => {
           const uName = String(m.username || '').trim().toLowerCase().replace(/^@/, '');
           const mName = String(m.nama || '').trim().toLowerCase();
@@ -927,8 +1080,15 @@ export default function TeamPerformanceView({
 
         const searchParts = [
           tm.nama || '',
+          resolvedStasiun,
           sc.stasiun || '',
+          sc.spvSite || '',
+          resolvedTL,
+          sc.tlProvisioning || '',
+          sc.tlAssurance || '',
           sc.teamLeader || '',
+          clusterSektor,
+          track === 'ASSURANCE' ? 'assurance sat' : 'provisioning',
           ...normalizedMembers.map(m => (m.nama || '') + ' ' + (m.username || '')),
           ...sCodes
         ];
@@ -936,15 +1096,19 @@ export default function TeamPerformanceView({
         list.push({
           ...tm,
           anggota: normalizedMembers,
-          stasiun: sc.stasiun,
-          teamLeader: sc.teamLeader,
+          stasiun: resolvedStasiun,
+          clusterStasiun: sc.stasiun,
+          spvSite: String(sc.spvSite || '').trim(),
+          teamLeader: resolvedTL,
+          track,
+          sektor: clusterSektor,
           stasiunList: sCodes,
           _searchStr: searchParts.join(' ').toLowerCase()
         });
       });
     });
     return list;
-  }, [stationClusters, teknisiIdentityLookup]);
+  }, [stationClusters, teknisiIdentityLookup, stationCodeToSektorMap, stationNameToCodeMap]);
 
   // =========================================================================
   // KALKULASI METRIK HARIAN YANG AKURAT (MURNI PADA HARI selectedDateYMD)
@@ -1480,36 +1644,37 @@ export default function TeamPerformanceView({
     };
   }, [allTeamsFlat, teamMetricsMap]);
 
-  // Export ke Excel (.xlsx) dengan kolom terpisah Team Leader dan Stasiun (Tanpa Keterangan)
+  // Export ke Excel (.xlsx) dengan kolom terpisah Sektor, Kategori, Team Leader, dan Stasiun
   const handleExportExcel = () => {
     try {
       const exportData = [];
       exportData.push(['REKAP MONITORING PERFORMANSI TIM LAPANGAN']);
       exportData.push([`Tanggal: ${formattedSelectedDate} (${selectedDateYMD})`]);
       exportData.push([]);
-      exportData.push(['TEAM LEADER', 'STASIUN', 'TIM TEKNISI', 'TOTAL WO', 'AKTIVASI', 'VISIT', 'DISMANTLE', 'PENDING', 'KENDALA', 'OUTSTANDING', 'PERFORMANSI']);
+      exportData.push(['SEKTOR', 'SPV SITE', 'KATEGORI', 'TEAM LEADER', 'STASIUN', 'TIM TEKNISI', 'TOTAL WO', 'AKTIVASI', 'VISIT', 'DISMANTLE', 'PENDING', 'KENDALA', 'OUTSTANDING', 'PERFORMANSI']);
 
-      stationClusters.forEach(sc => {
-        (sc.teams || []).forEach(tm => {
-          const m = teamMetricsMap[tm.id] || { totalWO: 0, aktivasi: 0, visit: 0, dismantle: 0, pending: 0, kendala: 0, outstanding: 0, prodStr: '-' };
-          exportData.push([
-            sc.teamLeader || '-',
-            sc.stasiun,
-            tm.nama,
-            m.totalWO,
-            m.aktivasi,
-            m.visit,
-            m.dismantle,
-            m.pending,
-            m.kendala || 0,
-            m.outstanding,
-            m.prodStr
-          ]);
-        });
+      allTeamsFlat.forEach(tm => {
+        const m = teamMetricsMap[tm.id] || { totalWO: 0, aktivasi: 0, visit: 0, dismantle: 0, pending: 0, kendala: 0, outstanding: 0, prodStr: '-' };
+        exportData.push([
+          tm.sektor || '-',
+          tm.spvSite || '-',
+          tm.track === 'ASSURANCE' ? 'Assurance' : 'Provisioning',
+          tm.teamLeader || '-',
+          tm.stasiun || '-',
+          tm.nama,
+          m.totalWO,
+          m.aktivasi,
+          m.visit,
+          m.dismantle,
+          m.pending,
+          m.kendala || 0,
+          m.outstanding,
+          m.prodStr
+        ]);
       });
 
       exportData.push([]);
-      exportData.push(['GRAND TOTAL', '', '', grandTotal.wo, grandTotal.akt, grandTotal.vis, grandTotal.dis, grandTotal.pnd, grandTotal.kdl, grandTotal.out, grandTotal.prodStr]);
+      exportData.push(['GRAND TOTAL', '', '', '', '', '', grandTotal.wo, grandTotal.akt, grandTotal.vis, grandTotal.dis, grandTotal.pnd, grandTotal.kdl, grandTotal.out, grandTotal.prodStr]);
 
       const ws = XLSX.utils.aoa_to_sheet(exportData);
       const wb = XLSX.utils.book_new();
@@ -1613,10 +1778,16 @@ export default function TeamPerformanceView({
         el.style.borderRadius = '16px';
       });
       clone.querySelectorAll('.snapshot-grid-container').forEach(el => {
-        el.style.display = 'grid';
-        el.style.gridTemplateColumns = 'repeat(2, minmax(0, 1fr))';
+        el.style.display = 'flex';
+        el.style.flexDirection = 'column';
         el.style.gap = '14px';
-        el.style.alignItems = 'start';
+      });
+      clone.querySelectorAll('.snapshot-sector-split').forEach(el => {
+        if (el.children.length >= 2) {
+          el.style.display = 'grid';
+          el.style.gridTemplateColumns = 'repeat(2, minmax(0, 1fr))';
+          el.style.alignItems = 'stretch';
+        }
       });
 
       // 2. Tempatkan klon jauh di luar layar (-99999px) sehingga user tidak melihat apa pun
@@ -1698,435 +1869,241 @@ export default function TeamPerformanceView({
   };
 
   // =========================================================================
-  // FUNGSI KOMPONEN RENDER TABEL STASIUN (FIT DAN KOMPAK UNTUK 2 KOLOM)
+  // FUNGSI RENDER TABEL PER KATEGORI SEKTOR (PROVISIONING / ASSURANCE)
   // =========================================================================
-  // =========================================================================
-  // FUNGSI KOMPONEN RENDER TABEL STASIUN (FIT DAN KOMPAK UNTUK 2 KOLOM / 1 KOLOM)
-  // =========================================================================
-  const renderStationTable = (clustersSubset, isTwoCol = false, cardSektor = null, hideSectorFooter = false) => {
-    // Saring clusters dan teams
-    const activeClusters = clustersSubset.map(sc => {
-      const clusterSektor = getClusterSektor(sc);
-      if (stationFilter !== 'ALL') {
-        if (stationFilter.startsWith('SEKTOR_')) {
-          const targetSektor = stationFilter.replace('SEKTOR_', '').toLowerCase();
-          if (!clusterSektor.toLowerCase().includes(targetSektor)) return null;
-        } else {
-          const clusterSt = String(sc.stasiun || '').toLowerCase();
-          const filterSt = stationFilter.toLowerCase();
-          const sList = getStationList(sc).map(s => s.toLowerCase());
-          const sNames = sList.map(code => (stationCodeToNameMap[code.toUpperCase()] || '').toLowerCase());
-          const isMatch = clusterSt === filterSt || sList.includes(filterSt) || sNames.includes(filterSt);
-          if (!isMatch) return null;
-        }
-      }
-      const filteredTeams = (sc.teams || []).filter(tm => {
-        if (deferredSearchQuery.trim()) {
-          const q = deferredSearchQuery.toLowerCase();
-          if (tm._searchStr) return tm._searchStr.includes(q);
-          const matchName = (tm.nama || '').toLowerCase().includes(q);
-          const matchSt = (sc.stasiun || '').toLowerCase().includes(q);
-          const matchTL = (sc.teamLeader || '').toLowerCase().includes(q);
-          const matchSektor = clusterSektor.toLowerCase().includes(q);
-          const matchMemb = (tm.anggota || []).some(m => (m.nama || '').toLowerCase().includes(q));
-          const matchIndividualSt = getStationList(sc).some(s => s.toLowerCase().includes(q));
-          return matchName || matchSt || matchTL || matchMemb || matchIndividualSt || matchSektor;
-        }
-        return true;
-      });
+  const renderTrackTable = (rows, trackType, cardSektor) => {
+    const isProv = trackType === 'PROVISIONING';
+    const trackLabel = isProv ? 'Provisioning' : 'Assurance';
+    const pillClass = isProv
+      ? 'bg-sky-50 text-sky-700 border-sky-200/80'
+      : 'bg-indigo-50 text-indigo-700 border-indigo-200/80';
 
-      if (filteredTeams.length === 0) return null;
-      return { ...sc, filteredTeams, resolvedSektor: clusterSektor };
-    }).filter(Boolean);
+    let subWO = 0, subAkt = 0, subVis = 0, subDis = 0, subPnd = 0, subKdl = 0, subOut = 0, subSel = 0;
+    const distinctTLs = [];
+    const tlSet = new Set();
 
-    if (activeClusters.length === 0) {
-      return (
-        <div className="py-12 text-center text-slate-400 text-xs">
-          <Icon name="search" size={24} className="mx-auto mb-2 text-slate-300" />
-          Tidak ada data tim yang sesuai filter.
-        </div>
-      );
-    }
+    rows.forEach(r => {
+      const m = teamMetricsMap[r.id] || { totalWO: 0, aktivasi: 0, visit: 0, dismantle: 0, pending: 0, kendala: 0, outstanding: 0, selesai: 0 };
+      subWO += m.totalWO;
+      subAkt += m.aktivasi;
+      subVis += m.visit;
+      subDis += m.dismantle;
+      subPnd += m.pending;
+      subKdl += (m.kendala || 0);
+      subOut += m.outstanding;
+      subSel += m.selesai;
 
-    // Kelompokkan cluster berurutan berdasarkan wilayah sektor (untuk tampilan vertikal merged seperti spreadsheet)
-    const sectorGroups = [];
-    activeClusters.forEach(sc => {
-      const sektor = sc.resolvedSektor || getClusterSektor(sc) || 'Lainnya';
-      const lastGroup = sectorGroups[sectorGroups.length - 1];
-      const clusterRowCount = (sc.filteredTeams || []).length + 1; // baris tim + 1 baris subtotal
-
-      if (lastGroup && lastGroup.sektor === sektor) {
-        lastGroup.clusters.push(sc);
-        lastGroup.totalRows += clusterRowCount;
-      } else {
-        sectorGroups.push({
-          sektor,
-          clusters: [sc],
-          totalRows: clusterRowCount
-        });
+      const tlName = String(r.resolvedTL || '').trim();
+      if (tlName && !tlSet.has(tlName.toLowerCase())) {
+        tlSet.add(tlName.toLowerCase());
+        distinctTLs.push(tlName);
       }
     });
 
-    const hideSektorCol = Boolean(cardSektor);
-    let secWO = 0, secAkt = 0, secVis = 0, secDis = 0, secPnd = 0, secKdl = 0, secOut = 0, secSel = 0;
-    if (hideSektorCol) {
-      activeClusters.forEach(sc => {
-        (sc.filteredTeams || []).forEach(tm => {
-          const m = teamMetricsMap[tm.id] || { totalWO: 0, aktivasi: 0, visit: 0, dismantle: 0, pending: 0, kendala: 0, outstanding: 0, selesai: 0 };
-          secWO += m.totalWO;
-          secAkt += m.aktivasi;
-          secVis += m.visit;
-          secDis += m.dismantle;
-          secPnd += m.pending;
-          secKdl += (m.kendala || 0);
-          secOut += m.outstanding;
-          secSel += m.selesai;
-        });
-      });
+    const subAvgProd = subWO > 0 ? (subSel / subWO) * 100 : 0;
+    const subProdStr = subWO > 0 ? `${subAvgProd.toFixed(1).replace('.', ',')}%` : '-';
+    const hasMultipleTLs = distinctTLs.length > 1;
+    const headerTLText = distinctTLs.length > 0 ? distinctTLs.join(' & ') : '-';
+
+    // Hitung rowSpan berurutan untuk kolom Stasiun (dalam grup TL yang sama)
+    const stSpanMap = new Map();
+    for (let i = 0; i < rows.length; i++) {
+      const curTl = String(rows[i].resolvedTL || '-').trim().toLowerCase();
+      const prevTl = i > 0 ? String(rows[i - 1].resolvedTL || '-').trim().toLowerCase() : null;
+      const curSt = String(rows[i].resolvedStasiun || '-').trim().toLowerCase();
+      const prevSt = i > 0 ? String(rows[i - 1].resolvedStasiun || '-').trim().toLowerCase() : null;
+      if (i === 0 || curTl !== prevTl || curSt !== prevSt) {
+        let span = 1;
+        while (
+          i + span < rows.length &&
+          String(rows[i + span].resolvedTL || '-').trim().toLowerCase() === curTl &&
+          String(rows[i + span].resolvedStasiun || '-').trim().toLowerCase() === curSt
+        ) {
+          span++;
+        }
+        stSpanMap.set(i, span);
+      }
     }
-    const secAvgProd = secWO > 0 ? (secSel / secWO) * 100 : 0;
+
+    const footerBg = isProv
+      ? 'bg-sky-50/45 text-slate-800 border-t border-sky-200/70'
+      : 'bg-indigo-50/45 text-slate-800 border-t border-indigo-200/70';
 
     return (
-      <div className="overflow-x-auto custom-scrollbar">
-        <table className={`w-full text-left border-collapse text-xs font-sans ${isTwoCol ? 'min-w-[440px]' : 'min-w-[580px]'}`}>
-          {/* THEAD LIGHT STASIUN */}
-          <thead className="sticky top-0 z-10 select-none bg-slate-50/80 text-slate-500 font-semibold text-[11px] uppercase tracking-wider border-b border-slate-200/80">
-            <tr>
-              {!hideSektorCol && (
-                <th className="w-9 min-w-[36px] max-w-[42px] px-1 py-2.5 text-center border-r border-slate-200/70 rounded-tl-xl" title="Wilayah Sektor"></th>
-              )}
-              {isTwoCol ? (
-                <th className="px-2.5 py-2.5 w-28 min-w-[95px] text-left border-r border-slate-200/70">
-                  Stasiun / TL
+      <div className="min-w-0 h-full flex flex-col bg-white">
+        {/* Sub-header Kategori: Pill Provisioning / Assurance + TL di atas tabel */}
+        <div className="px-3 py-2 bg-slate-50/70 border-b border-slate-200/80 flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 min-w-0 flex-wrap">
+            <span className={`inline-flex items-center px-2 py-1 rounded-md text-[10.5px] font-extrabold border uppercase tracking-wide shrink-0 leading-none ${pillClass}`}>
+              {trackLabel}
+            </span>
+            <span className="text-[11.5px] font-semibold text-slate-500 truncate" title={`Team Leader ${trackLabel}: ${headerTLText}`}>
+              TL: <strong className="font-bold text-slate-900">{headerTLText}</strong>
+            </span>
+          </div>
+          <div className="flex items-center gap-2 text-[10.5px] font-semibold text-slate-500 tabular-nums shrink-0">
+            <span>{rows.length} Tim</span>
+            <span>•</span>
+            <span>WO: <strong className="text-blue-700 font-bold">{subWO}</strong></span>
+            <span>•</span>
+            <span className={`font-bold ${subWO === 0 ? 'text-slate-600' : subAvgProd >= 80 ? 'text-emerald-700' : subAvgProd >= 50 ? 'text-amber-700' : 'text-rose-700'}`}>
+              Prod {subProdStr}
+            </span>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto custom-scrollbar flex-1 flex flex-col">
+          <table className="w-full h-full text-left border-collapse text-xs font-sans">
+            <thead className="sticky top-0 z-10 select-none bg-slate-50/80 text-slate-500 font-semibold text-[10.5px] uppercase tracking-wider border-b border-slate-200/80">
+              <tr>
+                <th className="px-2.5 py-2 w-28 min-w-[92px] max-w-[118px] text-left border-r border-slate-200/70">
+                  Stasiun
                 </th>
-              ) : (
-                <>
-                  <th className="px-2 py-2.5 w-24 text-left border-r border-slate-200/70">
-                    TL
-                  </th>
-                  <th className="px-2.5 py-2.5 w-28 min-w-[95px] text-left border-r border-slate-200/70">
-                    Stasiun
-                  </th>
-                </>
-              )}
-              <th className="px-2 py-2.5 min-w-[125px] text-left border-r border-slate-200/70">
-                Tim Teknisi
-              </th>
-              <th className="px-0.5 py-2.5 w-7 text-center border-r border-slate-200/70" title="Total Work Order">
-                WO
-              </th>
-              <th className="px-0.5 py-2.5 w-7 text-center border-r border-slate-200/70" title="Aktivasi Selesai">
-                Akt
-              </th>
-              <th className="px-0.5 py-2.5 w-7 text-center border-r border-slate-200/70" title="Visit Selesai">
-                Vis
-              </th>
-              <th className="px-0.5 py-2.5 w-7 text-center border-r border-slate-200/70" title="Dismantle Selesai">
-                Dis
-              </th>
-              <th className="px-0.5 py-2.5 w-7 text-center border-r border-slate-200/70" title="Pending">
-                Pnd
-              </th>
-              <th className="px-0.5 py-2.5 w-7 text-center border-r border-slate-200/70" title="Kendala">
-                Kdl
-              </th>
-              <th className="px-0.5 py-2.5 w-7 text-center border-r border-slate-200/70" title="Outstanding">
-                Out
-              </th>
-              <th className="px-0.5 py-2.5 w-11 text-center rounded-tr-xl" title="Pencapaian Performansi">
-                Prod
-              </th>
-            </tr>
-          </thead>
+                <th className="px-2 py-2 min-w-[115px] text-left border-r border-slate-200/70">
+                  Tim Teknisi
+                </th>
+                <th className="px-0.5 py-2 w-6 text-center border-r border-slate-200/70" title="Total Work Order">WO</th>
+                <th className="px-0.5 py-2 w-6 text-center border-r border-slate-200/70" title="Aktivasi Selesai">Akt</th>
+                <th className="px-0.5 py-2 w-6 text-center border-r border-slate-200/70" title="Visit Selesai">Vis</th>
+                <th className="px-0.5 py-2 w-6 text-center border-r border-slate-200/70" title="Dismantle Selesai">Dis</th>
+                <th className="px-0.5 py-2 w-6 text-center border-r border-slate-200/70" title="Pending">Pnd</th>
+                <th className="px-0.5 py-2 w-6 text-center border-r border-slate-200/70" title="Kendala">Kdl</th>
+                <th className="px-0.5 py-2 w-6 text-center border-r border-slate-200/70" title="Outstanding">Out</th>
+                <th className="px-1 py-2 w-11 text-center" title="Pencapaian Performansi">Prod</th>
+              </tr>
+            </thead>
 
-          {/* TBODY DATA */}
-          <tbody className="text-slate-800 font-medium text-xs divide-y divide-slate-100">
-            {sectorGroups.map((group, gIdx) => {
-              const sektor = group.sektor;
+            <tbody className="text-slate-800 font-medium text-xs divide-y divide-slate-100">
+              {rows.map((tm, rIdx) => {
+                const m = teamMetricsMap[tm.id] || { totalWO: 0, aktivasi: 0, visit: 0, dismantle: 0, pending: 0, kendala: 0, outstanding: 0, prodVal: 0, prodStr: '-' };
+                const stSpan = stSpanMap.get(rIdx);
+                const memberText = (tm.anggota || []).map(a => (a.nama || '').trim() || getMemberUsername(a)).filter(Boolean).join(' - ');
 
-              return (
-                <React.Fragment key={`${sektor}_${gIdx}`}>
-                  {group.clusters.map((sc, scIdx) => {
-                    const teams = sc.filteredTeams;
+                return (
+                  <tr key={tm.id || rIdx} className="hover:bg-slate-50/70 transition-colors">
+                    {stSpan && (
+                      <td
+                        rowSpan={stSpan}
+                        className="px-2.5 py-2 border-r border-slate-100 bg-white align-top max-w-[118px]"
+                      >
+                        <div className="font-bold text-slate-900 text-[11.5px] leading-snug truncate" title={tm.resolvedStasiun}>
+                          {tm.resolvedStasiun}
+                        </div>
+                        {hasMultipleTLs && (
+                          <div
+                            className="mt-0.5 text-[10px] font-medium text-slate-500 leading-snug truncate"
+                            title={`TL ${trackLabel}: ${tm.resolvedTL || '-'}`}
+                          >
+                            TL: <span className="text-slate-700 font-semibold">{tm.resolvedTL || '-'}</span>
+                          </div>
+                        )}
+                      </td>
+                    )}
 
-                    // Hitung Subtotal per Stasiun
-                    let subWO = 0, subAkt = 0, subVis = 0, subDis = 0, subPnd = 0, subKdl = 0, subOut = 0, subSel = 0;
-                    teams.forEach(tm => {
-                      const m = teamMetricsMap[tm.id] || { totalWO: 0, aktivasi: 0, visit: 0, dismantle: 0, pending: 0, kendala: 0, outstanding: 0, selesai: 0 };
-                      subWO += m.totalWO;
-                      subAkt += m.aktivasi;
-                      subVis += m.visit;
-                      subDis += m.dismantle;
-                      subPnd += m.pending;
-                      subKdl += (m.kendala || 0);
-                      subOut += m.outstanding;
-                      subSel += m.selesai;
-                    });
-                    const subAvgProd = subWO > 0 ? (subSel / subWO) * 100 : 0;
-
-                    return (
-                      <React.Fragment key={sc.stasiun || scIdx}>
-                        {teams.map((tm, tmIdx) => {
-                          const m = teamMetricsMap[tm.id] || { totalWO: 0, aktivasi: 0, visit: 0, dismantle: 0, pending: 0, kendala: 0, outstanding: 0, prodVal: 0, prodStr: '-' };
-                          const isHighProd = m.prodVal > 0;
-                          const isFirstRowOfGroup = scIdx === 0 && tmIdx === 0;
-                          const isFirstRowOfCluster = tmIdx === 0;
-
-                          return (
-                            <tr key={tm.id || tmIdx} className="hover:bg-slate-50/70 transition-colors">
-
-                              {/* KOLOM 1: SEKTOR VERTIKAL (HANYA JIKA TIDAK DALAM MODE KARTU PER SEKTOR) */}
-                              {!hideSektorCol && isFirstRowOfGroup && (
-                                <td
-                                  rowSpan={group.totalRows}
-                                  className={`w-9 min-w-[36px] max-w-[42px] px-1 py-3 border-r border-slate-200/80 align-middle text-center select-none ${getSektorVerticalClass(sektor)}`}
-                                >
-                                  <div className="flex items-center justify-center h-full min-h-[90px] mx-auto py-2">
-                                    <span className="[writing-mode:vertical-rl] rotate-180 uppercase tracking-[0.25em] font-bold text-[10.5px] whitespace-nowrap">
-                                      SEKTOR {sektor}
-                                    </span>
-                                  </div>
-                                </td>
-                              )}
-
-                              {/* KOLOM 2: JIKA 2 KOLOM: STASIUN & TL DIGABUNG JADI 1 KOLOM */}
-                              {isTwoCol ? (
-                                isFirstRowOfCluster && (
-                                  <td
-                                    rowSpan={teams.length}
-                                    className="px-2.5 py-2.5 border-r border-slate-100 bg-white align-top"
-                                  >
-                                    <div className="font-bold text-slate-900 text-[12px] leading-tight break-words" title={sc.stasiun}>
-                                      {sc.stasiun}
-                                    </div>
-                                    <div className="mt-1 text-[11px] font-medium text-slate-600 truncate" title={`Team Leader: ${sc.teamLeader || '-'}`}>
-                                      TL: <span className="text-slate-700 font-semibold">{sc.teamLeader || '-'}</span>
-                                    </div>
-                                    <div className="mt-0.5 text-[10px] text-slate-400 font-medium tabular-nums" title={`Mencakup ${getStationList(sc).join(', ')}`}>
-                                      {getStationList(sc).length} Stasiun • {teams.length} Tim
-                                    </div>
-                                  </td>
-                                )
-                              ) : (
-                                /* JIKA 1 KOLOM: TL & STASIUN TERPISAH */
-                                <>
-                                  {isFirstRowOfCluster && (
-                                    <td
-                                      rowSpan={teams.length}
-                                      className="px-2.5 py-2 border-r border-slate-100 bg-slate-50/40 align-top"
-                                    >
-                                      <span
-                                        className="inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-semibold rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200/70"
-                                        title={`Team Leader: ${sc.teamLeader || '-'}`}
-                                      >
-                                        <span className="text-[9.5px] uppercase tracking-wider font-bold text-indigo-500 shrink-0">TL:</span>
-                                        <span>{sc.teamLeader || '-'}</span>
-                                      </span>
-                                    </td>
-                                  )}
-
-                                  {isFirstRowOfCluster && (
-                                    <td
-                                      rowSpan={teams.length}
-                                      className="px-2.5 py-2 border-r border-slate-100 bg-white align-top"
-                                    >
-                                      <div className="font-semibold text-slate-800 text-[11.5px] break-words" title={sc.stasiun}>
-                                        {sc.stasiun}
-                                      </div>
-                                      <div className="mt-0.5 flex items-center gap-1 flex-wrap tabular-nums">
-                                        <span className="inline-block px-1.5 py-0.5 text-[10px] font-semibold rounded bg-blue-50 text-blue-700 border border-blue-200/60" title={`Mencakup ${getStationList(sc).join(', ')}`}>
-                                          {getStationList(sc).length} Stasiun
-                                        </span>
-                                        <span className="inline-block px-1.5 py-0.5 text-[10px] font-semibold rounded bg-slate-100 text-slate-600 border border-slate-200/60">
-                                          {teams.length} Tim
-                                        </span>
-                                      </div>
-                                    </td>
-                                  )}
-                                </>
-                              )}
-
-                              {/* TIM TEKNISI - USERNAME TEKNISI */}
-                              <td className="px-2.5 py-2 border-r border-slate-100">
-                                <div className="flex items-center gap-1.5 flex-wrap min-h-[21px]">
-                                  <span className="font-semibold text-slate-800 text-[11.5px] uppercase tracking-tight break-words" title={tm.nama}>
-                                    {tm.nama}
-                                  </span>
-                                  {tm.jenisTim && String(tm.jenisTim).trim() && (() => {
-                                    const jt = String(tm.jenisTim).trim();
-                                    const lower = jt.toLowerCase();
-                                    const pillClass = lower.includes('prov')
-                                      ? 'bg-sky-50 text-sky-700 border-sky-200/80'
-                                      : lower.includes('sat')
-                                        ? 'bg-indigo-50 text-indigo-700 border-indigo-200/80'
-                                        : 'bg-slate-100 text-slate-600 border-slate-200/80';
-                                    return (
-                                      <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold border uppercase tracking-wide shrink-0 leading-tight ${pillClass}`}>
-                                        {jt}
-                                      </span>
-                                    );
-                                  })()}
-                                </div>
-                                <div
-                                  className="text-[10.5px] font-medium text-slate-500 leading-snug mt-0.5 break-words"
-                                  title={(tm.anggota || []).map(getMemberUsername).filter(Boolean).join(' • ')}
-                                >
-                                  {(tm.anggota || []).map(a => (a.nama || '').trim() || getMemberUsername(a)).filter(Boolean).join(' - ')}
-                                </div>
-                              </td>
-
-                              {/* TOTAL WO (KLIK UNTUK LIHAT RINCIAN TUGAS) */}
-                              <td className="px-1 py-2 text-center border-r border-slate-100 font-semibold text-xs tabular-nums">
-                                {m.totalWO > 0 ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => setDetailModal({ isOpen: true, teamData: { ...tm, ...m, stasiun: sc.stasiun, teamLeader: sc.teamLeader, sektor }, activeTab: 'semua' })}
-                                    className="inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 rounded hover:bg-blue-50 text-blue-700 hover:text-blue-800 font-bold text-xs underline decoration-blue-300/80 underline-offset-2 transition-colors cursor-pointer"
-                                    title="Klik untuk melihat rincian tugas / WO hari ini"
-                                  >
-                                    {m.totalWO}
-                                  </button>
-                                ) : (
-                                  <span className="inline-flex items-center justify-center min-w-[22px] h-5 text-slate-300 font-normal">-</span>
-                                )}
-                              </td>
-
-                              {/* AKTIVASI */}
-                              <td className="px-1 py-2 text-center border-r border-slate-100 font-semibold text-emerald-600 text-xs tabular-nums">
-                                {m.aktivasi > 0 ? m.aktivasi : <span className="text-slate-300 font-normal">-</span>}
-                              </td>
-
-                              {/* VISIT */}
-                              <td className="px-1 py-2 text-center border-r border-slate-100 font-semibold text-indigo-600 text-xs tabular-nums">
-                                {m.visit > 0 ? m.visit : <span className="text-slate-300 font-normal">-</span>}
-                              </td>
-
-                              {/* DISMANTLE */}
-                              <td className="px-1 py-2 text-center border-r border-slate-100 font-semibold text-rose-600 text-xs tabular-nums">
-                                {m.dismantle > 0 ? m.dismantle : <span className="text-slate-300 font-normal">-</span>}
-                              </td>
-
-                              {/* PENDING */}
-                              <td className="px-1 py-2 text-center border-r border-slate-100 font-semibold text-amber-600 text-xs tabular-nums">
-                                {m.pending > 0 ? (
-                                  <span className="inline-flex items-center justify-center min-w-[18px] h-4 px-1 rounded bg-amber-50 text-amber-700 font-semibold text-[10.5px] border border-amber-200/60">
-                                    {m.pending}
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center justify-center min-w-[22px] h-5 text-slate-300 font-normal">-</span>
-                                )}
-                              </td>
-
-                              {/* KENDALA (KDL) */}
-                              <td className="px-1 py-2 text-center border-r border-slate-100 font-semibold text-rose-600 text-xs tabular-nums">
-                                {m.kendala > 0 ? (
-                                  <span className="inline-flex items-center justify-center min-w-[18px] h-4 px-1 rounded bg-rose-50 text-rose-700 font-semibold text-[10.5px] border border-rose-200/60">
-                                    {m.kendala}
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center justify-center min-w-[22px] h-5 text-slate-300 font-normal">-</span>
-                                )}
-                              </td>
-
-                              {/* OUTSTANDING */}
-                              <td className="px-1 py-2 text-center border-r border-slate-100 font-semibold text-slate-700 text-xs tabular-nums">
-                                {m.outstanding > 0 ? (
-                                  <span className="inline-flex items-center justify-center min-w-[18px] h-4 px-1 rounded bg-slate-100 text-slate-700 font-semibold text-[10.5px] border border-slate-200/60">
-                                    {m.outstanding}
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center justify-center min-w-[22px] h-5 text-slate-300 font-normal">-</span>
-                                )}
-                              </td>
-
-                              {/* PERFORMANSI */}
-                              <td className="px-1 py-2 text-center font-semibold text-xs tabular-nums">
-                                {m.totalWO > 0 ? (
-                                  <span className={`inline-flex items-center px-1.5 py-0.5 rounded-full font-semibold text-[10.5px] border ${getProdBadgeClass(m.prodVal, m.totalWO > 0)}`}>
-                                    {m.prodStr}
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center px-1.5 py-0.5 border border-transparent text-slate-300 font-normal text-[10.5px]">{m.prodStr}</span>
-                                )}
-                              </td>
-
-                            </tr>
-                          );
-                        })}
-
-                        {/* BARIS SUBTOTAL PER STASIUN */}
-                        <tr className="bg-slate-50/80 text-slate-700 font-semibold text-[11.5px] border-y border-slate-200/80 tabular-nums">
-                          <td colSpan={isTwoCol ? 2 : 3} className="px-2.5 py-1.5 font-bold text-slate-700 text-left border-r border-slate-200/60 uppercase tracking-tight">
-                            Subtotal {sc.stasiun}
-                          </td>
-                    <td className="px-1 py-1.5 text-center font-bold text-blue-700 border-r border-slate-200/60">
-                      {subWO > 0 ? subWO : '-'}
+                    <td className="px-2 py-2 border-r border-slate-100">
+                      <div className="font-semibold text-slate-800 text-[11.5px] uppercase tracking-tight break-words leading-snug" title={tm.nama}>
+                        {tm.nama}
+                      </div>
+                      <div
+                        className="text-[10.5px] font-medium text-slate-500 leading-snug mt-0.5 break-words"
+                        title={(tm.anggota || []).map(getMemberUsername).filter(Boolean).join(' • ')}
+                      >
+                        {memberText || '-'}
+                      </div>
                     </td>
-                    <td className="px-1 py-1.5 text-center font-bold text-emerald-700 border-r border-slate-200/60">
-                      {subAkt > 0 ? subAkt : '-'}
+
+                    <td className="px-1 py-2 text-center border-r border-slate-100 font-semibold text-xs tabular-nums">
+                      {m.totalWO > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => setDetailModal({ isOpen: true, teamData: { ...tm, ...m, stasiun: tm.resolvedStasiun, teamLeader: tm.resolvedTL || '-', sektor: cardSektor }, activeTab: 'semua' })}
+                          className="inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 rounded hover:bg-blue-50 text-blue-700 hover:text-blue-800 font-bold text-xs underline decoration-blue-300/80 underline-offset-2 transition-colors cursor-pointer"
+                          title="Klik untuk melihat rincian tugas / WO hari ini"
+                        >
+                          {m.totalWO}
+                        </button>
+                      ) : (
+                        <span className="inline-flex items-center justify-center min-w-[22px] h-5 text-slate-300 font-normal">-</span>
+                      )}
                     </td>
-                    <td className="px-1 py-1.5 text-center font-bold text-indigo-700 border-r border-slate-200/60">
-                      {subVis > 0 ? subVis : '-'}
+
+                    <td className="px-1 py-2 text-center border-r border-slate-100 font-semibold text-emerald-600 text-xs tabular-nums">
+                      {m.aktivasi > 0 ? m.aktivasi : <span className="text-slate-300 font-normal">-</span>}
                     </td>
-                    <td className="px-1 py-1.5 text-center font-bold text-rose-700 border-r border-slate-200/60">
-                      {subDis > 0 ? subDis : '-'}
+
+                    <td className="px-1 py-2 text-center border-r border-slate-100 font-semibold text-indigo-600 text-xs tabular-nums">
+                      {m.visit > 0 ? m.visit : <span className="text-slate-300 font-normal">-</span>}
                     </td>
-                    <td className="px-1 py-1.5 text-center font-bold text-amber-700 border-r border-slate-200/60">
-                      {subPnd > 0 ? subPnd : '-'}
+
+                    <td className="px-1 py-2 text-center border-r border-slate-100 font-semibold text-rose-600 text-xs tabular-nums">
+                      {m.dismantle > 0 ? m.dismantle : <span className="text-slate-300 font-normal">-</span>}
                     </td>
-                    <td className="px-1 py-1.5 text-center font-bold text-rose-700 border-r border-slate-200/60">
-                      {subKdl > 0 ? subKdl : '-'}
+
+                    <td className="px-1 py-2 text-center border-r border-slate-100 font-semibold text-amber-700 text-xs tabular-nums">
+                      {m.pending > 0 ? (
+                        <span className="inline-flex items-center justify-center min-w-[20px] h-[18px] px-1 rounded-md bg-amber-50 text-amber-700 font-bold text-[10.5px] leading-none border border-amber-200/70">
+                          {m.pending}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center justify-center min-w-[22px] h-5 text-slate-300 font-normal">-</span>
+                      )}
                     </td>
-                    <td className="px-1 py-1.5 text-center font-bold text-slate-700 border-r border-slate-200/60">
-                      {subOut > 0 ? subOut : '-'}
+
+                    <td className="px-1 py-2 text-center border-r border-slate-100 font-semibold text-rose-700 text-xs tabular-nums">
+                      {m.kendala > 0 ? (
+                        <span className="inline-flex items-center justify-center min-w-[20px] h-[18px] px-1 rounded-md bg-rose-50 text-rose-700 font-bold text-[10.5px] leading-none border border-rose-200/70">
+                          {m.kendala}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center justify-center min-w-[22px] h-5 text-slate-300 font-normal">-</span>
+                      )}
                     </td>
-                    <td className={`px-1 py-1.5 text-center font-bold ${
-                      subWO === 0 ? 'text-slate-400' : subAvgProd >= 80 ? 'text-emerald-700' : subAvgProd >= 50 ? 'text-amber-700' : 'text-rose-700'
-                    }`}>
-                      {subWO > 0 ? `${subAvgProd.toFixed(1).replace('.', ',')}%` : '-'}
+
+                    <td className="px-1 py-2 text-center border-r border-slate-100 font-semibold text-slate-700 text-xs tabular-nums">
+                      {m.outstanding > 0 ? (
+                        <span className="inline-flex items-center justify-center min-w-[20px] h-[18px] px-1 rounded-md bg-slate-100 text-slate-700 font-bold text-[10.5px] leading-none border border-slate-200/80">
+                          {m.outstanding}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center justify-center min-w-[22px] h-5 text-slate-300 font-normal">-</span>
+                      )}
+                    </td>
+
+                    <td className="px-1 py-2 text-center font-semibold text-xs tabular-nums">
+                      {m.totalWO > 0 ? (
+                        <span className={`inline-flex items-center justify-center px-2 py-0.5 rounded-full font-bold text-[10.5px] leading-none border ${getProdBadgeClass(m.prodVal, m.totalWO > 0)}`}>
+                          {m.prodStr}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center justify-center px-2 py-0.5 border border-transparent text-slate-300 font-normal text-[10.5px] leading-none">{m.prodStr}</span>
+                      )}
                     </td>
                   </tr>
-                </React.Fragment>
-              );
-            })}
-          </React.Fragment>
-        );
-      })}
-    </tbody>
-    {hideSektorCol && !hideSectorFooter && (
-      <tfoot>
-        <tr className={`font-extrabold text-[11.5px] tabular-nums ${getSektorCardTheme(cardSektor).totalRow}`}>
-          <td colSpan={isTwoCol ? 2 : 3} className="px-2.5 py-2 text-left border-r border-slate-200/70 uppercase tracking-wider">
-            Total Sektor {cardSektor}
-          </td>
-          <td className="px-1 py-2 text-center text-blue-700 border-r border-slate-200/60">
-            {secWO > 0 ? secWO : '-'}
-          </td>
-          <td className="px-1 py-2 text-center text-emerald-700 border-r border-slate-200/60">
-            {secAkt > 0 ? secAkt : '-'}
-          </td>
-          <td className="px-1 py-2 text-center text-indigo-700 border-r border-slate-200/60">
-            {secVis > 0 ? secVis : '-'}
-          </td>
-          <td className="px-1 py-2 text-center text-rose-700 border-r border-slate-200/60">
-            {secDis > 0 ? secDis : '-'}
-          </td>
-          <td className="px-1 py-2 text-center text-amber-700 border-r border-slate-200/60">
-            {secPnd > 0 ? secPnd : '-'}
-          </td>
-          <td className="px-1 py-2 text-center text-rose-700 border-r border-slate-200/60">
-            {secKdl > 0 ? secKdl : '-'}
-          </td>
-          <td className="px-1 py-2 text-center text-slate-700 border-r border-slate-200/60">
-            {secOut > 0 ? secOut : '-'}
-          </td>
-          <td className="px-1 py-2 text-center font-black">
-            {secWO > 0 ? `${secAvgProd.toFixed(1).replace('.', ',')}%` : '-'}
-          </td>
-        </tr>
-      </tfoot>
-    )}
-        </table>
+                );
+              })}
+            </tbody>
+
+            <tfoot>
+              <tr className={`font-bold text-[11px] tabular-nums ${footerBg}`}>
+                <td colSpan={2} className="px-2.5 py-1.5 text-left border-r border-slate-200/60 uppercase tracking-tight">
+                  Subtotal {trackLabel}
+                </td>
+                <td className="px-1 py-1.5 text-center text-blue-700 border-r border-slate-200/60">{subWO > 0 ? subWO : '-'}</td>
+                <td className="px-1 py-1.5 text-center text-emerald-700 border-r border-slate-200/60">{subAkt > 0 ? subAkt : '-'}</td>
+                <td className="px-1 py-1.5 text-center text-indigo-700 border-r border-slate-200/60">{subVis > 0 ? subVis : '-'}</td>
+                <td className="px-1 py-1.5 text-center text-rose-700 border-r border-slate-200/60">{subDis > 0 ? subDis : '-'}</td>
+                <td className="px-1 py-1.5 text-center text-amber-700 border-r border-slate-200/60">{subPnd > 0 ? subPnd : '-'}</td>
+                <td className="px-1 py-1.5 text-center text-rose-700 border-r border-slate-200/60">{subKdl > 0 ? subKdl : '-'}</td>
+                <td className="px-1 py-1.5 text-center text-slate-700 border-r border-slate-200/60">{subOut > 0 ? subOut : '-'}</td>
+                <td className={`px-1 py-1.5 text-center font-extrabold ${
+                  subWO === 0 ? 'text-slate-400' : subAvgProd >= 80 ? 'text-emerald-700' : subAvgProd >= 50 ? 'text-amber-700' : 'text-rose-700'
+                }`}>
+                  {subProdStr}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
       </div>
     );
   };
@@ -2134,13 +2111,20 @@ export default function TeamPerformanceView({
   // =========================================================================
   // KOMPONEN RENDER SKELETON ANIMASI TABEL (SESUAI LAYOUT PER-SEKTOR TERBARU)
   // =========================================================================
-  const renderSkeletonTableColumn = (clusterCount = 1) => (
+  const renderSkeletonTableColumn = (clusterCount = 1, label = 'PROVISIONING') => (
     <div className="overflow-x-auto custom-scrollbar">
+      <div className="px-3 py-2 bg-slate-50/70 border-b border-slate-200/80 flex items-center justify-between gap-2 animate-pulse">
+        <div className="flex items-center gap-2">
+          <div className="h-4 w-24 bg-sky-100 rounded-md">{label ? '' : ''}</div>
+          <div className="h-3.5 w-20 bg-slate-200 rounded"></div>
+        </div>
+        <div className="h-3 w-28 bg-slate-200 rounded"></div>
+      </div>
       <table className="w-full text-left border-collapse text-xs font-sans min-w-[440px]">
-        <thead className="bg-slate-50/80 text-slate-400 font-semibold text-[11px] uppercase tracking-wider border-b border-slate-200/80">
+        <thead className="bg-slate-50/80 text-slate-400 font-semibold text-[10.5px] uppercase tracking-wider border-b border-slate-200/80">
           <tr>
-            <th className="px-2.5 py-2.5 w-28 min-w-[95px] text-left border-r border-slate-200/70">Stasiun / TL</th>
-            <th className="px-2 py-2.5 min-w-[125px] text-left border-r border-slate-200/70">Tim Teknisi</th>
+            <th className="px-2.5 py-2 w-24 min-w-[82px] text-left border-r border-slate-200/70">Stasiun</th>
+            <th className="px-2.5 py-2 min-w-[130px] text-left border-r border-slate-200/70">Tim Teknisi</th>
             <th className="px-0.5 py-2.5 w-7 text-center border-r border-slate-200/70">WO</th>
             <th className="px-0.5 py-2.5 w-7 text-center border-r border-slate-200/70">Akt</th>
             <th className="px-0.5 py-2.5 w-7 text-center border-r border-slate-200/70">Vis</th>
@@ -2425,91 +2409,165 @@ export default function TeamPerformanceView({
     }));
   }, [sortedStationClusters, stationCodeToSektorMap]);
 
-  // Kelompokkan cluster yang sudah terfilter menjadi kartu per Sektor yang utuh (Opsi 2)
+  // Kelompokkan cluster & tim per Sektor menjadi 2 kelompok langsung: PROVISIONING (kiri) dan ASSURANCE (kanan)
   const filteredSectorGroups = useMemo(() => {
-    const activeClusters = sortedStationClusters.map(sc => {
-      const clusterSektor = getClusterSektor(sc);
-      if (stationFilter !== 'ALL') {
-        if (stationFilter.startsWith('SEKTOR_')) {
-          const targetSektor = stationFilter.replace('SEKTOR_', '').toLowerCase();
-          if (!clusterSektor.toLowerCase().includes(targetSektor)) return null;
-        } else {
-          const clusterSt = String(sc.stasiun || '').toLowerCase();
-          const filterSt = stationFilter.toLowerCase();
-          const sList = getStationList(sc).map(s => s.toLowerCase());
-          const sNames = sList.map(code => (stationCodeToNameMap[code.toUpperCase()] || '').toLowerCase());
-          const isMatch = clusterSt === filterSt || sList.includes(filterSt) || sNames.includes(filterSt);
-          if (!isMatch) return null;
+    const groupMap = new Map();
+
+    sortedStationClusters.forEach(sc => {
+      const clusterSektor = getClusterSektor(sc) || 'Lainnya';
+      const clusterStationCodes = getStationList(sc);
+
+      const matchingTeams = (sc.teams || []).filter(tm => {
+        const tmStasiun = getTeamStationDisplay(sc, tm);
+        const tmCodes = getTeamStationList(sc, tm);
+
+        if (stationFilter !== 'ALL') {
+          if (stationFilter.startsWith('SEKTOR_')) {
+            const targetSektor = stationFilter.replace('SEKTOR_', '').toLowerCase();
+            if (!clusterSektor.toLowerCase().includes(targetSektor)) return false;
+          } else {
+            const filterSt = stationFilter.toLowerCase();
+            const sList = tmCodes.map(s => s.toLowerCase());
+            const sNames = sList.map(code => (stationCodeToNameMap[code.toUpperCase()] || '').toLowerCase());
+            const isMatch = tmStasiun.toLowerCase() === filterSt || String(sc.stasiun || '').toLowerCase() === filterSt || sList.includes(filterSt) || sNames.includes(filterSt);
+            if (!isMatch) return false;
+          }
         }
-      }
-      const filteredTeams = (sc.teams || []).filter(tm => {
+
         if (deferredSearchQuery.trim()) {
           const q = deferredSearchQuery.toLowerCase();
-          if (tm._searchStr) return tm._searchStr.includes(q);
+          const resolvedTL = getTeamTL(sc, tm);
+          const trackLabel = getTeamTrack(tm) === 'ASSURANCE' ? 'assurance sat' : 'provisioning';
           const matchName = (tm.nama || '').toLowerCase().includes(q);
-          const matchSt = (sc.stasiun || '').toLowerCase().includes(q);
-          const matchTL = (sc.teamLeader || '').toLowerCase().includes(q);
+          const matchSt = tmStasiun.toLowerCase().includes(q) || (sc.stasiun || '').toLowerCase().includes(q);
+          const matchSpv = (sc.spvSite || '').toLowerCase().includes(q);
+          const matchTL = resolvedTL.toLowerCase().includes(q) || (sc.tlProvisioning || '').toLowerCase().includes(q) || (sc.tlAssurance || '').toLowerCase().includes(q);
           const matchSektor = clusterSektor.toLowerCase().includes(q);
-          const matchMemb = (tm.anggota || []).some(m => (m.nama || '').toLowerCase().includes(q));
-          const matchIndividualSt = getStationList(sc).some(s => s.toLowerCase().includes(q));
-          return matchName || matchSt || matchTL || matchMemb || matchIndividualSt || matchSektor;
+          const matchTrack = trackLabel.includes(q);
+          const matchMemb = (tm.anggota || []).some(m => (m.nama || '').toLowerCase().includes(q) || (m.username || '').toLowerCase().includes(q));
+          const matchIndividualSt = tmCodes.some(s => s.toLowerCase().includes(q));
+          return matchName || matchSt || matchSpv || matchTL || matchMemb || matchIndividualSt || matchSektor || matchTrack;
         }
         return true;
       });
-      if (filteredTeams.length === 0) return null;
-      return { ...sc, filteredTeams, resolvedSektor: clusterSektor };
-    }).filter(Boolean);
 
-    const groupMap = new Map();
-    activeClusters.forEach(sc => {
-      const sektor = sc.resolvedSektor || 'Lainnya';
-      if (!groupMap.has(sektor)) {
-        groupMap.set(sektor, {
-          sektor,
+      if (matchingTeams.length === 0) return;
+
+      if (!groupMap.has(clusterSektor)) {
+        groupMap.set(clusterSektor, {
+          sektor: clusterSektor,
           clusters: [],
-          totalTeams: 0,
-          totalStations: 0,
-          rowWeight: 3 // bobot header + footer kartu sektor
+          provRows: [],
+          assurRows: [],
+          stationSet: new Set(),
+          tlSet: new Set(),
+          spvSet: new Set(),
+          spvList: []
         });
       }
-      const g = groupMap.get(sektor);
-      g.clusters.push(sc);
-      g.totalTeams += sc.filteredTeams.length;
-      g.totalStations += getStationList(sc).length || 1;
-      g.rowWeight += sc.filteredTeams.length + 1;
-    });
-    return Array.from(groupMap.values()).map(g => {
-      let wo = 0, akt = 0, vis = 0, dis = 0, pnd = 0, kdl = 0, out = 0, sel = 0;
-      const typeMap = new Map();
-      g.clusters.forEach(sc => {
-        (sc.filteredTeams || []).forEach(tm => {
-          const jt = String(tm.jenisTim || '').trim();
-          if (jt) {
-            const key = jt.toLowerCase();
-            if (!typeMap.has(key)) {
-              const displayLabel = key === 'provisioning' ? 'Provisioning' : key === 'sat' ? 'SAT' : jt;
-              typeMap.set(key, { label: displayLabel, count: 0 });
-            }
-            typeMap.get(key).count += 1;
-          }
-          const m = teamMetricsMap[tm.id] || { totalWO: 0, aktivasi: 0, visit: 0, dismantle: 0, pending: 0, kendala: 0, outstanding: 0, selesai: 0 };
-          wo += m.totalWO;
-          akt += m.aktivasi;
-          vis += m.visit;
-          dis += m.dismantle;
-          pnd += m.pending;
-          kdl += (m.kendala || 0);
-          out += m.outstanding;
-          sel += m.selesai;
-        });
+      const g = groupMap.get(clusterSektor);
+      g.clusters.push({ ...sc, filteredTeams: matchingTeams, resolvedSektor: clusterSektor });
+      clusterStationCodes.forEach(c => { if (c) g.stationSet.add(c); });
+      const spvName = String(sc.spvSite || '').trim();
+      if (spvName && !g.spvSet.has(spvName.toLowerCase())) {
+        g.spvSet.add(spvName.toLowerCase());
+        g.spvList.push(spvName);
+      }
+
+      matchingTeams.forEach(tm => {
+        const track = getTeamTrack(tm);
+        const resolvedTL = getTeamTL(sc, tm);
+        const resolvedStasiun = getTeamStationDisplay(sc, tm);
+        getTeamStationList(sc, tm).forEach(c => { if (c) g.stationSet.add(c); });
+        if (resolvedTL) g.tlSet.add(resolvedTL.toLowerCase());
+
+        const rowObj = {
+          ...tm,
+          track,
+          resolvedTL,
+          resolvedStasiun
+        };
+        if (track === 'ASSURANCE') {
+          g.assurRows.push(rowObj);
+        } else {
+          g.provRows.push(rowObj);
+        }
       });
-      const typeOrder = { provisioning: 0, sat: 1 };
-      const typeCounts = Array.from(typeMap.entries())
-        .sort(([kA], [kB]) => (typeOrder[kA] ?? 99) - (typeOrder[kB] ?? 99) || kA.localeCompare(kB))
-        .map(([, v]) => v);
+    });
+
+    // Urutkan stabil berdasarkan nama TL agar baris dengan TL sama selalu bersebelahan untuk rowSpan
+    const sortByTLStable = (arr) => {
+      const tlFirstIndex = new Map();
+      arr.forEach((r, idx) => {
+        const k = String(r.resolvedTL || '').trim().toLowerCase();
+        if (!tlFirstIndex.has(k)) tlFirstIndex.set(k, idx);
+      });
+      return arr
+        .map((r, idx) => ({ r, idx }))
+        .sort((a, b) => {
+          const ka = String(a.r.resolvedTL || '').trim().toLowerCase();
+          const kb = String(b.r.resolvedTL || '').trim().toLowerCase();
+          const ra = tlFirstIndex.get(ka) ?? 9999;
+          const rb = tlFirstIndex.get(kb) ?? 9999;
+          if (ra !== rb) return ra - rb;
+          return a.idx - b.idx;
+        })
+        .map(x => x.r);
+    };
+
+    return Array.from(groupMap.values()).map(g => {
+      const provRows = sortByTLStable(g.provRows);
+      const provStationOrder = new Map();
+      provRows.forEach((r, idx) => {
+        const stKey = String(r.resolvedStasiun || '').trim().toLowerCase();
+        if (!provStationOrder.has(stKey)) provStationOrder.set(stKey, idx);
+      });
+
+      // Samakan urutan stasiun Assurance mengikuti urutan grup TL Provisioning bila dalam 1 TL Assurance, agar baris kiri & kanan sejajar stasiunnya
+      const rawAssurSorted = sortByTLStable(g.assurRows);
+      const assurDistinctTLCount = new Set(rawAssurSorted.map(r => String(r.resolvedTL || '').trim().toLowerCase()).filter(Boolean)).size;
+      const assurRows = (assurDistinctTLCount <= 1 && provStationOrder.size > 0)
+        ? rawAssurSorted
+            .map((r, idx) => ({ r, idx }))
+            .sort((a, b) => {
+              const ka = String(a.r.resolvedStasiun || '').trim().toLowerCase();
+              const kb = String(b.r.resolvedStasiun || '').trim().toLowerCase();
+              const oa = provStationOrder.has(ka) ? provStationOrder.get(ka) : 9999;
+              const ob = provStationOrder.has(kb) ? provStationOrder.get(kb) : 9999;
+              if (oa !== ob) return oa - ob;
+              return a.idx - b.idx;
+            })
+            .map(x => x.r)
+        : rawAssurSorted;
+
+      const allRows = [...provRows, ...assurRows];
+
+      let wo = 0, akt = 0, vis = 0, dis = 0, pnd = 0, kdl = 0, out = 0, sel = 0;
+      allRows.forEach(tm => {
+        const m = teamMetricsMap[tm.id] || { totalWO: 0, aktivasi: 0, visit: 0, dismantle: 0, pending: 0, kendala: 0, outstanding: 0, selesai: 0 };
+        wo += m.totalWO;
+        akt += m.aktivasi;
+        vis += m.visit;
+        dis += m.dismantle;
+        pnd += m.pending;
+        kdl += (m.kendala || 0);
+        out += m.outstanding;
+        sel += m.selesai;
+      });
       const avgProd = wo > 0 ? (sel / wo) * 100 : 0;
+
+      const typeCounts = [];
+      if (provRows.length > 0) typeCounts.push({ label: 'Provisioning', count: provRows.length });
+      if (assurRows.length > 0) typeCounts.push({ label: 'Assurance', count: assurRows.length });
+
       return {
         ...g,
+        spvSite: (g.spvList || []).join(' & '),
+        provRows,
+        assurRows,
+        totalTeams: allRows.length,
+        totalStations: g.stationSet.size || g.clusters.length,
+        uniqueTLCount: g.tlSet.size || g.clusters.length,
         typeCounts,
         totals: {
           wo, akt, vis, dis, pnd, kdl, out,
@@ -2520,13 +2578,16 @@ export default function TeamPerformanceView({
     });
   }, [sortedStationClusters, stationFilter, deferredSearchQuery, stationCodeToNameMap, stationCodeToSektorMap, teamMetricsMap]);
 
-  // Jumlah stasiun operasional murni (11 Stasiun) dan jumlah Team Leader (7 TL)
+  // Jumlah stasiun operasional murni dan jumlah Team Leader unik (Provisioning + Assurance)
   const totalUniqueStationCount = uniqueStationsList.length;
-  const totalTeamLeadersCount = sortedStationClusters.length;
-
-  const halfCount = Math.ceil(sortedStationClusters.length / 2);
-  const leftStations = useMemo(() => sortedStationClusters.slice(0, halfCount), [sortedStationClusters, halfCount]);
-  const rightStations = useMemo(() => sortedStationClusters.slice(halfCount), [sortedStationClusters, halfCount]);
+  const totalTeamLeadersCount = useMemo(() => {
+    const tlSet = new Set();
+    allTeamsFlat.forEach(tm => {
+      const name = String(tm.teamLeader || '').trim().toLowerCase();
+      if (name && name !== '-') tlSet.add(name);
+    });
+    return tlSet.size || sortedStationClusters.length;
+  }, [allTeamsFlat, sortedStationClusters]);
 
   return (
     <div className="flex flex-col min-h-full gap-3.5 select-none font-sans pb-4">
@@ -2641,92 +2702,102 @@ export default function TeamPerformanceView({
             {filteredSectorGroups.map(group => {
               const theme = getSektorCardTheme(group.sektor);
               const t = group.totals;
-              const isSingleCluster = group.clusters.length === 1;
+              const hasProv = group.provRows.length > 0;
+              const hasAssur = group.assurRows.length > 0;
+              const isDualTrack = hasProv && hasAssur;
               return (
                 <div key={group.sektor} className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden snapshot-card">
                   {/* Header Sektor + Ringkasan Total Sektor */}
                   <div className={`px-3.5 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 ${theme.headerBg}`}>
-                    <div className="flex items-center gap-2 flex-wrap min-w-0">
+                    <div className="flex items-center gap-2.5 flex-wrap min-w-0">
                       <span className={`text-xs sm:text-[13px] font-extrabold uppercase tracking-wider ${theme.title}`}>
                         Sektor {group.sektor}
                       </span>
-                      <span className={`inline-flex items-center text-[10px] font-bold px-2 py-0.5 rounded-md border shrink-0 tabular-nums leading-tight ${theme.pill}`}>
-                        {group.clusters.length} TL • {group.totalStations} Stasiun • {group.totalTeams} Tim
-                      </span>
-                      {group.typeCounts?.map(tc => {
-                        const lower = tc.label.toLowerCase();
-                        const pillClass = lower.includes('prov')
-                          ? 'bg-sky-50 text-sky-700 border-sky-200/80'
-                          : lower.includes('sat')
-                            ? 'bg-indigo-50 text-indigo-700 border-indigo-200/80'
-                            : 'bg-slate-100 text-slate-600 border-slate-200/80';
-                        return (
+                      {group.spvSite && (
+                        <>
+                          <span className="h-3.5 w-px bg-slate-300/90 shrink-0" aria-hidden="true"></span>
                           <span
-                            key={tc.label}
-                            className={`inline-flex items-center text-[10px] font-bold px-2 py-0.5 rounded-md border uppercase tracking-wide shrink-0 tabular-nums leading-tight ${pillClass}`}
+                            className="text-[11.5px] font-semibold text-slate-600 leading-none shrink-0"
+                            title={`SPV Site Sektor ${group.sektor}: ${group.spvSite}`}
                           >
-                            {tc.count} {tc.label}
+                            SPV: <strong className="font-bold text-slate-900">{group.spvSite}</strong>
                           </span>
-                        );
-                      })}
+                        </>
+                      )}
+                      <span className="text-slate-300 text-xs leading-none shrink-0" aria-hidden="true">•</span>
+                      <span className="text-[11px] font-medium text-slate-600 tabular-nums leading-none shrink-0">
+                        {group.uniqueTLCount} TL · {group.totalStations} Stasiun · {group.totalTeams} Tim
+                      </span>
                     </div>
 
                     {/* Ringkasan Metrik Total Sektor */}
                     <div className="flex items-center gap-2 sm:gap-3 flex-wrap text-[11px] font-bold tabular-nums">
-                      <span className="text-slate-500">
+                      <span className="text-slate-600">
                         WO: <strong className="text-blue-700 font-extrabold">{t.wo}</strong>
                       </span>
-                      <span className="text-slate-500">
+                      <span className="text-slate-600">
                         AKT: <strong className="text-emerald-700 font-extrabold">{t.akt}</strong>
                       </span>
                       {t.vis > 0 && (
-                        <span className="text-slate-500">
+                        <span className="text-slate-600">
                           VIS: <strong className="text-indigo-700 font-extrabold">{t.vis}</strong>
                         </span>
                       )}
                       {t.dis > 0 && (
-                        <span className="text-slate-500">
+                        <span className="text-slate-600">
                           DIS: <strong className="text-rose-700 font-extrabold">{t.dis}</strong>
                         </span>
                       )}
                       {t.pnd > 0 && (
-                        <span className="text-slate-500">
+                        <span className="text-slate-600">
                           PND: <strong className="text-amber-700 font-extrabold">{t.pnd}</strong>
                         </span>
                       )}
                       {t.kdl > 0 && (
-                        <span className="text-slate-500">
+                        <span className="text-slate-600">
                           KDL: <strong className="text-rose-700 font-extrabold">{t.kdl}</strong>
                         </span>
                       )}
                       {t.out > 0 && (
-                        <span className="text-slate-500">
+                        <span className="text-slate-600">
                           OUT: <strong className="text-slate-800 font-extrabold">{t.out}</strong>
                         </span>
                       )}
-                      <span className={`px-2 py-0.5 rounded-full border font-extrabold ${getProdBadgeClass(t.avgProd, t.wo > 0)}`}>
+                      <span className={`inline-flex items-center px-2.5 py-1 rounded-full border text-[10.5px] leading-none font-extrabold ${getProdBadgeClass(t.avgProd, t.wo > 0)}`}>
                         PROD {t.prodStr}
                       </span>
                     </div>
                   </div>
 
-                  {/* Isi Cluster: 2 Kolom langsung di atas putih dengan pembatas vertikal tipis */}
-                  <div className={`grid grid-cols-1 ${isSingleCluster ? '' : 'xl:grid-cols-2 xl:divide-x xl:divide-slate-200/80'} items-stretch bg-white`}>
-                    {isSingleCluster ? (
-                      <div className="min-w-0 h-full flex flex-col">
-                        {renderStationTable(group.clusters, false, group.sektor, true)}
+                  {/* Isi Sektor: Kiri = Provisioning, Kanan = Assurance (urutan stasiun diselaraskan baris per baris) */}
+                  {(() => {
+                    const provOrderMap = new Map();
+                    group.provRows.forEach((r, idx) => {
+                      const k = String(r.resolvedStasiun || '').trim().toLowerCase();
+                      if (!provOrderMap.has(k)) provOrderMap.set(k, idx);
+                    });
+                    const assurTLSet = new Set(group.assurRows.map(r => String(r.resolvedTL || '').trim().toLowerCase()).filter(Boolean));
+                    const alignedAssurRows = (assurTLSet.size <= 1 && provOrderMap.size > 0)
+                      ? [...group.assurRows]
+                          .map((r, idx) => ({ r, idx }))
+                          .sort((a, b) => {
+                            const ka = String(a.r.resolvedStasiun || '').trim().toLowerCase();
+                            const kb = String(b.r.resolvedStasiun || '').trim().toLowerCase();
+                            const oa = provOrderMap.has(ka) ? provOrderMap.get(ka) : 9999;
+                            const ob = provOrderMap.has(kb) ? provOrderMap.get(kb) : 9999;
+                            if (oa !== ob) return oa - ob;
+                            return a.idx - b.idx;
+                          })
+                          .map(x => x.r)
+                      : group.assurRows;
+
+                    return (
+                      <div className={`grid grid-cols-1 ${isDualTrack ? 'xl:grid-cols-2 xl:divide-x xl:divide-slate-200/80' : ''} items-stretch bg-white snapshot-sector-split`}>
+                        {hasProv && renderTrackTable(group.provRows, 'PROVISIONING', group.sektor)}
+                        {hasAssur && renderTrackTable(alignedAssurRows, 'ASSURANCE', group.sektor)}
                       </div>
-                    ) : (
-                      [
-                        group.clusters.filter((_, idx) => idx % 2 === 0),
-                        group.clusters.filter((_, idx) => idx % 2 === 1)
-                      ].map((colClusters, colIdx) => (
-                        <div key={colIdx} className="min-w-0 h-full flex flex-col">
-                          {renderStationTable(colClusters, true, group.sektor, true)}
-                        </div>
-                      ))
-                    )}
-                  </div>
+                    );
+                  })()}
                 </div>
               );
             })}
@@ -2736,14 +2807,9 @@ export default function TeamPerformanceView({
         {/* GRAND TOTAL BAR DI BAWAH (REKAPITULASI RESMI SEMUA STASIUN) */}
         {isDataActuallyLoading ? (
           <div className="bg-white rounded-2xl p-3 sm:px-5 border border-slate-200/80 shadow-xs flex flex-wrap items-center justify-between gap-3 shrink-0 animate-pulse">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-amber-500/10 text-amber-600 flex items-center justify-center font-bold shrink-0">
-                <Icon name="award" size={17} />
-              </div>
-              <div>
-                <div className="h-3.5 bg-slate-200 rounded w-48 mb-1 animate-pulse"></div>
-                <div className="h-2.5 bg-slate-100 rounded w-64 animate-pulse"></div>
-              </div>
+            <div>
+              <div className="h-3.5 bg-slate-200 rounded w-48 mb-1 animate-pulse"></div>
+              <div className="h-2.5 bg-slate-100 rounded w-64 animate-pulse"></div>
             </div>
 
             <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
@@ -2758,52 +2824,47 @@ export default function TeamPerformanceView({
           </div>
         ) : (
           <div className="bg-white rounded-2xl p-3 sm:px-5 border border-slate-200/80 flex flex-wrap items-center justify-between gap-3 shrink-0">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 border border-amber-100 flex items-center justify-center font-bold shrink-0">
-                <Icon name="award" size={17} />
+            <div>
+              <div className="text-xs font-bold text-slate-900 uppercase tracking-tight">
+                Total Keseluruhan ({totalUniqueStationCount} Stasiun • {totalTeamLeadersCount} Team Leader)
               </div>
-              <div>
-                <div className="text-xs font-bold text-slate-900 uppercase tracking-tight">
-                  Total Keseluruhan ({totalUniqueStationCount} Stasiun • {totalTeamLeadersCount} Team Leader)
-                </div>
-                <div className="text-[11px] text-slate-500">
-                  Rekapitulasi performansi {allTeamsFlat.length} tim operasional di {totalUniqueStationCount} stasiun hari ini
-                </div>
+              <div className="text-[11px] text-slate-500">
+                Rekapitulasi performansi {allTeamsFlat.length} tim operasional di {totalUniqueStationCount} stasiun hari ini
               </div>
             </div>
 
             <div className="flex items-center gap-2.5 sm:gap-4 flex-wrap tabular-nums">
               <div className="flex items-center gap-1.5 text-xs">
-                <span className="text-slate-500 font-semibold text-[11px]">Total WO:</span>
-                <span className="font-bold text-blue-700 px-2 py-0.5 rounded-lg bg-blue-50 border border-blue-200/60 text-xs">{grandTotal.wo}</span>
+                <span className="text-slate-600 font-semibold text-[11px]">Total WO:</span>
+                <span className="font-bold text-blue-700 px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200/70 text-xs leading-none">{grandTotal.wo}</span>
               </div>
               <div className="flex items-center gap-1 text-xs">
-                <span className="text-slate-500 font-semibold text-[11px]">Aktivasi:</span>
-                <span className="font-bold text-emerald-600 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-100 text-xs">{grandTotal.akt}</span>
+                <span className="text-slate-600 font-semibold text-[11px]">Aktivasi:</span>
+                <span className="font-bold text-emerald-700 px-1.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200/70 text-xs leading-none">{grandTotal.akt}</span>
               </div>
               <div className="flex items-center gap-1 text-xs">
-                <span className="text-slate-500 font-semibold text-[11px]">Visit:</span>
-                <span className="font-bold text-indigo-600 px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-100 text-xs">{grandTotal.vis}</span>
+                <span className="text-slate-600 font-semibold text-[11px]">Visit:</span>
+                <span className="font-bold text-indigo-700 px-1.5 py-0.5 rounded-md bg-indigo-50 border border-indigo-200/70 text-xs leading-none">{grandTotal.vis}</span>
               </div>
               <div className="flex items-center gap-1 text-xs">
-                <span className="text-slate-500 font-semibold text-[11px]">Dismantle:</span>
-                <span className="font-bold text-rose-600 px-1.5 py-0.5 rounded bg-rose-50 border border-rose-100 text-xs">{grandTotal.dis}</span>
+                <span className="text-slate-600 font-semibold text-[11px]">Dismantle:</span>
+                <span className="font-bold text-rose-700 px-1.5 py-0.5 rounded-md bg-rose-50 border border-rose-200/70 text-xs leading-none">{grandTotal.dis}</span>
               </div>
               <div className="flex items-center gap-1 text-xs">
-                <span className="text-slate-500 font-semibold text-[11px]">Pending:</span>
-                <span className="font-bold text-amber-600 px-1.5 py-0.5 rounded bg-amber-50 border border-amber-100 text-xs">{grandTotal.pnd}</span>
+                <span className="text-slate-600 font-semibold text-[11px]">Pending:</span>
+                <span className="font-bold text-amber-700 px-1.5 py-0.5 rounded-md bg-amber-50 border border-amber-200/70 text-xs leading-none">{grandTotal.pnd}</span>
               </div>
               <div className="flex items-center gap-1 text-xs">
-                <span className="text-slate-500 font-semibold text-[11px]">Kendala:</span>
-                <span className="font-bold text-rose-700 px-1.5 py-0.5 rounded bg-rose-50 border border-rose-200 text-xs">{grandTotal.kdl || 0}</span>
+                <span className="text-slate-600 font-semibold text-[11px]">Kendala:</span>
+                <span className="font-bold text-rose-700 px-1.5 py-0.5 rounded-md bg-rose-50 border border-rose-200/70 text-xs leading-none">{grandTotal.kdl || 0}</span>
               </div>
               <div className="flex items-center gap-1 text-xs">
-                <span className="text-slate-500 font-semibold text-[11px]">Outstanding:</span>
-                <span className="font-bold text-slate-700 px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-xs">{grandTotal.out}</span>
+                <span className="text-slate-600 font-semibold text-[11px]">Outstanding:</span>
+                <span className="font-bold text-slate-700 px-1.5 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-xs leading-none">{grandTotal.out}</span>
               </div>
               <div className="flex items-center gap-1.5 text-xs font-bold ml-1">
-                <span className="text-slate-500 text-[11px] font-semibold">Performansi:</span>
-                <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-bold text-xs border border-emerald-300/80">
+                <span className="text-slate-600 text-[11px] font-semibold">Performansi:</span>
+                <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-extrabold text-xs leading-none border border-emerald-200/80">
                   {grandTotal.prodStr}
                 </span>
               </div>
@@ -3053,7 +3114,7 @@ export default function TeamPerformanceView({
                     Kelola Plotting Tim & Team Leader
                   </h3>
                   <p className="text-xs text-slate-500 font-medium">
-                    Atur pembagian stasiun, penunjukan Team Leader, dan komposisi 2 orang teknisi per tim
+                    Atur wilayah sektor, SPV Site, TL Provisioning &amp; TL Assurance, stasiun, dan komposisi tim teknisi
                   </p>
                 </div>
               </div>
@@ -3108,15 +3169,35 @@ export default function TeamPerformanceView({
                     const stCount = getStationList(st).length;
                     const stSektor = getClusterSektor(st);
                     return (
-                      <button
+                      <div
                         key={sIdx}
                         onClick={() => setActiveStationIdx(sIdx)}
-                        className={`w-full text-left p-2.5 rounded-xl transition-all cursor-pointer flex items-center justify-between gap-2 ${isActive
+                        className={`w-full text-left p-2 rounded-xl transition-all cursor-pointer flex items-center justify-between gap-1.5 ${isActive
                           ? 'bg-blue-600 text-white font-bold shadow-sm'
                           : 'hover:bg-slate-200/60 text-slate-700 font-medium'
                           }`}
                       >
-                        <div className="truncate">
+                        <div className="flex flex-col gap-0.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={sIdx === 0}
+                            onClick={(e) => handleMoveStation(sIdx, -1, e)}
+                            className={`p-0.5 rounded leading-none transition-colors ${sIdx === 0 ? 'opacity-25 cursor-not-allowed' : (isActive ? 'hover:bg-blue-500/80 text-blue-100 cursor-pointer' : 'hover:bg-slate-300/70 text-slate-400 hover:text-slate-700 cursor-pointer')}`}
+                            title="Geser ke atas"
+                          >
+                            <Icon name="chevron-up" size={11} />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={sIdx === draftClusters.length - 1}
+                            onClick={(e) => handleMoveStation(sIdx, 1, e)}
+                            className={`p-0.5 rounded leading-none transition-colors ${sIdx === draftClusters.length - 1 ? 'opacity-25 cursor-not-allowed' : (isActive ? 'hover:bg-blue-500/80 text-blue-100 cursor-pointer' : 'hover:bg-slate-300/70 text-slate-400 hover:text-slate-700 cursor-pointer')}`}
+                            title="Geser ke bawah"
+                          >
+                            <Icon name="chevron-down" size={11} />
+                          </button>
+                        </div>
+                        <div className="truncate flex-1 min-w-0">
                           <div className="text-xs truncate flex items-center gap-1.5">
                             <span>{st.stasiun || 'Tanpa Nama'}</span>
                             {stSektor && (
@@ -3126,7 +3207,9 @@ export default function TeamPerformanceView({
                             )}
                           </div>
                           <div className={`text-[10px] truncate ${isActive ? 'text-blue-100' : 'text-slate-400'}`}>
-                            TL: {st.teamLeader || '-'} {stCount > 1 ? `(${stCount} Stasiun)` : ''}
+                            {st.tlProvisioning || st.tlAssurance
+                              ? `Prov: ${st.tlProvisioning || '-'} • Assur: ${st.tlAssurance || '-'}`
+                              : `TL: ${st.teamLeader || '-'}`} {stCount > 1 ? `(${stCount} St)` : ''}
                           </div>
                         </div>
                         <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold shrink-0 ${isActive
@@ -3135,7 +3218,7 @@ export default function TeamPerformanceView({
                           }`}>
                           {(st.teams || []).length} Tim
                         </span>
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -3244,26 +3327,8 @@ export default function TeamPerformanceView({
                           </div>
                         </div>
 
-                        {/* ROW 2: TEAM LEADER & WILAYAH SEKTOR (SEJAJAR 2 KOLOM) */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                          {/* INPUT TEAM LEADER */}
-                          <div className="min-w-0">
-                            <label className="block text-[11px] font-bold text-slate-600 mb-1.5">
-                              Team Leader (TL)
-                            </label>
-                            <input
-                              type="text"
-                              list="registered-teknisi-options"
-                              value={currentSt.teamLeader || ''}
-                              onChange={(e) => handleUpdateStationField('teamLeader', e.target.value)}
-                              placeholder="Nama Team Leader..."
-                              className="w-full h-[38px] text-xs font-bold text-slate-800 bg-white border border-slate-200 rounded-xl px-3 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                            />
-                            <p className="mt-1.5 text-[10px] text-slate-400 truncate">
-                              Penanggung jawab teknisi untuk {getStationList(currentSt).length > 0 ? getStationList(currentSt).join(', ') : 'stasiun ini'}.
-                            </p>
-                          </div>
-
+                        {/* ROW 2: WILAYAH SEKTOR + SPV SITE + TL PROVISIONING + TL ASSURANCE (2x2 RAPI) */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           {/* INPUT WILAYAH SEKTOR */}
                           <div className="min-w-0">
                             <div className="flex items-center justify-between gap-2 mb-1.5">
@@ -3277,11 +3342,11 @@ export default function TeamPerformanceView({
                                   className="text-[10px] font-semibold text-blue-600 hover:text-blue-700 cursor-pointer shrink-0"
                                   title="Kembalikan ke deteksi otomatis sesuai kode stasiun"
                                 >
-                                  Reset Otomatis
+                                  Reset
                                 </button>
                               )}
                             </div>
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-1.5">
                               <select
                                 value={['', 'Timur', 'Tengah', 'Barat'].includes(currentSt.sektor || '') ? (currentSt.sektor || '') : '__CUSTOM__'}
                                 onChange={(e) => {
@@ -3294,13 +3359,13 @@ export default function TeamPerformanceView({
                                     handleUpdateStationField('sektor', val);
                                   }
                                 }}
-                                className="flex-1 min-w-0 h-[38px] text-xs font-bold text-slate-800 bg-white border border-slate-200 rounded-xl px-3 focus:outline-none focus:ring-2 focus:ring-blue-500/20 cursor-pointer"
+                                className="flex-1 min-w-0 h-[38px] text-xs font-bold text-slate-800 bg-white border border-slate-200 rounded-xl px-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500/20 cursor-pointer"
                               >
                                 <option value="">Otomatis ({getClusterSektor({ ...currentSt, sektor: '' }) || 'Sesuai Stasiun'})</option>
                                 <option value="Timur">Sektor Timur</option>
                                 <option value="Tengah">Sektor Tengah</option>
                                 <option value="Barat">Sektor Barat</option>
-                                <option value="__CUSTOM__">Lainnya (Ketik Sendiri)...</option>
+                                <option value="__CUSTOM__">Lainnya...</option>
                               </select>
                               {currentSt.sektor && !['Timur', 'Tengah', 'Barat'].includes(currentSt.sektor) && (
                                 <input
@@ -3308,25 +3373,106 @@ export default function TeamPerformanceView({
                                   value={currentSt.sektor}
                                   onChange={(e) => handleUpdateStationField('sektor', e.target.value)}
                                   placeholder="Nama sektor..."
-                                  className="w-28 sm:w-32 h-[38px] text-xs font-bold text-slate-800 bg-white border border-slate-200 rounded-xl px-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500/20 shrink-0"
+                                  className="w-24 h-[38px] text-xs font-bold text-slate-800 bg-white border border-slate-200 rounded-xl px-2 focus:outline-none focus:ring-2 focus:ring-blue-500/20 shrink-0"
                                 />
                               )}
                             </div>
-                            <p className="mt-1.5 text-[10px] text-slate-400">
-                              Menentukan pengelompokan baris sektor di tabel.
-                            </p>
+                          </div>
+
+                          {/* INPUT SPV SITE (OTOMATIS SINKRON 1 SEKTOR) */}
+                          <div className="min-w-0">
+                            <div className="flex items-center justify-between gap-1.5 mb-1.5">
+                              <label className="block text-[11px] font-bold text-amber-700">
+                                SPV Site
+                              </label>
+                              {getClusterSektor(currentSt) && (
+                                <span
+                                  className="text-[10px] font-semibold text-amber-600 shrink-0"
+                                  title={`Nama SPV Site otomatis berlaku untuk semua stasiun di Sektor ${getClusterSektor(currentSt)}`}
+                                >
+                                  Otomatis 1 Sektor
+                                </span>
+                              )}
+                            </div>
+                            <input
+                              type="text"
+                              list="registered-teknisi-options"
+                              value={currentSt.spvSite ?? ''}
+                              onChange={(e) => handleUpdateStationField('spvSite', e.target.value)}
+                              placeholder={`Nama SPV Site${getClusterSektor(currentSt) ? ` Sektor ${getClusterSektor(currentSt)}` : ''}...`}
+                              className="w-full h-[38px] text-xs font-bold text-slate-800 bg-white border border-amber-200 rounded-xl px-3 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                            />
+                          </div>
+
+                          {/* INPUT TL PROVISIONING */}
+                          <div className="min-w-0">
+                            <div className="flex items-center justify-between gap-1.5 mb-1.5">
+                              <label className="block text-[11px] font-bold text-sky-700">
+                                TL Provisioning
+                              </label>
+                              {getClusterSektor(currentSt) && (currentSt.tlProvisioning || '').trim() && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleApplySektorTL('tlProvisioning', currentSt.tlProvisioning)}
+                                  className="text-[10px] font-semibold text-sky-600 hover:text-sky-700 cursor-pointer shrink-0"
+                                  title={`Terapkan TL Provisioning ini ke seluruh stasiun di Sektor ${getClusterSektor(currentSt)}`}
+                                >
+                                  Samakan Sektor
+                                </button>
+                              )}
+                            </div>
+                            <input
+                              type="text"
+                              list="registered-teknisi-options"
+                              value={currentSt.tlProvisioning ?? ''}
+                              onChange={(e) => handleUpdateStationField('tlProvisioning', e.target.value)}
+                              placeholder={currentSt.teamLeader ? `Default: ${currentSt.teamLeader}` : 'Nama TL Provisioning...'}
+                              className="w-full h-[38px] text-xs font-bold text-slate-800 bg-white border border-sky-200 rounded-xl px-3 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                            />
+                          </div>
+
+                          {/* INPUT TL ASSURANCE */}
+                          <div className="min-w-0">
+                            <div className="flex items-center justify-between gap-1.5 mb-1.5">
+                              <label className="block text-[11px] font-bold text-indigo-700">
+                                TL Assurance
+                              </label>
+                              {getClusterSektor(currentSt) && (currentSt.tlAssurance || '').trim() && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleApplySektorTL('tlAssurance', currentSt.tlAssurance)}
+                                  className="text-[10px] font-semibold text-indigo-600 hover:text-indigo-700 cursor-pointer shrink-0"
+                                  title={`Terapkan TL Assurance ini ke seluruh stasiun di Sektor ${getClusterSektor(currentSt)}`}
+                                >
+                                  Samakan Sektor
+                                </button>
+                              )}
+                            </div>
+                            <input
+                              type="text"
+                              list="registered-teknisi-options"
+                              value={currentSt.tlAssurance ?? ''}
+                              onChange={(e) => handleUpdateStationField('tlAssurance', e.target.value)}
+                              placeholder={currentSt.teamLeader ? `Default: ${currentSt.teamLeader}` : 'Nama TL Assurance...'}
+                              className="w-full h-[38px] text-xs font-bold text-slate-800 bg-white border border-indigo-200 rounded-xl px-3 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                            />
                           </div>
                         </div>
+                        {currentSt.teamLeader && !currentSt.tlProvisioning && !currentSt.tlAssurance && (
+                          <p className="text-[10px] text-slate-400 -mt-2">
+                            TL bawaan saat ini: <strong>{currentSt.teamLeader}</strong> (dipakai otomatis jika kolom TL Provisioning / TL Assurance dikosongkan).
+                          </p>
+                        )}
                       </div>
 
                       {/* Header Daftar Tim */}
                       <div className="flex items-center justify-between pt-1">
                         <div>
                           <h4 className="text-xs font-black uppercase text-slate-700 tracking-wider">
-                            Plotting Tim Teknisi (1 Tim 2 Orang)
+                            Plotting Tim Teknisi (Provisioning / Assurance)
                           </h4>
                           <p className="text-[11px] text-slate-400">
-                            Pilih nama teknisi dari database atau ketik langsung
+                            Pilih kategori tim (Provisioning atau Assurance) dan isi anggota teknisi (Teknisi 2 boleh dikosongkan bila slot kosong)
                           </p>
                         </div>
                         <button
@@ -3339,14 +3485,11 @@ export default function TeamPerformanceView({
                       </div>
 
                       {/* Daftar Kartu Tim */}
-                      <datalist id="team-type-options">
-                        <option value="Provisioning" />
-                        <option value="SAT" />
-                      </datalist>
                       <div className="space-y-3">
                         {(currentSt.teams || []).map((tm, tmIdx) => {
                           const mem1 = tm.anggota?.[0] || { nama: '', username: '' };
                           const mem2 = tm.anggota?.[1] || { nama: '', username: '' };
+                          const isAssuranceTeam = getTeamTrack(tm) === 'ASSURANCE';
 
                           return (
                             <div
@@ -3356,28 +3499,41 @@ export default function TeamPerformanceView({
                               {/* Header Kartu Tim */}
                               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200/60 pb-2.5">
                                 <div className="flex items-center gap-2 flex-1 flex-wrap sm:flex-nowrap min-w-0">
-                                  <span className="w-5 h-5 rounded-md bg-blue-600 text-white font-black text-[10px] flex items-center justify-center shrink-0">
+                                  <span className={`w-5 h-5 rounded-md text-white font-black text-[10px] flex items-center justify-center shrink-0 ${isAssuranceTeam ? 'bg-indigo-600' : 'bg-sky-600'}`}>
                                     {tmIdx + 1}
                                   </span>
-                                  <div className="flex-1 min-w-[140px]">
+                                  <div className="flex-1 min-w-[130px]">
                                     <input
                                       type="text"
                                       value={tm.nama || ''}
                                       onChange={(e) => handleUpdateTeamName(tmIdx, e.target.value)}
-                                      placeholder="Nama Tim (e.g. ADJI - ANDIKA)"
+                                      placeholder="Nama Tim (e.g. WDU001)"
                                       className="w-full text-xs font-black uppercase tracking-tight text-slate-800 bg-white border border-slate-200 rounded-lg px-2.5 py-1 focus:outline-none focus:ring-1 focus:ring-blue-500"
                                     />
                                   </div>
-                                  <div className="w-36 sm:w-40 shrink-0">
-                                    <input
-                                      type="text"
-                                      list="team-type-options"
-                                      value={tm.jenisTim || ''}
-                                      onChange={(e) => handleUpdateTeamType(tmIdx, e.target.value)}
-                                      placeholder="Jenis Tim (e.g. SAT)"
-                                      className="w-full text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg px-2.5 py-1 focus:outline-none focus:ring-1 focus:ring-blue-500 placeholder:font-normal placeholder:text-slate-400"
-                                      title="Jenis tim (Provisioning, SAT, atau ketik manual)"
-                                    />
+                                  <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleUpdateTeamType(tmIdx, 'Provisioning')}
+                                      className={`px-2.5 py-1 rounded-md text-[10.5px] font-bold transition-colors cursor-pointer ${
+                                        !isAssuranceTeam
+                                          ? 'bg-sky-600 text-white shadow-2xs'
+                                          : 'text-slate-500 hover:text-slate-800'
+                                      }`}
+                                    >
+                                      Provisioning
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleUpdateTeamType(tmIdx, 'Assurance')}
+                                      className={`px-2.5 py-1 rounded-md text-[10.5px] font-bold transition-colors cursor-pointer ${
+                                        isAssuranceTeam
+                                          ? 'bg-indigo-600 text-white shadow-2xs'
+                                          : 'text-slate-500 hover:text-slate-800'
+                                      }`}
+                                    >
+                                      Assurance
+                                    </button>
                                   </div>
                                   <button
                                     onClick={() => handleAutoTeamName(tmIdx)}
