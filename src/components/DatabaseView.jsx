@@ -320,26 +320,44 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
 
       if (res && res.success && Array.isArray(res.dismantlingList)) {
         const activeDismantleIds = new Set(res.dismantlingList.map(c => String(c.id_pelanggan || '').trim().toUpperCase()));
+        const existingLocalMap = new Map();
+        (pelangganData || []).forEach(p => {
+          const pId = String(p.idPelanggan || '').trim().toUpperCase();
+          if (pId) existingLocalMap.set(pId, p);
+        });
 
-        const updatedItems = res.dismantlingList.map(c => ({
-          idPelanggan: c.id_pelanggan,
-          statusAktivasi: 'Ready To Dismantle',
-          aktivasi: 'Ready To Dismantle',
-          woDismantle: c.wo_dismantle || c.reason_dismantle,
-          telatBayarHari: c.telat_bayar_hari,
-          tanggalBerakhir: c.tanggal_berakhir
-        }));
+        const updatedItems = res.dismantlingList
+          .filter(c => {
+            const local = existingLocalMap.get(String(c.id_pelanggan || '').trim().toUpperCase());
+            if (!local) return true;
+            const curStat = String(local.statusAktivasi || local.aktivasi || '').trim().toUpperCase();
+            const hasFotoDis = Boolean(local.fotoDismantle && String(local.fotoDismantle).trim() && String(local.fotoDismantle).trim() !== '-');
+            return curStat !== 'DISMANTLED' && !hasFotoDis;
+          })
+          .map(c => ({
+            idPelanggan: c.id_pelanggan,
+            statusAktivasi: 'Ready To Dismantle',
+            aktivasi: 'Ready To Dismantle',
+            woDismantle: c.wo_dismantle || c.reason_dismantle,
+            telatBayarHari: c.telat_bayar_hari,
+            tanggalBerakhir: c.tanggal_berakhir
+          }));
 
-        // Reset status pelanggan yang sebelumnya berstatus WO Dismantle namun di API Partner sudah selesai/tidak ada
+        // Reset wo_dismantle yang sudah hilang dari API Partner, namun JANGAN pernah menyentuh pelanggan yang SUDAH DISMANTLED atau AKTIF
         const staleItems = (pelangganData || []).filter(p => {
-          const isDismantling = String(p.statusAktivasi || p.aktivasi || '').trim().toUpperCase() === 'DISMANTLING' ||
+          const curStat = String(p.statusAktivasi || p.aktivasi || '').trim().toUpperCase();
+          const hasFotoDis = Boolean(p.fotoDismantle && String(p.fotoDismantle).trim() && String(p.fotoDismantle).trim() !== '-');
+          if (curStat === 'DISMANTLED' || curStat === 'SUDAH' || curStat === 'AKTIF' || hasFotoDis) {
+            return false;
+          }
+          const isDismantling = curStat === 'DISMANTLING' ||
             Boolean(p.woDismantle) || String(p.reasonDismantle || '').includes('[WO DISMANTLE]');
           const pId = String(p.idPelanggan || '').trim().toUpperCase();
           return isDismantling && !activeDismantleIds.has(pId);
         }).map(p => ({
           idPelanggan: p.idPelanggan,
-          statusAktivasi: 'Ready to Dismantle',
-          aktivasi: 'Ready to Dismantle',
+          statusAktivasi: 'Ready To Dismantle',
+          aktivasi: 'Ready To Dismantle',
           woDismantle: null,
           reasonDismantle: (p.reasonDismantle || '').replace(/\[WO DISMANTLE\][^\n]*/g, '').trim()
         }));

@@ -183,10 +183,68 @@ export async function syncDismantlingFast({
     dismantlingCustomers.forEach(c => uniqueMap.set(c.id_pelanggan.toUpperCase(), c));
     const dedupedList = Array.from(uniqueMap.values());
 
+    // Proteksi mutlak: jangan pernah menimpa pelanggan yang di OpsTracker/Supabase SUDAH berstatus 'Dismantled'
+    // atau sudah memiliki foto_dismantle (bukti penarikan fisik di lapangan sudah selesai) meskipun status di API Starlite masih 'dismantling'
+    const protectedIds = new Set();
+    (pelangganList || []).forEach(p => {
+      const idUp = String(p?.idPelanggan || p?.id_pelanggan || '').trim().toUpperCase();
+      if (!idUp) return;
+      const statUp = String(p?.statusAktivasi || p?.status_aktivasi || p?.aktivasi || '').trim().toUpperCase();
+      const fotoDis = String(p?.fotoDismantle || p?.foto_dismantle || '').trim();
+      if (statUp === 'DISMANTLED' || (fotoDis && fotoDis !== '-')) {
+        protectedIds.add(idUp);
+      }
+    });
+
+    const allCandidateIds = dedupedList.map(c => c.id_pelanggan);
+    for (let i = 0; i < allCandidateIds.length; i += 100) {
+      const chunkIds = allCandidateIds.slice(i, i + 100);
+      const formattedIn = chunkIds.map(id => `"${String(id).replace(/"/g, '')}"`).join(',');
+      try {
+        const checkRes = await fetch(
+          `${SUPABASE_URL}/rest/v1/data_pelanggan?id_pelanggan=in.(${encodeURIComponent(formattedIn)})&select=id_pelanggan,status_aktivasi,foto_dismantle`,
+          {
+            headers: {
+              'apikey': SUPABASE_KEY,
+              'Authorization': `Bearer ${SUPABASE_KEY}`
+            },
+            signal: AbortSignal.timeout(15000)
+          }
+        );
+        if (checkRes.ok) {
+          const existingRows = await checkRes.json();
+          (existingRows || []).forEach(row => {
+            const idUp = String(row?.id_pelanggan || '').trim().toUpperCase();
+            if (!idUp) return;
+            const statUp = String(row?.status_aktivasi || '').trim().toUpperCase();
+            const fotoDis = String(row?.foto_dismantle || '').trim();
+            if (statUp === 'DISMANTLED' || (fotoDis && fotoDis !== '-')) {
+              protectedIds.add(idUp);
+            }
+          });
+        }
+      } catch (checkErr) {
+        console.warn('[FAST DISMANTLE GUARD] Gagal cek status eksisting di Supabase:', checkErr);
+      }
+    }
+
+    const eligibleList = dedupedList.filter(c => !protectedIds.has(c.id_pelanggan.toUpperCase()));
+    const skippedDismantledCount = dedupedList.length - eligibleList.length;
+
+    if (eligibleList.length === 0) {
+      return {
+        success: true,
+        count: dedupedList.length,
+        skippedDismantledCount,
+        updatedCount: 0,
+        dismantlingList: []
+      };
+    }
+
     // Siapkan batch payload untuk Supabase
     // Simpan ke kolom khusus wo_dismantle agar tidak menimpa reason_dismantle
     const nowIso = new Date().toISOString();
-    const rowsToUpsert = dedupedList.map(c => ({
+    const rowsToUpsert = eligibleList.map(c => ({
       id_pelanggan: c.id_pelanggan,
       status_aktivasi: 'Ready To Dismantle',
       wo_dismantle: c.wo_dismantle || null,
@@ -265,8 +323,9 @@ export async function syncDismantlingFast({
     return {
       success: true,
       count: dedupedList.length,
+      skippedDismantledCount,
       updatedCount,
-      dismantlingList: dedupedList
+      dismantlingList: eligibleList
     };
 
   } catch (err) {

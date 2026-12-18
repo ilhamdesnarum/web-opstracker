@@ -280,6 +280,9 @@ export async function syncSuspendCustomersFast({
       const local = localPelangganMap.get(idUpper);
       if (local) {
         const curAktivasi = String(local.statusAktivasi || local.status_aktivasi || local.aktivasi || '').trim().toUpperCase();
+        const hasFotoDis = Boolean(local.fotoDismantle || local.foto_dismantle);
+        // Jangan timpa pelanggan yang sudah/sedang dalam tahap Dismantle atau belum aktif kembali
+        if (curAktivasi.includes('DISMANTLE') || hasFotoDis) return;
         const curLate = local.telatBayarHari !== undefined && local.telatBayarHari !== null ? Number(local.telatBayarHari) : null;
 
         const updatePayload = {
