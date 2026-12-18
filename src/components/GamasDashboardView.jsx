@@ -1174,10 +1174,10 @@ export default function GamasDashboardView({ onGamasUpdate }) {
         </div>
 
         {/* Table Footer with Pagination */}
-        <div className="py-3.5 px-5 bg-slate-50/70 border-t border-slate-200/80 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 font-medium tabular-nums">
-          <div>
-            Menampilkan <strong className="text-slate-700">{filteredTickets.length > 0 ? (currentPage - 1) * pageSize + 1 : 0}</strong> - <strong className="text-slate-700">{Math.min(currentPage * pageSize, filteredTickets.length)}</strong> dari <strong className="text-slate-700">{filteredTickets.length}</strong> tiket
-          </div>
+        <div className="py-3 px-4 bg-slate-50/70 border-t border-slate-200/80 flex flex-wrap items-center justify-start gap-2 sm:gap-3 text-xs text-slate-500 font-medium tabular-nums">
+          <span>
+            <strong className="text-slate-700">{filteredTickets.length > 0 ? (currentPage - 1) * pageSize + 1 : 0}-{Math.min(currentPage * pageSize, filteredTickets.length)}</strong> dari <strong className="text-slate-700">{filteredTickets.length}</strong> tiket
+          </span>
 
           <div className="flex items-center gap-1.5">
             <button

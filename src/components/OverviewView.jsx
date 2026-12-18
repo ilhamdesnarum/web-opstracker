@@ -775,7 +775,7 @@ function OverviewView({ data, onGoToDatabase }) {
         </div>
 
         {/* PAGINATION UI */}
-        <div className="p-3 sm:p-4 border-t border-slate-100 bg-slate-50 flex flex-col sm:flex-row justify-between items-center text-[10px] sm:text-sm text-slate-500 gap-2 sm:gap-0">
+        <div className="px-3 sm:px-4 py-2.5 border-t border-slate-100 bg-slate-50 flex flex-wrap items-center justify-start text-[11px] sm:text-xs text-slate-500 gap-2 sm:gap-2.5">
           {(() => {
             const currentListData = activeTableTab === 'aktivasi' ? aktivasiList : outstandingList;
             const totalPages = Math.ceil(currentListData.length / ITEMS_PER_PAGE);
@@ -783,22 +783,23 @@ function OverviewView({ data, onGoToDatabase }) {
 
             return (
               <>
-                <span>Menampilkan {currentListData.length > 0 ? startIndex + 1 : 0} - {Math.min(startIndex + ITEMS_PER_PAGE, currentListData.length)} dari {currentListData.length} data</span>
+                <span className="bg-white px-2.5 py-1 rounded border border-slate-200 text-slate-600 tabular-nums">
+                  <strong className="text-slate-800">{currentListData.length > 0 ? startIndex + 1 : 0}-{Math.min(startIndex + ITEMS_PER_PAGE, currentListData.length)}</strong> dari <strong className="text-slate-800">{currentListData.length}</strong>
+                  <span className="mx-1.5 text-slate-300">|</span>
+                  Hal <strong className="text-slate-800">{currentPage}</strong> / {totalPages || 1}
+                </span>
                 <div className="flex gap-1 items-center">
-                  <span className="mr-2 sm:mr-4 text-[9px] sm:text-xs font-medium bg-white px-2 py-1 rounded border border-slate-200">
-                    Hal {currentPage} / {totalPages || 1}
-                  </span>
                   <button
                     onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
                     disabled={currentPage === 1}
-                    className="px-2.5 sm:px-3 py-1 border border-slate-200 bg-white rounded hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+                    className="px-2.5 sm:px-3 py-1 border border-slate-200 bg-white rounded hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition-all font-semibold"
                   >
                     Prev
                   </button>
                   <button
                     onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
                     disabled={currentPage === totalPages || totalPages === 0}
-                    className="px-2.5 sm:px-3 py-1 border border-slate-200 bg-white rounded hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+                    className="px-2.5 sm:px-3 py-1 border border-slate-200 bg-white rounded hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition-all font-semibold"
                   >
                     Next
                   </button>

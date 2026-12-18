@@ -1250,9 +1250,9 @@ export default function UserManagementView({ currentUser }) {
 
         {/* PAGINATION FOOTER */}
         {totalPages > 1 && (
-          <div className="p-3.5 bg-slate-50/80 border-t border-slate-200/80 flex items-center justify-between text-xs text-slate-500">
+          <div className="px-3.5 py-2.5 bg-slate-50/80 border-t border-slate-200/80 flex flex-wrap items-center justify-start gap-2.5 text-xs text-slate-500">
             <span>
-              Menampilkan <strong className="text-slate-700">{paginatedUsers.length}</strong> dari{' '}
+              <strong className="text-slate-700">{paginatedUsers.length}</strong> dari{' '}
               <strong className="text-slate-700">{filteredUsers.length}</strong> pengguna
             </span>
             <div className="flex items-center gap-1.5">

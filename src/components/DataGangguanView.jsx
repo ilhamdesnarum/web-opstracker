@@ -3116,10 +3116,10 @@ export default function DataGangguanView({
 
         {/* PAGINATION FOOTER */}
         {filteredData.length > 0 && (
-          <div className="bg-white border-t border-slate-100 p-2.5 sm:p-4 flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-4 shrink-0 z-10">
-            <div className="text-[11px] sm:text-xs text-slate-500 font-medium text-center sm:text-left">
-              <span>Menampilkan {filteredData.length > 0 ? startIndexVisit + 1 : 0} - {Math.min(endIndexVisit, filteredData.length)} dari total {filteredData.length} data tiket</span>
-            </div>
+          <div className="bg-white border-t border-slate-100 px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-start gap-2 sm:gap-3 shrink-0 z-10">
+            <span className="text-[11px] sm:text-xs text-slate-500 font-medium tabular-nums">
+              {filteredData.length > 0 ? startIndexVisit + 1 : 0}-{Math.min(endIndexVisit, filteredData.length)} dari {filteredData.length} tiket
+            </span>
 
             <div className="flex items-center gap-1 sm:gap-1.5 bg-slate-50/80 p-1 sm:p-1.5 rounded-lg border border-slate-100">
               <button

@@ -4614,7 +4614,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
 
       {/* PAGINASI */}
       {!currentTabData.loading && filteredItems.length > 0 && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+        <div className="bg-white rounded-2xl border border-slate-200/80 px-4 py-2.5 flex flex-wrap items-center justify-start gap-3 shadow-2xs">
           <span className="text-xs text-slate-500">
             Halaman <strong className="text-slate-800">{currentPage}</strong> dari <strong className="text-slate-800">{totalPages}</strong>
           </span>

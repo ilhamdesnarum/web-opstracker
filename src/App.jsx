@@ -2037,7 +2037,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
         )}
 
         {/* WADAH UTAMA KONTEN */}
-        <div className={`flex-1 w-full ${activeTab === 'aidece' ? 'p-0 overflow-hidden flex flex-col' : (activeTab === 'peta-pelanggan' || activeTab === 'database' || activeTab === 'work-order') ? 'p-2 sm:p-3 md:p-4 overflow-hidden flex flex-col h-full' : 'overflow-auto p-2.5 sm:p-4 md:p-6 pb-6 sm:pb-8'}`}>
+        <div className={`flex-1 w-full ${activeTab === 'aidece' ? 'p-0 overflow-hidden flex flex-col' : (activeTab === 'peta-pelanggan' || activeTab === 'database' || activeTab === 'work-order') ? 'p-2 sm:p-3 md:p-4 overflow-hidden flex flex-col h-full' : 'overflow-auto p-2.5 sm:p-4 md:p-6 pb-20 sm:pb-16'}`}>
           {fetchError && !isLoading && (
             <div className="max-w-7xl mx-auto mb-6 p-4 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl flex items-start shadow-sm animate-in slide-in-from-top-4">
               <Icon name="alert-circle" className="mr-3 shrink-0 mt-0.5 text-rose-500" size={20} />

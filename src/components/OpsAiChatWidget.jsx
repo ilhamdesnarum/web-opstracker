@@ -415,7 +415,7 @@ export default function OpsAiChatWidget({ currentUser = null, activeTab = '' }) 
   };
 
   return (
-    <div className="fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-[9990] flex flex-col items-end">
+    <div className="fixed bottom-3 right-3 sm:bottom-4 sm:right-4 z-[9990] flex flex-col items-end">
       {isOpen && (
         <div
           role="dialog"
@@ -592,11 +592,11 @@ export default function OpsAiChatWidget({ currentUser = null, activeTab = '' }) 
       <button
         type="button"
         onClick={() => setIsOpen(prev => !prev)}
-        className="inline-flex items-center gap-2 px-4 py-3 rounded-full bg-[#1B3A8A] hover:bg-[#2554C7] text-white border border-[#172F73] shadow-lg shadow-slate-900/15 active:scale-95 transition-all cursor-pointer"
+        className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-full bg-[#1B3A8A] hover:bg-[#2554C7] text-white border border-[#172F73] shadow-lg shadow-slate-900/15 active:scale-95 transition-all cursor-pointer"
         title="Buka Live Chat"
       >
-        {isOpen ? <X size={18} /> : <MessageSquare size={18} />}
-        <span className="text-xs sm:text-sm font-bold tracking-tight">
+        {isOpen ? <X size={16} /> : <MessageSquare size={16} />}
+        <span className="text-xs font-bold tracking-tight">
           {isOpen ? 'Tutup' : 'Live Chat'}
         </span>
       </button>

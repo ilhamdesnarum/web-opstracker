@@ -3695,35 +3695,34 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
             </tbody>
           </table>
         </div>
-        <div className="shrink-0 mt-auto p-3 sm:p-4 pb-8 sm:pb-4 border-t border-slate-100 bg-slate-50 flex flex-col sm:flex-row justify-between items-center gap-3 sm:gap-0 text-xs sm:text-sm text-slate-500">
+        <div className="shrink-0 mt-auto px-3 sm:px-4 py-2.5 pb-16 sm:pb-2.5 border-t border-slate-100 bg-slate-50 flex flex-wrap items-center justify-start gap-2 sm:gap-2.5 text-xs text-slate-500">
           {isPageLoading ? (
             <span className="flex items-center gap-2 text-slate-500 font-medium">
               <span className="w-3.5 h-3.5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></span>
-              Sedang memuat data pelanggan...
+              Memuat data pelanggan...
             </span>
           ) : (
-            <span className="text-center sm:text-left">Menampilkan <span className="font-bold">{filteredData.length > 0 ? startIndex + 1 : 0} - {Math.min(endIndex, filteredData.length)}</span> dari <span className="font-bold">{filteredData.length}</span> data</span>
-          )}
-          <div className="flex gap-2 sm:gap-1 items-center w-full sm:w-auto justify-between sm:justify-end">
-            <span className="sm:mr-4 text-xs font-bold bg-white px-3 py-1.5 rounded-md border border-slate-200 shadow-sm">
-              Hal {isPageLoading ? '...' : `${currentPage} / ${totalPages || 1}`}
+            <span className="bg-white px-3 py-1.5 rounded-md border border-slate-200 shadow-2xs text-slate-600 tabular-nums">
+              <strong className="text-slate-800">{filteredData.length > 0 ? startIndex + 1 : 0}-{Math.min(endIndex, filteredData.length)}</strong> dari <strong className="text-slate-800">{filteredData.length.toLocaleString('id-ID')}</strong>
+              <span className="mx-2 text-slate-300">|</span>
+              Hal <strong className="text-slate-800">{currentPage}</strong> / {totalPages || 1}
             </span>
-            <div className="flex gap-1.5">
-              <button
-                onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
-                disabled={isPageLoading || currentPage === 1}
-                className="px-4 py-2 sm:py-1.5 border border-slate-200 bg-white font-bold rounded-md hover:bg-slate-50 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition-all"
-              >
-                Prev
-              </button>
-              <button
-                onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
-                disabled={isPageLoading || currentPage === totalPages || totalPages === 0}
-                className="px-4 py-2 sm:py-1.5 border border-slate-200 bg-white font-bold rounded-md hover:bg-slate-50 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition-all"
-              >
-                Next
-              </button>
-            </div>
+          )}
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+              disabled={isPageLoading || currentPage === 1}
+              className="px-3.5 py-1.5 border border-slate-200 bg-white font-bold rounded-md hover:bg-slate-50 shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
+            >
+              Prev
+            </button>
+            <button
+              onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+              disabled={isPageLoading || currentPage === totalPages || totalPages === 0}
+              className="px-3.5 py-1.5 border border-slate-200 bg-white font-bold rounded-md hover:bg-slate-50 shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
+            >
+              Next
+            </button>
           </div>
         </div>
 
