@@ -1858,7 +1858,7 @@ export default function DataGangguanView({
                                       const rLower = String(ptg.role).toLowerCase();
                                       const roleCls = rLower.includes('provisioning')
                                         ? 'bg-cyan-100/80 text-cyan-800'
-                                        : rLower.includes('sat')
+                                        : (rLower.includes('assurance') || rLower.includes('sat'))
                                           ? 'bg-amber-100/80 text-amber-800'
                                           : 'bg-indigo-100/80 text-indigo-800';
                                       return (

@@ -27,7 +27,7 @@ const SEKTOR_OPTIONS = [
 
 const ROLE_OPTIONS = [
   'Teknisi Provisioning',
-  'Teknisi SAT',
+  'Teknisi Assurance',
   'Team Leader',
   'SPV Site',
   'Helpdesk',
@@ -399,7 +399,10 @@ export default function ManagePetugasModal({
   const totalCount = petugasList.length;
   const activeCount = petugasList.filter(p => (p.status || 'Aktif') === 'Aktif').length;
   const provCount = petugasList.filter(p => (p.role || '').toLowerCase().includes('provisioning')).length;
-  const satCount = petugasList.filter(p => (p.role || '').toLowerCase().includes('sat')).length;
+  const assuranceCount = petugasList.filter(p => {
+    const r = (p.role || '').toLowerCase();
+    return r.includes('assurance') || r.includes('sat');
+  }).length;
   const spvCount = petugasList.filter(p => (p.role || '').toLowerCase().includes('spv') || (p.role || '').toLowerCase().includes('supervisor')).length;
   const tlOnlyCount = petugasList.filter(p => (p.role || '').toLowerCase().includes('leader') || (p.role || '').toLowerCase() === 'tl').length;
   const leaderCount = spvCount + tlOnlyCount;
@@ -419,7 +422,7 @@ export default function ManagePetugasModal({
     if (r.includes('spv') || r.includes('supervisor')) {
       return { label: role, bg: 'bg-indigo-50 text-indigo-700 border-indigo-200' };
     }
-    if (r.includes('sat')) {
+    if (r.includes('assurance') || r.includes('sat')) {
       return { label: role, bg: 'bg-amber-50 text-amber-700 border-amber-200' };
     }
     if (r.includes('provisioning') || r.includes('teknisi')) {
@@ -533,7 +536,7 @@ export default function ManagePetugasModal({
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">Total Petugas</span>
               </div>
               <span className="text-[11px] text-slate-500 truncate block mt-0.5 tabular-nums">
-                {provCount} Provisioning · {satCount} SAT
+                {provCount} Provisioning · {assuranceCount} Assurance
               </span>
             </div>
           </div>
@@ -1027,7 +1030,7 @@ export default function ManagePetugasModal({
                             name={
                               (p.role || '').toLowerCase().includes('leader') || (p.role || '').toLowerCase().includes('spv')
                                 ? 'user-check'
-                                : (p.role || '').toLowerCase().includes('sat')
+                                : ((p.role || '').toLowerCase().includes('assurance') || (p.role || '').toLowerCase().includes('sat'))
                                   ? 'wrench'
                                   : 'zap'
                             }
