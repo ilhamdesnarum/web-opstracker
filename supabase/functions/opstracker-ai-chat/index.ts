@@ -19,7 +19,7 @@ function selectModelRoute(message: string, idMatches: string[]): { models: strin
     /\b(pantun|puisi|lucu|canda|cerita|tebak|resep|strategi|ide|proyeksi|analisis|analisa|evaluasi|saran|solusi|draft|format wa|buatkan|bikin|rumus|jelaskan|bedah|menurutmu|kenapa|mengapa|bandingkan|presiden|sejarah)\b/i.test(msg);
   const hasOpsDataIntent =
     idMatches.length > 0 ||
-    /\b(opstracker|starlite|projecthub|pelanggan|stasiun|alastua|brumbung|demak|kalibodri|kaliwungu|kradenan|krengseng|randublatung|tawang|sulur|wadu|weleri|odp|odc|olt|ont|tiket|visit|gamas|osp|wo|aktivasi|registrasi|kendala|suspend|dismantle|waiting|pending|ikr|sales|petugas|teknisi|rekap|po release|hp aktual|take-up|takeup|rfs|sektor|timur|tengah|barat|spv|team leader|tl|monitoring tim|plotting|cluster|provisioning|assurance|rata-rata|harian|bulanan|pre-register|preregister|leads|prospek|lokasi|gps|pantau tim|koordinat|coverage|terdekat|jarak|paket|masa aktif|jatuh tempo|bast|audit|log aktivitas|siapa yang ubah|user|briefing)\b/i.test(msg) ||
+    /\b(opstracker|starlite|projecthub|pelanggan|stasiun|alastua|brumbung|demak|kalibodri|kaliwungu|kradenan|krengseng|randublatung|tawang|sulur|wadu|weleri|odp|odc|olt|ont|tiket|visit|gamas|osp|wo|aktivasi|registrasi|kendala|suspend|dismantle|waiting|pending|ikr|sales|petugas|teknisi|rekap|po release|hp aktual|take-up|takeup|rfs|performansi|homepass|homeconnect|potensi|innercity|percepatan|reguler|high demand|low take-up|sektor|timur|tengah|barat|spv|team leader|tl|monitoring tim|plotting|cluster|provisioning|assurance|rata-rata|harian|bulanan|pre-register|preregister|leads|prospek|lokasi|gps|pantau tim|koordinat|coverage|terdekat|jarak|paket|masa aktif|jatuh tempo|bast|audit|log aktivitas|siapa yang ubah|user|briefing)\b/i.test(msg) ||
     /-?\d{1,2}\.\d{3,}\s*,\s*-?\d{2,3}\.\d{3,}/.test(msg);
 
   // Cek cepat ID / status / tiket / angka OpsTracker -> model lite biar respon instan
@@ -369,6 +369,290 @@ async function fetchAllRows(supabase: any, table: string, selectCols: string, or
   return all;
 }
 
+function isPoInnercity(po: any): boolean {
+  if (!po) return false;
+  const seg = String(po.segmen || '').toLowerCase();
+  const tahap = String(po.tahap_pembangunan || '').toLowerCase();
+  const jenis = String(po.jenis_po || '').toLowerCase();
+  return seg === 'innercity' || seg.includes('innercity') || tahap.includes('innercity') || tahap.includes('inner city') || jenis.includes('innercity');
+}
+
+function isPoPercepatan(po: any): boolean {
+  if (!po || isPoInnercity(po)) return false;
+  const seg = String(po.segmen || '').toLowerCase();
+  const tahap = String(po.tahap_pembangunan || '').toLowerCase();
+  const jenis = String(po.jenis_po || '').toLowerCase();
+  if (seg === 'percepatan' || tahap.includes('percepatan') || jenis === 'percepatan') return true;
+  if ((Number(po.hp_percepatan) || 0) > 0 && (Number(po.hp_reguler) || 0) === 0) return true;
+  return false;
+}
+
+function buildOdpLookupMap(odpRows: any[]): Map<string, any> {
+  const map = new Map<string, any>();
+  for (const o of odpRows || []) {
+    if (!o) continue;
+    const l = String(o.label || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+    if (l && !map.has(l)) map.set(l, o);
+    const c = String(o.kode_odp || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+    if (c && !map.has(c)) map.set(c, o);
+  }
+  return map;
+}
+
+function isInnercityCustomer(p: any, odpMap: Map<string, any>): boolean {
+  if (!p) return false;
+  const tahapPel = String(p.tahap_pembangunan || '').toLowerCase().trim();
+  if (tahapPel.includes('innercity') || tahapPel.includes('inner city') || tahapPel.includes('inner-city')) return true;
+  const rawOdp = String(p.odp || '').toUpperCase().trim();
+  if (rawOdp.includes('INNERCITY') || rawOdp.includes('INNER_CITY') || rawOdp.includes('INNER-CITY')) return true;
+  const cleanRaw = rawOdp.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+  if (cleanRaw && odpMap.has(cleanRaw)) {
+    const t = String(odpMap.get(cleanRaw)?.tahap_pembangunan || '').toLowerCase();
+    if (t.includes('innercity') || t.includes('inner city') || t.includes('inner-city')) return true;
+  }
+  return false;
+}
+
+function isPercepatanCustomer(p: any, odpMap: Map<string, any>): boolean {
+  if (!p || isInnercityCustomer(p, odpMap)) return false;
+  const tahapPel = String(p.tahap_pembangunan || '').toLowerCase().trim();
+  if (tahapPel.includes('innercity') || tahapPel.includes('inner city')) return false;
+  if (tahapPel.includes('percepatan')) return true;
+  if (
+    tahapPel.includes('reguler') || tahapPel.includes('tahap') || tahapPel.includes('512') ||
+    tahapPel.includes('kopin') || tahapPel.includes('cynet') || tahapPel.includes('duit') ||
+    tahapPel.includes('handover') || tahapPel.includes('kjn') || tahapPel.includes('kopnatel')
+  ) return false;
+  const rawOdp = String(p.odp || '').toUpperCase().trim();
+  if (rawOdp.includes('PERCEPATAN')) return true;
+  if (rawOdp.includes('REGULER') || rawOdp.includes('KJN')) return false;
+  const cleanRaw = rawOdp.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+  if (cleanRaw && odpMap.has(cleanRaw)) {
+    const t = String(odpMap.get(cleanRaw)?.tahap_pembangunan || '').toLowerCase();
+    if (t.includes('percepatan')) return true;
+    if (t.includes('reguler') || t.includes('tahap') || t.includes('512') || t.includes('kjn') || t.includes('kopnatel')) return false;
+  }
+  return false;
+}
+
+// Identik 100% dengan rumus DashboardView.jsx + ExecutiveRolloutTracker.jsx (menu Performansi)
+function computePerformansiStats(pelangganRows: any[], poRows: any[], odpRows: any[], teamCfg: any) {
+  const odpMap = buildOdpLookupMap(odpRows);
+  const stationMap = new Map<string, {
+    stasiun: string;
+    sektor: string;
+    po_count: number;
+    hp_reguler: number;
+    hp_percepatan: number;
+    hp_innercity: number;
+    total_hp: number;
+    hp_rfs: number;
+    hc_reguler: number;
+    hc_percepatan: number;
+    hc_innercity: number;
+    total_hc: number;
+    hc_aktif_reguler: number;
+    hc_aktif_percepatan: number;
+    hc_aktif_innercity: number;
+    hc_aktif: number;
+    suspend: number;
+    ready_to_dismantle: number;
+    dismantled: number;
+  }>();
+
+  const ensureSt = (rawSt: string) => {
+    const st = normalizeStation(rawSt);
+    if (!stationMap.has(st)) {
+      stationMap.set(st, {
+        stasiun: st,
+        sektor: teamCfg.resolveStationSektor(st),
+        po_count: 0,
+        hp_reguler: 0,
+        hp_percepatan: 0,
+        hp_innercity: 0,
+        total_hp: 0,
+        hp_rfs: 0,
+        hc_reguler: 0,
+        hc_percepatan: 0,
+        hc_innercity: 0,
+        total_hc: 0,
+        hc_aktif_reguler: 0,
+        hc_aktif_percepatan: 0,
+        hc_aktif_innercity: 0,
+        hc_aktif: 0,
+        suspend: 0,
+        ready_to_dismantle: 0,
+        dismantled: 0,
+      });
+    }
+    return stationMap.get(st)!;
+  };
+
+  for (const po of poRows || []) {
+    const s = ensureSt(po.stasiun);
+    s.po_count++;
+    if (isPoInnercity(po)) {
+      s.hp_innercity += Number(po.hp_reguler) || 0;
+    } else if (isPoPercepatan(po)) {
+      s.hp_percepatan += Number(po.hp_percepatan) || 0;
+    } else {
+      s.hp_reguler += Number(po.hp_reguler) || 0;
+    }
+    s.hp_rfs += Number(po.hp_rfs) || 0;
+  }
+
+  for (const p of pelangganRows || []) {
+    const st = normalizeStation(p.stasiun);
+    if (!stationMap.has(st)) continue;
+    const s = stationMap.get(st)!;
+    const akt = String(p.status_aktivasi || '').trim().toUpperCase();
+    const ikr = String(p.status_ikr || '').trim().toUpperCase();
+    const aktLower = akt.toLowerCase();
+
+    const isAktif = aktLower.includes('sudah') || aktLower === 'aktif';
+    const isSuspend = akt === 'SUSPEND';
+    const isReady = akt === 'READY TO DISMANTLE' || akt === 'DISMANTLING' || akt.includes('READY');
+    const isDis = akt === 'DISMANTLED' || akt === 'DISMANTLE';
+    const isAktivasi = isAktif || isSuspend || isReady || isDis || ikr === 'SUDAH';
+
+    if (isSuspend) s.suspend++;
+    if (isReady) s.ready_to_dismantle++;
+    if (isDis) s.dismantled++;
+
+    if (isAktivasi) {
+      const isInner = isInnercityCustomer(p, odpMap);
+      const isPerc = !isInner && isPercepatanCustomer(p, odpMap);
+      s.total_hc++;
+      if (isAktif) s.hc_aktif++;
+      if (isInner) {
+        s.hc_innercity++;
+        if (isAktif) s.hc_aktif_innercity++;
+      } else if (isPerc) {
+        s.hc_percepatan++;
+        if (isAktif) s.hc_aktif_percepatan++;
+      } else {
+        s.hc_reguler++;
+        if (isAktif) s.hc_aktif_reguler++;
+      }
+    }
+  }
+
+  const stations = Array.from(stationMap.values())
+    .sort((a, b) => a.stasiun.localeCompare(b.stasiun))
+    .map((s) => {
+      const totalHp = s.hp_reguler + s.hp_percepatan + s.hp_innercity;
+      const baseHp = s.hp_rfs > 0 ? s.hp_rfs : totalHp;
+      const potensiHc = Math.max(0, baseHp - s.total_hc);
+      const takeUpPct = baseHp > 0 ? Number(((s.total_hc / baseHp) * 100).toFixed(2)) : 0;
+      const activeRatePct = baseHp > 0 ? Number(((s.hc_aktif / baseHp) * 100).toFixed(2)) : 0;
+      const potensiPct = baseHp > 0 ? Number(((potensiHc / baseHp) * 100).toFixed(2)) : 0;
+      const takeUpRegPct = s.hp_reguler > 0 ? Number(((s.hc_reguler / s.hp_reguler) * 100).toFixed(2)) : 0;
+      const takeUpPercPct = s.hp_percepatan > 0 ? Number(((s.hc_percepatan / s.hp_percepatan) * 100).toFixed(2)) : 0;
+      const takeUpInnerPct = s.hp_innercity > 0 ? Number(((s.hc_innercity / s.hp_innercity) * 100).toFixed(2)) : 0;
+      const health = takeUpPct >= 35 ? 'High Demand' : takeUpPct >= 20 ? 'Moderate' : 'Low Take-Up';
+
+      return {
+        ...s,
+        total_hp: totalHp,
+        base_hp: baseHp,
+        potensi_hc: potensiHc,
+        potensi_hc_persen: potensiPct,
+        take_up_rate_persen: takeUpPct,
+        active_rate_persen: activeRatePct,
+        take_up_reguler_persen: takeUpRegPct,
+        take_up_percepatan_persen: takeUpPercPct,
+        take_up_innercity_persen: takeUpInnerPct,
+        status_kesehatan: health,
+      };
+    });
+
+  const totals = stations.reduce(
+    (acc, s) => {
+      acc.po_count += s.po_count;
+      acc.hp_reguler += s.hp_reguler;
+      acc.hp_percepatan += s.hp_percepatan;
+      acc.hp_innercity += s.hp_innercity;
+      acc.total_hp += s.total_hp;
+      acc.hp_rfs += s.hp_rfs;
+      acc.hc_reguler += s.hc_reguler;
+      acc.hc_percepatan += s.hc_percepatan;
+      acc.hc_innercity += s.hc_innercity;
+      acc.total_hc += s.total_hc;
+      acc.hc_aktif += s.hc_aktif;
+      acc.suspend += s.suspend;
+      acc.ready_to_dismantle += s.ready_to_dismantle;
+      acc.dismantled += s.dismantled;
+      return acc;
+    },
+    {
+      po_count: 0,
+      hp_reguler: 0,
+      hp_percepatan: 0,
+      hp_innercity: 0,
+      total_hp: 0,
+      hp_rfs: 0,
+      hc_reguler: 0,
+      hc_percepatan: 0,
+      hc_innercity: 0,
+      total_hc: 0,
+      hc_aktif: 0,
+      suspend: 0,
+      ready_to_dismantle: 0,
+      dismantled: 0,
+    }
+  );
+
+  const baseGlobal = totals.hp_rfs > 0 ? totals.hp_rfs : totals.total_hp;
+  const potensiGlobal = Math.max(0, baseGlobal - totals.total_hc);
+  const globalSummary = {
+    ...totals,
+    take_up_rate_persen: baseGlobal > 0 ? Number(((totals.total_hc / baseGlobal) * 100).toFixed(2)) : 0,
+    active_rate_persen: baseGlobal > 0 ? Number(((totals.hc_aktif / baseGlobal) * 100).toFixed(2)) : 0,
+    potensi_hc: potensiGlobal,
+    potensi_hc_persen: baseGlobal > 0 ? Number(((potensiGlobal / baseGlobal) * 100).toFixed(2)) : 0,
+    take_up_reguler_persen: totals.hp_reguler > 0 ? Number(((totals.hc_reguler / totals.hp_reguler) * 100).toFixed(2)) : 0,
+    take_up_percepatan_persen: totals.hp_percepatan > 0 ? Number(((totals.hc_percepatan / totals.hp_percepatan) * 100).toFixed(2)) : 0,
+    take_up_innercity_persen: totals.hp_innercity > 0 ? Number(((totals.hc_innercity / totals.hp_innercity) * 100).toFixed(2)) : 0,
+  };
+
+  const sectorOrder: Record<string, number> = { timur: 0, tengah: 1, barat: 2 };
+  const sectorMap = new Map<string, any>();
+  for (const s of stations) {
+    if (!sectorMap.has(s.sektor)) {
+      sectorMap.set(s.sektor, {
+        sektor: s.sektor,
+        stasiun: [] as string[],
+        total_hp: 0,
+        hp_rfs: 0,
+        total_hc: 0,
+        hc_aktif: 0,
+      });
+    }
+    const g = sectorMap.get(s.sektor);
+    g.stasiun.push(s.stasiun);
+    g.total_hp += s.total_hp;
+    g.hp_rfs += s.hp_rfs;
+    g.total_hc += s.total_hc;
+    g.hc_aktif += s.hc_aktif;
+  }
+
+  const perSektor = Array.from(sectorMap.values())
+    .sort((a, b) => (sectorOrder[a.sektor.toLowerCase()] ?? 99) - (sectorOrder[b.sektor.toLowerCase()] ?? 99))
+    .map((g) => {
+      const baseSec = g.hp_rfs > 0 ? g.hp_rfs : g.total_hp;
+      const potSec = Math.max(0, baseSec - g.total_hc);
+      return {
+        ...g,
+        take_up_rate_persen: baseSec > 0 ? Number(((g.total_hc / baseSec) * 100).toFixed(2)) : 0,
+        active_rate_persen: baseSec > 0 ? Number(((g.hc_aktif / baseSec) * 100).toFixed(2)) : 0,
+        potensi_hc: potSec,
+        potensi_hc_persen: baseSec > 0 ? Number(((potSec / baseSec) * 100).toFixed(2)) : 0,
+      };
+    });
+
+  return { global: globalSummary, per_sektor: perSektor, per_stasiun: stations };
+}
+
 async function buildLiveSnapshot(opsDb: any): Promise<string> {
   const todayWib = getTodayWibDate();
   const now = Date.now();
@@ -377,9 +661,9 @@ async function buildLiveSnapshot(opsDb: any): Promise<string> {
   }
 
   const [pelangganRows, poRows, odpRows, openVisitRows, petugasRows, teamCfg, preRegCountRes, gamasLogCountRes, recentLocRes] = await Promise.all([
-    fetchAllRows(opsDb, 'data_pelanggan', 'id_pelanggan,stasiun,status_aktivasi,status_ikr,tanggal_registrasi,tgl_aktivasi', 'id_pelanggan'),
-    opsDb.from('po_release').select('stasiun,no_po_release,tahap_pembangunan,segmen,hp_reguler,hp_percepatan,hp_rfs').then((r: any) => r.data || []),
-    fetchAllRows(opsDb, 'odp', 'id,stasiun,kapasitas,port_terpakai', 'id'),
+    fetchAllRows(opsDb, 'data_pelanggan', 'id_pelanggan,stasiun,status_aktivasi,status_ikr,tanggal_registrasi,tgl_aktivasi,tahap_pembangunan,odp', 'id_pelanggan'),
+    opsDb.from('po_release').select('stasiun,no_po_release,jenis_po,tahap_pembangunan,segmen,hp_reguler,hp_percepatan,hp_rfs').then((r: any) => r.data || []),
+    fetchAllRows(opsDb, 'odp', 'id,label,kode_odp,stasiun,tahap_pembangunan,kapasitas,port_terpakai', 'id'),
     opsDb.from('log_visit').select('id,stasiun,status_visit').not('status_visit', 'in', '("DONE","SELESAI","CLOSED","CLOSE")').limit(300).then((r: any) => r.data || []),
     opsDb.from('list_petugas').select('id,area_kerja,role,status').limit(200).then((r: any) => r.data || []),
     loadTeamConfigAndStations(opsDb),
@@ -387,6 +671,8 @@ async function buildLiveSnapshot(opsDb: any): Promise<string> {
     opsDb.from('log_gamas').select('ticket_number', { count: 'exact', head: true }).then((r: any) => r.count || 0).catch(() => 0),
     opsDb.from('teknisi_locations').select('nama_petugas,recorded_at').order('recorded_at', { ascending: false }).limit(200).then((r: any) => r.data || []).catch(() => []),
   ]);
+
+  const perfStats = computePerformansiStats(pelangganRows, poRows, odpRows, teamCfg);
 
   const fieldActiveTodaySet = new Set<string>();
   for (const loc of recentLocRes || []) {
@@ -478,18 +764,25 @@ async function buildLiveSnapshot(opsDb: any): Promise<string> {
     .map(([st, s]) => `- ${st} [Sektor ${s.sektor}]: Aktif=${s.aktif}, SudahIKR=${s.sudahIkr}, Waiting=${s.waiting}, Pending=${s.pending}, Kendala=${s.kendala}, Suspend=${s.suspend}, ReadyDis=${s.ready}, Dismantled=${s.dismantled} | Hari ini: Reg=${s.regToday}, Akt=${s.actToday}`)
     .join('\n');
 
-  const totalAktivasiHc = pelangganRows.filter((p: any) => {
-    const ikr = String(p?.status_ikr || '').trim().toUpperCase();
-    return ikr === 'SUDAH' || ikr.includes('DISMANTLE');
-  }).length;
+  const perfStationLines = perfStats.per_stasiun
+    .map((s) => `- ${s.stasiun} [Sektor ${s.sektor} | ${s.po_count} PO]: HP=${s.total_hp} (Reg=${s.hp_reguler}, Perc=${s.hp_percepatan}, Inner=${s.hp_innercity}) | HP RFS=${s.hp_rfs} | Homeconnect=${s.total_hc} HC (Aktif=${s.hc_aktif}, Reg=${s.hc_reguler}, Perc=${s.hc_percepatan}, Inner=${s.hc_innercity}) | Take-Up=${s.take_up_rate_persen}% | ActiveRate=${s.active_rate_persen}% | Potensi HC=${s.potensi_hc} HP (${s.potensi_hc_persen}%) | Kategori=${s.status_kesehatan}`)
+    .join('\n');
+
+  const perfSectorLines = perfStats.per_sektor
+    .map((g) => `- Sektor ${g.sektor}: HP=${g.total_hp}, HP RFS=${g.hp_rfs}, Homeconnect=${g.total_hc} HC (Aktif=${g.hc_aktif}), Take-Up=${g.take_up_rate_persen}%, Potensi HC=${g.potensi_hc} HP (${g.potensi_hc_persen}%)`)
+    .join('\n');
+
+  const pg = perfStats.global;
 
   const text = [
     `SNAPSHOT REALTIME DATABASE OPSTRACKER (${getWibNowString()}, tanggal acuan WIB: ${todayWib})`,
-    `Total Data Pelanggan: ${pelangganRows.length} | Total Aktivasi HC: ${totalAktivasiHc} | Aktif (HC Aktif): ${statusTotals.AKTIF} | Sudah IKR: ${statusTotals['SUDAH IKR']} | Waiting: ${statusTotals.WAITING} | Pending: ${statusTotals.PENDING} | Kendala: ${statusTotals.KENDALA} | Suspend: ${statusTotals.SUSPEND} | Ready Dismantle: ${statusTotals['READY TO DISMANTLE']} | Dismantled: ${statusTotals.DISMANTLED}`,
+    `Total Data Pelanggan: ${pelangganRows.length} | Total Homeconnect (Aktivasi HC): ${pg.total_hc} | HC Aktif: ${pg.hc_aktif} | Sudah IKR: ${statusTotals['SUDAH IKR']} | Waiting: ${statusTotals.WAITING} | Pending: ${statusTotals.PENDING} | Kendala: ${statusTotals.KENDALA} | Suspend: ${statusTotals.SUSPEND} | Ready Dismantle: ${statusTotals['READY TO DISMANTLE']} | Dismantled: ${statusTotals.DISMANTLED}`,
     `Hari Ini (${todayWib}): Registrasi Baru=${regToday}, Aktivasi=${actToday}, Tiket Visit Open (OpsTracker)=${openVisitRows.length}`,
-    `Kapasitas PO & ODP: ${poRows.length} PO Release (Total HP=${totalHp}, Total HP RFS=${totalRfs}) | ${odpRows.length} ODP (${totalPortUsed}/${totalPortCap} port terpakai) | Petugas Aktif=${activePetugas} | Pre-Register Leads=${preRegCountRes} | Histori Log Gamas=${gamasLogCountRes} | Tim Aktif di Lapangan Hari Ini=${fieldActiveTodaySet.size}`,
+    `Kapasitas PO & ODP: ${poRows.length} PO Release (Total HP=${pg.total_hp}: Reg=${pg.hp_reguler}, Perc=${pg.hp_percepatan}, Inner=${pg.hp_innercity} | Total HP RFS=${pg.hp_rfs}) | Take-Up Rate Global=${pg.take_up_rate_persen}% (Reg=${pg.take_up_reguler_persen}%, Perc=${pg.take_up_percepatan_persen}%, Inner=${pg.take_up_innercity_persen}%) | Potensi HC Global=${pg.potensi_hc} HP (${pg.potensi_hc_persen}%) | ${odpRows.length} ODP (${totalPortUsed}/${totalPortCap} port terpakai) | Petugas Aktif=${activePetugas} | Pre-Register Leads=${preRegCountRes} | Histori Log Gamas=${gamasLogCountRes} | Tim Aktif di Lapangan Hari Ini=${fieldActiveTodaySet.size}`,
+    `STATISTIK PERFORMANSI & TAKE-UP RATE PER SEKTOR (IDENTIK MENU PERFORMANSI):\n${perfSectorLines}`,
+    `STATISTIK PERFORMANSI & TAKE-UP RATE PER STASIUN (IDENTIK MENU PERFORMANSI):\n${perfStationLines}`,
     `Struktur Sektor & Monitoring Tim (Live dari starlite_team_config):\n${sectorStructureLines || '(Belum dikonfigurasi)'}`,
-    `Rincian per Stasiun:\n${stationLines}`,
+    `Rincian Status Pelanggan per Stasiun:\n${stationLines}`,
   ].join('\n\n');
 
   snapshotCache = { timestamp: now, dateWib: todayWib, text };
@@ -813,6 +1106,37 @@ async function executeTool(
       visit_pada_periode: visitsInPeriod.length,
       total_visit_open_saat_ini: openVisits.length,
       total_petugas_aktif: petugasRows.filter((pt: any) => matchScope(pt.area_kerja) && String(pt.status || 'Aktif').toLowerCase() === 'aktif').length,
+    };
+  }
+
+  if (name === 'cek_performansi_homeconnect') {
+    const stasiunFilter = String(args.stasiun || '').trim().toLowerCase();
+    const sektorFilter = String(args.sektor || '').trim().toLowerCase().replace(/^sektor\s+/, '');
+    const healthFilter = String(args.health_filter || 'all').trim().toLowerCase();
+
+    const [pelangganRows, poRows, odpRows, teamCfg] = await Promise.all([
+      fetchAllRows(opsDb, 'data_pelanggan', 'id_pelanggan,stasiun,status_aktivasi,status_ikr,tahap_pembangunan,odp', 'id_pelanggan'),
+      opsDb.from('po_release').select('stasiun,no_po_release,jenis_po,tahap_pembangunan,segmen,hp_reguler,hp_percepatan,hp_rfs').then((r: any) => r.data || []),
+      fetchAllRows(opsDb, 'odp', 'id,label,kode_odp,stasiun,tahap_pembangunan', 'id'),
+      loadTeamConfigAndStations(opsDb),
+    ]);
+
+    const perf = computePerformansiStats(pelangganRows, poRows, odpRows, teamCfg);
+    const filteredStations = perf.per_stasiun.filter((s) => {
+      if (sektorFilter && !s.sektor.toLowerCase().includes(sektorFilter)) return false;
+      if (stasiunFilter && !s.stasiun.toLowerCase().includes(stasiunFilter)) return false;
+      if (healthFilter === 'high' && s.take_up_rate_persen < 35) return false;
+      if (healthFilter === 'moderate' && (s.take_up_rate_persen < 20 || s.take_up_rate_persen >= 35)) return false;
+      if (healthFilter === 'low' && s.take_up_rate_persen >= 20) return false;
+      return true;
+    });
+
+    const filteredSectors = perf.per_sektor.filter((g) => !sektorFilter || g.sektor.toLowerCase().includes(sektorFilter));
+
+    return {
+      ringkasan_global: perf.global,
+      ringkasan_per_sektor: filteredSectors,
+      detail_per_stasiun: filteredStations,
     };
   }
 
@@ -1862,6 +2186,18 @@ const TOOL_DECLARATIONS = [
     },
   },
   {
+    name: 'cek_performansi_homeconnect',
+    description: 'Ambil statistik resmi menu Performansi & Aktivasi Homeconnect (100% identik layar Performansi): Total Homepass, HP RFS, rincian segmen Reguler/Percepatan/Innercity, Homeconnect (HC), HC Aktif, Take-Up Rate (%), Active Rate (%), Potensi HC Siap Jual (HP & %), dan kategori High Demand (>=35%) / Moderate (20-35%) / Low Take-Up (<20%) per Sektor maupun per Stasiun.',
+    parameters: {
+      type: 'object',
+      properties: {
+        sektor: { type: 'string', description: 'Opsional filter sektor: Timur, Tengah, atau Barat' },
+        stasiun: { type: 'string', description: 'Opsional filter nama stasiun' },
+        health_filter: { type: 'string', enum: ['all', 'high', 'moderate', 'low'], description: 'Filter kategori Take-Up: high (>=35%), moderate (20-35%), low (<20%), atau all' },
+      },
+    },
+  },
+  {
     name: 'cek_okupansi_odp',
     description: 'Cek kapasitas port, port terpakai, sisa port, dan status penuh/kosong pada tabel ODP OpsTracker per stasiun atau kode ODP tertentu.',
     parameters: {
@@ -2171,9 +2507,11 @@ KAMUS & LOGIKA RESMI OPSTRACKER (WAJIB 1 SUARA DENGAN UI WEB):
   6. \`KENDALA\`: \`status_aktivasi\` **atau** \`status_ikr\` mengandung \`KENDALA\` (calon pelanggan/onboarding IKR yang gagal, cancel, atau terhambat sebelum aktif; BUKAN tiket gangguan pelanggan aktif).
   7. \`SUDAH IKR\`: \`status_ikr\` = \`SUDAH\` tetapi aktivasi belum selesai.
   8. \`WAITING\`: sisanya (\`BELUM\` / \`WAITING\` / kosong).
-- **Rumus Metrik Dashboard & Performansi:**
-  - \`Total Aktivasi HC\` (Kartu Dashboard) = pelanggan dengan \`status_ikr = SUDAH\` atau mengandung \`DISMANTLE\` (beda dengan \`HC Aktif\` yang status globalnya \`AKTIF\`).
-  - \`Take-Up Rate\` (Performansi) = \`(Total Aktivasi HC Stasiun / HP RFS) x 100%\` (fallback ke Total HP jika HP RFS = 0). \`Sisa Potensi Siap Jual\` = \`max(0, HP RFS - Total Aktivasi HC Stasiun)\`.
+- **Rumus Metrik Dashboard & Performansi (WAJIB 100% SAMA DENGAN LAYAR PERFORMANSI):**
+  - **SELALU gunakan angka eksak** dari blok \`STATISTIK PERFORMANSI & TAKE-UP RATE PER STASIUN / PER SEKTOR\` di snapshot atau hasil tool \`cek_performansi_homeconnect\`. **DILARANG KERAS** mengira-ngira, menjumlahkan manual dari sumber lain, atau memodifikasi angka HP, HP RFS, Homeconnect (HC), HC Aktif, Take-Up Rate (%), maupun Potensi HC!
+  - \`Homeconnect (HC)\` = pelanggan dengan status \`AKTIF\`, \`SUSPEND\`, \`READY TO DISMANTLE\`, \`DISMANTLED\`, atau \`status_ikr = SUDAH\` (beda dengan \`HC Aktif\` yang status globalnya \`AKTIF\`).
+  - \`Take-Up Rate\` (Performansi) = \`(Homeconnect HC / HP RFS) x 100%\` (fallback ke Total HP jika HP RFS = 0). \`Active Rate\` = \`(HC Aktif / HP RFS) x 100%\`. \`Potensi HC (Sisa Siap Jual)\` = \`max(0, HP RFS - Homeconnect HC)\`.
+  - Kategori kesehatan stasiun di Performansi: **High Demand** (\`>=35%\`), **Moderate** (\`20%-34.99%\`), **Low Take-Up** (\`<20%\`).
   - \`HP Aktual ProjectHub\` = jumlah ODP terpasang oleh subcon x 8 port, dipetakan ke \`po_release\` lewat kecocokan token \`no_po_release\` vs \`no_po_bohir\`.
 - **Logika Tiket Gangguan (Visit) & Gamas:**
   - Semua tanggal dan patokan "hari ini" memakai waktu **WIB (Asia/Jakarta)**; selalu pisahkan tiket **hari ini WIB** vs **backlog open** hari sebelumnya.
