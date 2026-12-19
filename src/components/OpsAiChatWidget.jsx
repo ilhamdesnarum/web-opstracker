@@ -7,7 +7,12 @@ import {
   Maximize2,
   Minimize2,
   Loader2,
-  AlertCircle
+  AlertCircle,
+  FileText,
+  FileSpreadsheet,
+  Download,
+  Copy,
+  Check
 } from 'lucide-react';
 import {
   sendAiChatMessage,
@@ -277,6 +282,198 @@ function MarkdownMessage({ content }) {
   );
 }
 
+function messageHasMarkdownTable(text) {
+  const lines = String(text || '').replace(/\r/g, '').split('\n');
+  for (let i = 0; i < lines.length - 1; i++) {
+    if (lines[i].includes('|') && /^\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1].trim())) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function AiDocumentCard({ docSpec }) {
+  const [busyFormat, setBusyFormat] = useState('');
+  const [doneFormat, setDoneFormat] = useState('');
+
+  const format = String(docSpec?.format || 'pdf').toLowerCase();
+  const hasTable =
+    Number(docSpec?.table_count) > 0 ||
+    (Array.isArray(docSpec?.sections) && docSpec.sections.some((s) => s?.table?.headers?.length > 0));
+  const showPdf = format === 'pdf' || format === 'both' || format === 'xlsx';
+  const showExcel = format === 'xlsx' || format === 'both' || hasTable;
+
+  const sectionCount = Array.isArray(docSpec?.sections) ? docSpec.sections.length : 0;
+  const metaLabel = [
+    docSpec?.period || '',
+    sectionCount > 0 ? `${sectionCount} bagian` : '',
+    hasTable ? 'termasuk tabel' : ''
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const triggerDownload = async (targetFmt) => {
+    if (busyFormat) return;
+    setBusyFormat(targetFmt);
+    try {
+      const mod = await import('../utils/aiReportExporter');
+      if (targetFmt === 'xlsx') {
+        mod.downloadAiExcelReport(docSpec);
+      } else {
+        mod.downloadAiPdfReport(docSpec);
+      }
+      setDoneFormat(targetFmt);
+      setTimeout(() => setDoneFormat(''), 1800);
+    } catch (err) {
+      console.error('Gagal mengekspor dokumen AI:', err);
+    } finally {
+      setBusyFormat('');
+    }
+  };
+
+  return (
+    <div className="mt-2.5 rounded-xl border border-slate-200 bg-slate-50/90 p-2.5">
+      <div className="flex items-start gap-2.5">
+        <div
+          className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
+            format === 'xlsx'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+              : 'bg-rose-50 border-rose-200 text-rose-700'
+          }`}
+        >
+          {format === 'xlsx' ? <FileSpreadsheet size={16} /> : <FileText size={16} />}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="text-[12px] font-semibold text-slate-900 leading-snug break-words">
+            {docSpec?.title || 'Laporan Operasional Starlite'}
+          </div>
+          {metaLabel && (
+            <div className="text-[10.5px] text-slate-500 mt-0.5 truncate">{metaLabel}</div>
+          )}
+        </div>
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        {showPdf && (
+          <button
+            type="button"
+            disabled={Boolean(busyFormat)}
+            onClick={() => triggerDownload('pdf')}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-60 ${
+              format !== 'xlsx'
+                ? 'bg-[#1B3A8A] hover:bg-[#163073] text-white'
+                : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+            }`}
+          >
+            {busyFormat === 'pdf' ? (
+              <Loader2 size={12} className="animate-spin" />
+            ) : doneFormat === 'pdf' ? (
+              <Check size={12} />
+            ) : (
+              <Download size={12} />
+            )}
+            <span>{doneFormat === 'pdf' ? 'PDF Tersimpan' : 'Unduh PDF'}</span>
+          </button>
+        )}
+
+        {showExcel && (
+          <button
+            type="button"
+            disabled={Boolean(busyFormat)}
+            onClick={() => triggerDownload('xlsx')}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-60 ${
+              format === 'xlsx'
+                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                : 'bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200'
+            }`}
+          >
+            {busyFormat === 'xlsx' ? (
+              <Loader2 size={12} className="animate-spin" />
+            ) : doneFormat === 'xlsx' ? (
+              <Check size={12} />
+            ) : (
+              <FileSpreadsheet size={12} />
+            )}
+            <span>{doneFormat === 'xlsx' ? 'Excel Tersimpan' : 'Unduh Excel'}</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function AssistantExportBar({ content }) {
+  const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState('');
+  const hasTable = messageHasMarkdownTable(content);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(String(content || ''));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      // Abaikan jika clipboard diblokir browser
+    }
+  };
+
+  const handleQuickExport = async (fmt) => {
+    if (busy) return;
+    setBusy(fmt);
+    try {
+      const mod = await import('../utils/aiReportExporter');
+      const spec = mod.parseMarkdownToDocSpec(content, 'Laporan OpsTracker AI');
+      if (fmt === 'xlsx') {
+        mod.downloadAiExcelReport(spec);
+      } else {
+        mod.downloadAiPdfReport(spec);
+      }
+    } catch (err) {
+      console.error('Gagal ekspor cepat:', err);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  return (
+    <div className="mt-2 pt-1.5 border-t border-slate-100 flex items-center gap-1.5 flex-wrap">
+      <button
+        type="button"
+        onClick={handleCopy}
+        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10.5px] font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
+        title="Salin teks laporan"
+      >
+        {copied ? <Check size={11} className="text-emerald-600" /> : <Copy size={11} />}
+        <span>{copied ? 'Tersalin' : 'Salin'}</span>
+      </button>
+
+      <button
+        type="button"
+        disabled={Boolean(busy)}
+        onClick={() => handleQuickExport('pdf')}
+        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10.5px] font-medium text-slate-500 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer disabled:opacity-60"
+        title="Ekspor jawaban ini ke PDF"
+      >
+        {busy === 'pdf' ? <Loader2 size={11} className="animate-spin" /> : <FileText size={11} />}
+        <span>PDF</span>
+      </button>
+
+      {hasTable && (
+        <button
+          type="button"
+          disabled={Boolean(busy)}
+          onClick={() => handleQuickExport('xlsx')}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10.5px] font-medium text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 transition-colors cursor-pointer disabled:opacity-60"
+          title="Ekspor tabel jawaban ini ke Excel"
+        >
+          {busy === 'xlsx' ? <Loader2 size={11} className="animate-spin" /> : <FileSpreadsheet size={11} />}
+          <span>Excel</span>
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function OpsAiChatWidget({ currentUser = null, activeTab = '', pageContext = null }) {
   const [isOpen, setIsOpen] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
@@ -318,7 +515,8 @@ export default function OpsAiChatWidget({ currentUser = null, activeTab = '', pa
             msgs.map((m, idx) => ({
               id: m.id || `hist_${idx}`,
               role: m.role,
-              content: m.content
+              content: m.content,
+              documents: Array.isArray(m.documents) ? m.documents : []
             }))
           );
         }
@@ -414,6 +612,7 @@ export default function OpsAiChatWidget({ currentUser = null, activeTab = '', pa
         role: 'assistant',
         content: aiRes.reply,
         tools_used: aiRes.toolsUsed || [],
+        documents: Array.isArray(aiRes.documents) ? aiRes.documents : [],
         created_at: new Date().toISOString()
       };
 
@@ -556,7 +755,20 @@ export default function OpsAiChatWidget({ currentUser = null, activeTab = '', pa
                     {m.role === 'user' ? (
                       <div className="whitespace-pre-wrap break-words">{m.content}</div>
                     ) : (
-                      <MarkdownMessage content={m.content} />
+                      <>
+                        <MarkdownMessage content={m.content} />
+                        {Array.isArray(m.documents) && m.documents.length > 0 && (
+                          <div className="space-y-1.5">
+                            {m.documents.map((docItem, dIdx) => (
+                              <AiDocumentCard key={docItem?.id || `doc_${dIdx}`} docSpec={docItem} />
+                            ))}
+                          </div>
+                        )}
+                        {(!Array.isArray(m.documents) || m.documents.length === 0) &&
+                          (String(m.content || '').length >= 260 || messageHasMarkdownTable(m.content)) && (
+                            <AssistantExportBar content={m.content} />
+                          )}
+                      </>
                     )}
                   </div>
                 </div>

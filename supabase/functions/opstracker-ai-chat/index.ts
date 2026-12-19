@@ -16,7 +16,7 @@ const GEMINI_MODELS_SMART = ['gemini-3-flash-preview', 'gemini-3.5-flash-lite'];
 function selectModelRoute(message: string, idMatches: string[]): { models: string[]; temperature: number } {
   const msg = String(message || '').toLowerCase();
   const hasStrategyOrCreative =
-    /\b(pantun|puisi|lucu|canda|cerita|tebak|resep|strategi|ide|proyeksi|analisis|analisa|evaluasi|saran|solusi|draft|format wa|buatkan|bikin|rumus|jelaskan|bedah|menurutmu|kenapa|mengapa|bandingkan|presiden|sejarah)\b/i.test(msg);
+    /\b(pantun|puisi|lucu|canda|cerita|tebak|resep|strategi|ide|proyeksi|analisis|analisa|evaluasi|saran|solusi|draft|format wa|buatkan|bikin|rumus|jelaskan|bedah|menurutmu|kenapa|mengapa|bandingkan|presiden|sejarah|pdf|excel|xlsx|ekspor|export|unduh|download|dokumen|laporan|file)\b/i.test(msg);
   const hasOpsDataIntent =
     idMatches.length > 0 ||
     /\b(opstracker|starlite|projecthub|pelanggan|stasiun|alastua|brumbung|demak|kalibodri|kaliwungu|kradenan|krengseng|randublatung|tawang|sulur|wadu|weleri|odp|odc|olt|ont|tiket|visit|gamas|osp|wo|aktivasi|registrasi|kendala|suspend|dismantle|waiting|pending|ikr|sales|petugas|teknisi|rekap|po release|hp aktual|take-up|takeup|rfs|performansi|homepass|homeconnect|potensi|innercity|percepatan|reguler|high demand|low take-up|sektor|timur|tengah|barat|spv|team leader|tl|monitoring tim|plotting|cluster|provisioning|assurance|rata-rata|harian|bulanan|pre-register|preregister|leads|prospek|lokasi|gps|pantau tim|koordinat|coverage|terdekat|jarak|paket|masa aktif|jatuh tempo|bast|audit|log aktivitas|siapa yang ubah|user|briefing)\b/i.test(msg) ||
@@ -817,9 +817,10 @@ async function executeTool(
     phDb: any;
     starliteToken: string;
     userContext: { username?: string; name?: string; role?: string };
+    generatedDocuments?: any[];
   }
 ) {
-  const { opsDb, phDb, starliteToken, userContext } = ctx;
+  const { opsDb, phDb, starliteToken, userContext, generatedDocuments } = ctx;
 
   if (name === 'cari_pelanggan') {
     const query = String(args.query || '').trim();
@@ -2153,6 +2154,99 @@ async function executeTool(
     return { success: true, archived_count: data?.length || 0 };
   }
 
+  if (name === 'buat_dokumen_laporan') {
+    const rawFormat = String(args.format || 'pdf').trim().toLowerCase();
+    const format = ['pdf', 'xlsx', 'both'].includes(rawFormat) ? rawFormat : 'pdf';
+    const title = String(args.title || 'Laporan Operasional Starlite').trim().slice(0, 160);
+    const subtitle = String(args.subtitle || 'Starlite by Desnarum - PT Desnarum Jaya Akasha').trim().slice(0, 180);
+    const period = String(args.period || '').trim().slice(0, 120);
+    const summary = String(args.summary || '').trim().slice(0, 2000);
+    const rawFilename = String(args.filename || title)
+      .replace(/\.(pdf|xlsx|xls|csv)$/i, '')
+      .replace(/[^a-zA-Z0-9_\-\s]/g, '')
+      .trim()
+      .replace(/\s+/g, '_')
+      .slice(0, 64);
+    const filename = rawFilename || `Laporan_OpsTracker_${getTodayWibDate()}`;
+
+    const highlights = Array.isArray(args.highlights)
+      ? args.highlights
+          .filter((h: any) => h && (h.label || h.value !== undefined))
+          .slice(0, 6)
+          .map((h: any) => ({
+            label: String(h.label || '').trim().slice(0, 48),
+            value: String(h.value ?? '').trim().slice(0, 48),
+          }))
+      : [];
+
+    const sections = Array.isArray(args.sections)
+      ? args.sections
+          .filter((s: any) => s && typeof s === 'object')
+          .slice(0, 16)
+          .map((s: any) => {
+            const heading = String(s.heading || '').trim().slice(0, 140);
+            const paragraphs = Array.isArray(s.paragraphs)
+              ? s.paragraphs.map((p: any) => String(p || '').trim()).filter(Boolean).slice(0, 12)
+              : [];
+            const bullets = Array.isArray(s.bullets)
+              ? s.bullets.map((b: any) => String(b || '').trim()).filter(Boolean).slice(0, 30)
+              : [];
+            let table = null;
+            if (s.table && Array.isArray(s.table.headers) && s.table.headers.length > 0) {
+              const headers = s.table.headers.map((h: any) => String(h ?? '').trim()).slice(0, 14);
+              const rows = Array.isArray(s.table.rows)
+                ? s.table.rows
+                    .filter((r: any) => Array.isArray(r) && r.length > 0)
+                    .slice(0, 250)
+                    .map((r: any) => headers.map((_: any, idx: number) => String(r[idx] ?? '').trim()))
+                : [];
+              table = { headers, rows };
+            }
+            return { heading, paragraphs, bullets, ...(table ? { table } : {}) };
+          })
+          .filter((s: any) => s.heading || s.paragraphs.length > 0 || s.bullets.length > 0 || s.table)
+      : [];
+
+    if (sections.length === 0 && !summary) {
+      return { success: false, error: 'Dokumen harus memiliki minimal ringkasan atau 1 bagian konten/tabel.' };
+    }
+
+    const docId = `doc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const tableCount = sections.filter((s: any) => s.table).length;
+    const totalRows = sections.reduce((acc: number, s: any) => acc + (s.table?.rows?.length || 0), 0);
+
+    const docSpec = {
+      id: docId,
+      format,
+      filename,
+      title,
+      subtitle,
+      period,
+      summary,
+      highlights,
+      sections,
+      table_count: tableCount,
+      row_count: totalRows,
+      generated_at: getWibNowString(),
+    };
+
+    if (Array.isArray(generatedDocuments)) {
+      generatedDocuments.push(docSpec);
+    }
+
+    return {
+      success: true,
+      document_id: docId,
+      format,
+      filename,
+      title,
+      sections_count: sections.length,
+      table_count: tableCount,
+      row_count: totalRows,
+      note: 'Dokumen sudah siap dan kartu tombol unduh otomatis tampil di bawah pesan chat user.',
+    };
+  }
+
   return { error: `Tool "${name}" tidak dikenal.` };
 }
 
@@ -2348,6 +2442,89 @@ const TOOL_DECLARATIONS = [
       required: ['memory_id_or_title'],
     },
   },
+  {
+    name: 'buat_dokumen_laporan',
+    description: 'Membuat file dokumen laporan siap unduh dalam format PDF (.pdf), Excel (.xlsx), atau keduanya (both) yang langsung muncul sebagai kartu unduh di chat user. WAJIB dipanggil setiap kali user meminta membuat/ekspor/download file PDF, Excel, atau dokumen laporan operasional.',
+    parameters: {
+      type: 'object',
+      properties: {
+        format: {
+          type: 'string',
+          enum: ['pdf', 'xlsx', 'both'],
+          description: 'Format file yang diminta user: pdf (default), xlsx (Excel), atau both (PDF + Excel)',
+        },
+        filename: {
+          type: 'string',
+          description: 'Nama file singkat tanpa ekstensi, mis. Laporan_Performansi_Per_Sektor_Des2026',
+        },
+        title: {
+          type: 'string',
+          description: 'Judul utama laporan di header dokumen',
+        },
+        subtitle: {
+          type: 'string',
+          description: 'Subjudul opsional, mis. Analisa Performansi Homeconnect & Target Aktivasi per Sektor',
+        },
+        period: {
+          type: 'string',
+          description: 'Periode data laporan, mis. Per 19 Desember 2026 atau 1-19 Desember 2026',
+        },
+        summary: {
+          type: 'string',
+          description: 'Ringkasan eksekutif padat (2-4 kalimat) untuk kotak ringkasan di awal dokumen',
+        },
+        highlights: {
+          type: 'array',
+          description: 'Opsional 2-4 kartu metrik utama (label & value singkat, tanpa data keuangan)',
+          items: {
+            type: 'object',
+            properties: {
+              label: { type: 'string', description: 'Label singkat metrik, mis. Total HP RFS' },
+              value: { type: 'string', description: 'Nilai metrik, mis. 39.824 HP' },
+            },
+            required: ['label', 'value'],
+          },
+        },
+        sections: {
+          type: 'array',
+          description: 'Daftar bagian isi laporan secara terstruktur (heading, paragraf, poin bullet, dan/atau tabel data asli)',
+          items: {
+            type: 'object',
+            properties: {
+              heading: { type: 'string', description: 'Judul bagian, mis. 1. Ringkasan Performansi per Sektor' },
+              paragraphs: {
+                type: 'array',
+                items: { type: 'string' },
+                description: 'Paragraf penjelasan bersih tanpa karakter em-dash maupun simbol markdown',
+              },
+              bullets: {
+                type: 'array',
+                items: { type: 'string' },
+                description: 'Poin-poin temuan atau rencana aksi operasional',
+              },
+              table: {
+                type: 'object',
+                description: 'Tabel data rapi (header kolom + baris data asli)',
+                properties: {
+                  headers: { type: 'array', items: { type: 'string' } },
+                  rows: {
+                    type: 'array',
+                    items: {
+                      type: 'array',
+                      items: { type: 'string' },
+                    },
+                  },
+                },
+                required: ['headers', 'rows'],
+              },
+            },
+            required: ['heading'],
+          },
+        },
+      },
+      required: ['format', 'title', 'sections'],
+    },
+  },
 ];
 
 async function callGeminiWithFallback(apiKey: string, payload: Record<string, any>, modelsOrder: string[] = GEMINI_MODELS) {
@@ -2527,6 +2704,7 @@ KAMUS & LOGIKA RESMI OPSTRACKER (WAJIB 1 SUARA DENGAN UI WEB):
   - **BAST Partner Hari Ini & Status Masa Aktif**: sinkronisasi live BAST Aktivasi Web Partner hari ini, distribusi jumlah pelanggan per paket (tanpa nominal harga), serta daftar pelanggan suspend / segera habis masa aktifnya.
   - **BATASAN DATA KEUANGAN (WAJIB DIPATUHI):** **DILARANG KERAS** menghitung, menampilkan, atau memperkirakan data keuangan perusahaan seperti **omzet bulanan, pendapatan, revenue, ARPU, nilai Rupiah tagihan, maupun margin keuangan**. Jika ada user menanyakan omzet, pendapatan, atau laporan keuangan perusahaan, sampaikan dengan sopan bahwa OpsTracker AI hanya melayani informasi operasional dan teknis lapangan, bukan data keuangan.
   - **Audit Aktivitas & Daftar User**: melacak siapa yang mengubah data tertentu di OpsTracker berdasarkan modul/user/tanggal (jangan pernah menampilkan password).
+  - **Ekspor Dokumen PDF & Excel Siap Unduh (\`buat_dokumen_laporan\`)**: Kamu **SUDAH BISA** membuat file **PDF (.pdf)** dan **Excel (.xlsx)** resmi siap unduh! Setiap kali user meminta dibuatkan file PDF, Excel, atau dokumen laporan dari hasil analisa maupun data OpsTracker, **WAJIB panggil \`buat_dokumen_laporan\`** dengan struktur lengkap (\`title\`, \`period\`, \`summary\`, \`highlights\`, dan \`sections\` berisi tabel angka asli & poin rekomendasi, tetap patuh larangan data keuangan & larangan kata GPS). Setelah tool berhasil dipanggil, cukup jawab singkat dan natural bahwa file laporan sudah siap diunduh lewat tombol di bawah (jangan pernah lagi menjawab "belum bisa ekspor PDF/Excel" atau menyuruh copy-paste ke Word).
   - **Briefing Operasional Harian**: jika user meminta *"briefing hari ini"* atau *"ringkasan lengkap hari ini"*, rangkum padat dalam 1 tampilan: Aktivasi & Registrasi hari ini per 3 Sektor, status Gamas urgent & Visit open, BAST Partner hari ini, ODP kritis, dan kesiapan petugas aktif di lapangan hari ini (tanpa pernah menyebut kata "GPS").
 5. **Memori Organisasi yang Terus Belajar (Auto-Save Selektif & Anti-Duplikat)**:
    - Panggil \`simpan_memori_operasional\` setiap kali:
@@ -2564,6 +2742,7 @@ ${memoryText}`;
     const route = selectModelRoute(message, idMatches);
     const toolsUsed: string[] = [];
     const toolOutputsCorpus: string[] = [];
+    const generatedDocuments: any[] = [];
     let finalReply = '';
     let modelUsed = route.models[0];
 
@@ -2661,6 +2840,7 @@ ${memoryText}`;
               phDb,
               starliteToken,
               userContext,
+              generatedDocuments,
             });
           } catch (toolErr: any) {
             resultPayload = { error: toolErr?.message || 'Gagal menjalankan query tool' };
@@ -2753,7 +2933,7 @@ ${memoryText}`;
                 if (tName && !toolsUsed.includes(tName)) toolsUsed.push(tName);
                 let payload: any;
                 try {
-                  payload = await executeTool(tName, fc.args || {}, { opsDb, phDb, starliteToken, userContext });
+                  payload = await executeTool(tName, fc.args || {}, { opsDb, phDb, starliteToken, userContext, generatedDocuments });
                 } catch (e: any) {
                   payload = { error: e?.message || 'Gagal query tool' };
                 }
@@ -2831,8 +3011,66 @@ ${memoryText}`;
       }
     }
 
+    // Fallback pengaman: jika user eksplisit meminta file PDF/Excel tetapi Gemini lupa memanggil buat_dokumen_laporan
+    const isExplicitExportRequest =
+      /\b(pdf|excel|xlsx)\b/i.test(trimmedMsg) &&
+      /\b(buat|buatkan|bikin|bikinkan|ekspor|export|unduh|download|cetak|file|dokumen|laporan|bisakah|bisa|tolong|minta)\b/i.test(trimmedMsg);
+
+    if (isExplicitExportRequest && generatedDocuments.length === 0 && finalReply) {
+      try {
+        const wantExcel = /\b(excel|xlsx)\b/i.test(trimmedMsg);
+        const wantPdf = /\bpdf\b/i.test(trimmedMsg);
+        const reqFmt = wantPdf && wantExcel ? 'both' : wantExcel ? 'xlsx' : 'pdf';
+        const docFallbackRes = await callGeminiWithFallback(
+          geminiApiKey,
+          {
+            systemInstruction: { parts: [{ text: systemInstruction }] },
+            contents: [
+              ...contents,
+              { role: 'model', parts: [{ text: finalReply }] },
+              {
+                role: 'user',
+                parts: [{
+                  text: `SISTEM INTERNAL: User meminta file laporan format "${reqFmt}". Panggil tool \`buat_dokumen_laporan\` SEKARANG berisi seluruh tabel data asli dan poin analisa dari percakapan ini agar kartu tombol unduh file muncul di layar user.`,
+                }],
+              },
+            ],
+            tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
+            toolConfig: {
+              functionCallingConfig: {
+                mode: 'ANY',
+                allowedFunctionNames: ['buat_dokumen_laporan'],
+              },
+            },
+            generationConfig: {
+              temperature: 0.15,
+              maxOutputTokens: 4096,
+            },
+          },
+          GEMINI_MODELS_SMART
+        );
+
+        const fbDocParts = docFallbackRes.ok ? (docFallbackRes.json?.candidates?.[0]?.content?.parts || []) : [];
+        const fbDocCall = fbDocParts.find((p: any) => p?.functionCall?.name === 'buat_dokumen_laporan')?.functionCall;
+        if (fbDocCall) {
+          await executeTool('buat_dokumen_laporan', fbDocCall.args || {}, {
+            opsDb,
+            phDb,
+            starliteToken,
+            userContext,
+            generatedDocuments,
+          });
+          if (!toolsUsed.includes('buat_dokumen_laporan')) toolsUsed.push('buat_dokumen_laporan');
+        }
+      } catch {
+        // Abaikan jika fallback gagal
+      }
+    }
+
     if (!finalReply) {
-      finalReply = 'Maaf, respons belum terbentuk sempurna. Coba tanyakan kembali dengan sedikit lebih spesifik.';
+      finalReply = generatedDocuments.length > 0
+        ? 'Dokumen laporan sudah siap. Silakan unduh melalui tombol di bawah ini.'
+        : 'Maaf, respons belum terbentuk sempurna. Coba tanyakan kembali dengan sedikit lebih spesifik.';
     }
 
     return new Response(
@@ -2841,6 +3079,7 @@ ${memoryText}`;
         reply: finalReply,
         toolsUsed,
         modelUsed,
+        documents: generatedDocuments,
       }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );

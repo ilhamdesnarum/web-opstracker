@@ -38,7 +38,7 @@ export async function sendAiChatMessage({
       activeTab,
       ...(pageContext ? { pageContext } : {})
     }),
-    signal: AbortSignal.timeout(45000)
+    signal: AbortSignal.timeout(60000)
   });
 
   if (res.status === 404) {
@@ -57,7 +57,8 @@ export async function sendAiChatMessage({
   return {
     reply: json.reply,
     toolsUsed: Array.isArray(json.toolsUsed) ? json.toolsUsed : [],
-    modelUsed: json.modelUsed || ''
+    modelUsed: json.modelUsed || '',
+    documents: Array.isArray(json.documents) ? json.documents : []
   };
 }
 
@@ -94,6 +95,7 @@ export async function createAiChatSession({ username, displayName, title, active
     role: m.role,
     content: m.content,
     tools_used: Array.isArray(m.toolsUsed) ? m.toolsUsed : (Array.isArray(m.tools_used) ? m.tools_used : []),
+    ...(Array.isArray(m.documents) && m.documents.length > 0 ? { documents: m.documents } : {}),
     created_at: m.created_at || new Date().toISOString()
   }));
 
@@ -120,6 +122,7 @@ export async function syncAiChatSessionMessages({ sessionId, messages = [] }) {
     role: m.role,
     content: m.content,
     tools_used: Array.isArray(m.toolsUsed) ? m.toolsUsed : (Array.isArray(m.tools_used) ? m.tools_used : []),
+    ...(Array.isArray(m.documents) && m.documents.length > 0 ? { documents: m.documents } : {}),
     created_at: m.created_at || new Date().toISOString()
   }));
 
