@@ -406,7 +406,11 @@ export default function ManagePetugasModal({
   const spvCount = petugasList.filter(p => (p.role || '').toLowerCase().includes('spv') || (p.role || '').toLowerCase().includes('supervisor')).length;
   const tlOnlyCount = petugasList.filter(p => (p.role || '').toLowerCase().includes('leader') || (p.role || '').toLowerCase() === 'tl').length;
   const leaderCount = spvCount + tlOnlyCount;
-  const uniqueStasiunCount = new Set(petugasList.map(p => p.area_kerja).filter(Boolean)).size;
+  const uniqueStasiunCount = new Set(
+    petugasList
+      .map(p => p.area_kerja)
+      .filter(s => s && s !== 'Semua Area')
+  ).size;
   const hasActiveFilter = Boolean(searchQuery.trim() || stasiunFilter !== 'ALL' || sektorFilter !== 'ALL' || roleFilter !== 'ALL' || statusFilter !== 'ALL');
 
   const roleFilterOptions = useMemo(() => {
@@ -425,6 +429,9 @@ export default function ManagePetugasModal({
     if (r.includes('assurance') || r.includes('sat')) {
       return { label: role, bg: 'bg-amber-50 text-amber-700 border-amber-200' };
     }
+    if (r.includes('admin')) {
+      return { label: role, bg: 'bg-violet-50 text-violet-700 border-violet-200' };
+    }
     if (r.includes('provisioning') || r.includes('teknisi')) {
       return { label: role, bg: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
     }
@@ -433,6 +440,8 @@ export default function ManagePetugasModal({
 
   const getSektorBadge = (sektor) => {
     switch (sektor) {
+      case 'Semua Area':
+        return 'bg-violet-50 text-violet-700 border-violet-200';
       case 'Barat':
         return 'bg-emerald-50 text-emerald-700 border-emerald-200';
       case 'Tengah':
@@ -627,7 +636,20 @@ export default function ManagePetugasModal({
                 </label>
                 <select
                   value={formData.role}
-                  onChange={(e) => setFormData({ ...formData, role: e.target.value })}
+                  onChange={(e) => {
+                    const nextRole = e.target.value;
+                    const isNextAdmin = nextRole.toLowerCase() === 'admin';
+                    setFormData((prev) => ({
+                      ...prev,
+                      role: nextRole,
+                      area_kerja: isNextAdmin
+                        ? 'Semua Area'
+                        : (prev.area_kerja === 'Semua Area' ? STASIUN_OPTIONS[0] : prev.area_kerja),
+                      sektor: isNextAdmin
+                        ? 'Semua Area'
+                        : (prev.sektor === 'Semua Area' ? 'Tengah' : prev.sektor),
+                    }));
+                  }}
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg outline-none focus:border-blue-500 font-semibold cursor-pointer"
                 >
                   {formData.role && !ROLE_OPTIONS.includes(formData.role) && (
@@ -649,6 +671,9 @@ export default function ManagePetugasModal({
                   onChange={(e) => setFormData({ ...formData, area_kerja: e.target.value })}
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg outline-none focus:border-blue-500 font-semibold cursor-pointer"
                 >
+                  {(String(formData.role || '').toLowerCase() === 'admin' || formData.area_kerja === 'Semua Area') && (
+                    <option value="Semua Area">Semua Area</option>
+                  )}
                   {STASIUN_OPTIONS.map(s => (
                     <option key={s} value={s}>{s}</option>
                   ))}
@@ -665,6 +690,9 @@ export default function ManagePetugasModal({
                   onChange={(e) => setFormData({ ...formData, sektor: e.target.value })}
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg outline-none focus:border-blue-500 font-semibold cursor-pointer"
                 >
+                  {(String(formData.role || '').toLowerCase() === 'admin' || formData.sektor === 'Semua Area') && (
+                    <option value="Semua Area">Semua Area</option>
+                  )}
                   {SEKTOR_OPTIONS.map(s => (
                     <option key={s} value={s}>{s}</option>
                   ))}
@@ -684,7 +712,7 @@ export default function ManagePetugasModal({
 
               {/* Email */}
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Email Resmi</label>
+                <label className="block font-bold text-slate-700 mb-1">Email Desnarum</label>
                 <input
                   type="email"
                   value={formData.email}
@@ -895,6 +923,9 @@ export default function ManagePetugasModal({
               className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer focus:bg-white focus:border-blue-500"
             >
               <option value="ALL">Semua Stasiun</option>
+              {petugasList.some(p => p.area_kerja === 'Semua Area') && (
+                <option value="Semua Area">Semua Area</option>
+              )}
               {STASIUN_OPTIONS.map(s => (
                 <option key={s} value={s}>{s}</option>
               ))}
@@ -907,6 +938,9 @@ export default function ManagePetugasModal({
               className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer focus:bg-white focus:border-blue-500"
             >
               <option value="ALL">Semua Sektor</option>
+              {petugasList.some(p => p.sektor === 'Semua Area') && (
+                <option value="Semua Area">Semua Area</option>
+              )}
               {SEKTOR_OPTIONS.map(s => (
                 <option key={s} value={s}>Sektor {s}</option>
               ))}
@@ -1028,11 +1062,13 @@ export default function ManagePetugasModal({
                         <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border whitespace-nowrap ${roleBadge.bg}`}>
                           <Icon
                             name={
-                              (p.role || '').toLowerCase().includes('leader') || (p.role || '').toLowerCase().includes('spv')
-                                ? 'user-check'
-                                : ((p.role || '').toLowerCase().includes('assurance') || (p.role || '').toLowerCase().includes('sat'))
-                                  ? 'wrench'
-                                  : 'zap'
+                              (p.role || '').toLowerCase().includes('admin')
+                                ? 'shield'
+                                : (p.role || '').toLowerCase().includes('leader') || (p.role || '').toLowerCase().includes('spv')
+                                  ? 'user-check'
+                                  : ((p.role || '').toLowerCase().includes('assurance') || (p.role || '').toLowerCase().includes('sat'))
+                                    ? 'wrench'
+                                    : 'zap'
                             }
                             size={11}
                             className="shrink-0"
@@ -1049,7 +1085,7 @@ export default function ManagePetugasModal({
                           </div>
                           {p.sektor && (
                             <span className={`inline-block px-1.5 py-0 rounded text-[10px] font-semibold border whitespace-nowrap ${getSektorBadge(p.sektor)}`}>
-                              Sektor {p.sektor}
+                              {p.sektor === 'Semua Area' ? 'Semua Area' : `Sektor ${p.sektor}`}
                             </span>
                           )}
                         </div>
