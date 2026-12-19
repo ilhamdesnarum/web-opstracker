@@ -19,7 +19,7 @@ function selectModelRoute(message: string, idMatches: string[]): { models: strin
     /\b(pantun|puisi|lucu|canda|cerita|tebak|resep|strategi|ide|proyeksi|analisis|analisa|evaluasi|saran|solusi|draft|format wa|buatkan|bikin|rumus|jelaskan|bedah|menurutmu|kenapa|mengapa|bandingkan|presiden|sejarah)\b/i.test(msg);
   const hasOpsDataIntent =
     idMatches.length > 0 ||
-    /\b(opstracker|starlite|projecthub|pelanggan|stasiun|alastua|brumbung|demak|kalibodri|kaliwungu|kradenan|krengseng|randublatung|tawang|sulur|wadu|weleri|odp|odc|olt|ont|tiket|visit|gamas|osp|wo|aktivasi|registrasi|kendala|suspend|dismantle|waiting|pending|ikr|sales|petugas|teknisi|rekap|po release|hp aktual|take-up|takeup|rfs|sektor|timur|tengah|barat|spv|team leader|tl|monitoring tim|plotting|cluster|provisioning|assurance|rata-rata|harian|bulanan|pre-register|preregister|leads|prospek|lokasi|gps|pantau tim|koordinat|coverage|terdekat|jarak|billing|paket|telat bayar|jatuh tempo|omzet|arpu|bast|audit|log aktivitas|siapa yang ubah|user|briefing)\b/i.test(msg) ||
+    /\b(opstracker|starlite|projecthub|pelanggan|stasiun|alastua|brumbung|demak|kalibodri|kaliwungu|kradenan|krengseng|randublatung|tawang|sulur|wadu|weleri|odp|odc|olt|ont|tiket|visit|gamas|osp|wo|aktivasi|registrasi|kendala|suspend|dismantle|waiting|pending|ikr|sales|petugas|teknisi|rekap|po release|hp aktual|take-up|takeup|rfs|sektor|timur|tengah|barat|spv|team leader|tl|monitoring tim|plotting|cluster|provisioning|assurance|rata-rata|harian|bulanan|pre-register|preregister|leads|prospek|lokasi|gps|pantau tim|koordinat|coverage|terdekat|jarak|paket|masa aktif|jatuh tempo|bast|audit|log aktivitas|siapa yang ubah|user|briefing)\b/i.test(msg) ||
     /-?\d{1,2}\.\d{3,}\s*,\s*-?\d{2,3}\.\d{3,}/.test(msg);
 
   // Cek cepat ID / status / tiket / angka OpsTracker -> model lite biar respon instan
@@ -539,7 +539,7 @@ async function executeTool(
     const limit = Math.min(Math.max(Number(args.limit) || 25, 1), 50);
     const offset = Math.max(Number(args.offset) || 0, 0);
 
-    const selectCols = 'id_pelanggan,nama_pelanggan,nomor_hp,stasiun,alamat,odp,port_odp,odc,sn_ont,brand_ont,pppoe_username,kabel_precon,nama_sales,petugas_ikr,petugas_aktivasi,ikr_partner,status_ikr,status_aktivasi,tanggal_registrasi,tgl_ikr,tgl_aktivasi,tanggal_berakhir,telat_bayar_hari,catatan,issue_kendala,catatan_pending,catatan_suspend,tahap_pembangunan,nama_paket,harga_paket,kecepatan_paket,status_partner,status_pembayaran';
+    const selectCols = 'id_pelanggan,nama_pelanggan,nomor_hp,stasiun,alamat,odp,port_odp,odc,sn_ont,brand_ont,pppoe_username,kabel_precon,nama_sales,petugas_ikr,petugas_aktivasi,ikr_partner,status_ikr,status_aktivasi,tanggal_registrasi,tgl_ikr,tgl_aktivasi,tanggal_berakhir,telat_bayar_hari,catatan,issue_kendala,catatan_pending,catatan_suspend,tahap_pembangunan,nama_paket,kecepatan_paket,status_partner';
     let rows: any[] = [];
     let exactCount = 0;
 
@@ -1522,8 +1522,8 @@ async function executeTool(
     };
   }
 
-  if (name === 'cek_billing_dan_bast') {
-    const mode = String(args.mode || 'all').toLowerCase();
+  if (name === 'cek_bast_dan_masa_aktif') {
+    const mode = String(args.mode || 'bast').toLowerCase();
     const stasiunFilter = String(args.stasiun || '').trim().toLowerCase();
     const sektorFilter = String(args.sektor || '').trim().toLowerCase().replace(/^sektor\s+/, '');
     const minTelat = Math.max(Number(args.min_telat_hari) || 1, 1);
@@ -1538,7 +1538,7 @@ async function executeTool(
       fetchAllRows(
         opsDb,
         'data_pelanggan',
-        'id_pelanggan,nama_pelanggan,nomor_hp,stasiun,status_aktivasi,status_ikr,tgl_aktivasi,tanggal_berakhir,telat_bayar_hari,nama_paket,harga_paket,kecepatan_paket,status_pembayaran',
+        'id_pelanggan,nama_pelanggan,stasiun,status_aktivasi,status_ikr,tgl_aktivasi,tanggal_berakhir,telat_bayar_hari,nama_paket,kecepatan_paket',
         'id_pelanggan'
       ),
     ]);
@@ -1552,33 +1552,24 @@ async function executeTool(
 
     const result: Record<string, any> = { tanggal_acuan_wib: todayWib };
 
-    if (mode === 'all' || mode === 'billing') {
-      const paketMap: Record<string, { paket: string; jumlah_aktif: number; estimasi_omzet: number }> = {};
-      const statusBayarMap: Record<string, number> = {};
-      const telatList: any[] = [];
+    if (mode === 'all' || mode === 'masa_aktif') {
+      const paketMap: Record<string, { paket: string; jumlah_aktif: number }> = {};
+      const suspendList: any[] = [];
       const jatuhTempoList: any[] = [];
-      let totalAktifBilling = 0;
-      let estimasiOmzetAktif = 0;
+      let totalAktif = 0;
 
       for (const p of pelangganRows) {
         if (!matchScope(p.stasiun)) continue;
         const g = classifyGlobalStatus(p);
         const st = normalizeStation(p.stasiun);
-        const harga = Number(String(p.harga_paket || '0').replace(/[^\d.]/g, '')) || 0;
         const paket = String(p.nama_paket || p.kecepatan_paket || 'Tidak tercatat').trim();
         const telat = Number(p.telat_bayar_hari) || 0;
         const expYmd = normalizeDateYmd(p.tanggal_berakhir);
-        const paySt = String(p.status_pembayaran || '').trim();
 
-        if (paySt && (g === 'AKTIF' || g === 'SUSPEND')) {
-          statusBayarMap[paySt] = (statusBayarMap[paySt] || 0) + 1;
-        }
         if (g === 'AKTIF') {
-          totalAktifBilling++;
-          estimasiOmzetAktif += harga;
-          if (!paketMap[paket]) paketMap[paket] = { paket, jumlah_aktif: 0, estimasi_omzet: 0 };
+          totalAktif++;
+          if (!paketMap[paket]) paketMap[paket] = { paket, jumlah_aktif: 0 };
           paketMap[paket].jumlah_aktif++;
-          paketMap[paket].estimasi_omzet += harga;
 
           if (expYmd && expYmd >= todayWib && expYmd <= futureYmd) {
             jatuhTempoList.push({
@@ -1587,37 +1578,33 @@ async function executeTool(
               stasiun: st,
               tanggal_berakhir: expYmd,
               nama_paket: paket,
-              harga_paket: harga,
             });
           }
         }
         if ((g === 'AKTIF' || g === 'SUSPEND') && telat >= minTelat) {
-          telatList.push({
+          suspendList.push({
             id_pelanggan: p.id_pelanggan,
             nama_pelanggan: p.nama_pelanggan,
             stasiun: st,
             status: g,
-            telat_bayar_hari: telat,
+            lama_lewat_masa_aktif_hari: telat,
             tanggal_berakhir: expYmd || '-',
             nama_paket: paket,
           });
         }
       }
 
-      telatList.sort((a, b) => b.telat_bayar_hari - a.telat_bayar_hari);
+      suspendList.sort((a, b) => b.lama_lewat_masa_aktif_hari - a.lama_lewat_masa_aktif_hari);
       jatuhTempoList.sort((a, b) => a.tanggal_berakhir.localeCompare(b.tanggal_berakhir));
 
-      result.billing = {
-        total_pelanggan_aktif: totalAktifBilling,
-        estimasi_omzet_bulanan_aktif: Math.round(estimasiOmzetAktif),
-        arpu_rata_rata: totalAktifBilling > 0 ? Math.round(estimasiOmzetAktif / totalAktifBilling) : 0,
+      result.masa_aktif_dan_paket = {
+        total_pelanggan_aktif: totalAktif,
         distribusi_paket: Object.values(paketMap).sort((a, b) => b.jumlah_aktif - a.jumlah_aktif).slice(0, 12),
-        breakdown_status_pembayaran: statusBayarMap,
-        total_telat_bayar: telatList.length,
-        sampel_telat_bayar_terlama: telatList.slice(0, 20),
-        total_jatuh_tempo_dalam_n_hari: jatuhTempoList.length,
-        rentang_jatuh_tempo: `${todayWib} s/d ${futureYmd}`,
-        sampel_segera_jatuh_tempo: jatuhTempoList.slice(0, 20),
+        total_lewat_masa_aktif_atau_suspend: suspendList.length,
+        sampel_lewat_masa_aktif: suspendList.slice(0, 20),
+        total_habis_masa_aktif_dalam_n_hari: jatuhTempoList.length,
+        rentang_masa_aktif: `${todayWib} s/d ${futureYmd}`,
+        sampel_segera_habis_masa_aktif: jatuhTempoList.slice(0, 20),
       };
     }
 
@@ -1968,16 +1955,16 @@ const TOOL_DECLARATIONS = [
     },
   },
   {
-    name: 'cek_billing_dan_bast',
-    description: 'Analisa billing pelanggan OpsTracker (distribusi paket, estimasi omzet/ARPU aktif, pelanggan telat bayar, pelanggan segera jatuh tempo) serta cek live BAST Aktivasi Web Partner hari ini dan selisihnya dengan OpsTracker.',
+    name: 'cek_bast_dan_masa_aktif',
+    description: 'Cek live BAST Aktivasi Web Partner hari ini beserta sinkronisasinya dengan OpsTracker, serta status operasional masa aktif pelanggan (distribusi jumlah pelanggan per paket tanpa nominal keuangan, daftar suspend, dan pelanggan yang segera habis masa aktifnya).',
     parameters: {
       type: 'object',
       properties: {
-        mode: { type: 'string', enum: ['all', 'billing', 'bast'], description: 'all (keduanya), billing (paket/jatuh tempo/telat bayar), atau bast (BAST partner hari ini)' },
+        mode: { type: 'string', enum: ['bast', 'masa_aktif', 'all'], description: 'bast (BAST partner hari ini, default), masa_aktif (paket/suspend/masa aktif), atau all (keduanya)' },
         sektor: { type: 'string', description: 'Opsional filter sektor: Timur, Tengah, Barat' },
         stasiun: { type: 'string', description: 'Opsional filter stasiun' },
-        min_telat_hari: { type: 'integer', description: 'Minimal hari telat bayar (default 1)' },
-        jatuh_tempo_dalam_hari: { type: 'integer', description: 'Rentang hari ke depan untuk cek jatuh tempo (default 7, max 30)' },
+        min_telat_hari: { type: 'integer', description: 'Minimal hari lewat masa aktif (default 1)' },
+        jatuh_tempo_dalam_hari: { type: 'integer', description: 'Rentang hari ke depan untuk cek masa aktif berakhir (default 7, max 30)' },
       },
     },
   },
@@ -2120,7 +2107,7 @@ Deno.serve(async (req) => {
         const [{ data: custRows }, { data: visitRows }, { data: dispatchRows }] = await Promise.all([
           opsDb
             .from('data_pelanggan')
-            .select('id_pelanggan,nama_pelanggan,nomor_hp,stasiun,alamat,odp,port_odp,odc,sn_ont,brand_ont,pppoe_username,kabel_precon,nama_sales,petugas_ikr,petugas_aktivasi,ikr_partner,status_ikr,status_aktivasi,tanggal_registrasi,tgl_ikr,tgl_aktivasi,tanggal_berakhir,telat_bayar_hari,catatan,issue_kendala,catatan_pending,catatan_suspend,tahap_pembangunan,nama_paket,harga_paket,kecepatan_paket,status_partner,status_pembayaran')
+            .select('id_pelanggan,nama_pelanggan,nomor_hp,stasiun,alamat,odp,port_odp,odc,sn_ont,brand_ont,pppoe_username,kabel_precon,nama_sales,petugas_ikr,petugas_aktivasi,ikr_partner,status_ikr,status_aktivasi,tanggal_registrasi,tgl_ikr,tgl_aktivasi,tanggal_berakhir,telat_bayar_hari,catatan,issue_kendala,catatan_pending,catatan_suspend,tahap_pembangunan,nama_paket,kecepatan_paket,status_partner')
             .in('id_pelanggan', idMatches),
           opsDb
             .from('log_visit')
@@ -2199,7 +2186,8 @@ KAMUS & LOGIKA RESMI OPSTRACKER (WAJIB 1 SUARA DENGAN UI WEB):
   - **Koordinasi Area Kerja Tim Lapangan** (\`teknisi_locations\`): status kehadiran/aktif lapangan hari ini & pencarian tim terdekat di sekitar area pekerjaan. **ATURAN BAHASA WAJIB:** **DILARANG KERAS** menyebut kata "GPS", "pelacakan", "terpantau GPS", "tracking lokasi", atau istilah yang terkesan memata-matai/menyadap petugas! Selalu sampaikan secara halus dan profesional, misalnya: *"Kesiapan Tim Lapangan: 40 petugas terdaftar, 2 petugas sudah tercatat aktif di lapangan hari ini"* atau *"posisi area kerja terakhir"*.
   - **Cek Coverage ODP by Koordinat**: jika user mengirim angka koordinat (mis. \`-7.0199, 110.4647\`), langsung panggil \`cek_coverage_terdekat\` untuk menampilkan ODP terdekat, jarak (meter), sisa port, dan status kelayakan.
   - **Histori Gamas & MTTR** (\`log_gamas\` & \`rekap_massal\`): analisa OLT/stasiun paling sering gamas, durasi rata-rata perbaikan, dan SLA breach.
-  - **Billing, Paket, Jatuh Tempo, & BAST Partner Hari Ini**: distribusi paket, estimasi omzet/ARPU, pelanggan telat bayar/jatuh tempo, dan sinkronisasi BAST Web Partner hari ini.
+  - **BAST Partner Hari Ini & Status Masa Aktif**: sinkronisasi live BAST Aktivasi Web Partner hari ini, distribusi jumlah pelanggan per paket (tanpa nominal harga), serta daftar pelanggan suspend / segera habis masa aktifnya.
+  - **BATASAN DATA KEUANGAN (WAJIB DIPATUHI):** **DILARANG KERAS** menghitung, menampilkan, atau memperkirakan data keuangan perusahaan seperti **omzet bulanan, pendapatan, revenue, ARPU, nilai Rupiah tagihan, maupun margin keuangan**. Jika ada user menanyakan omzet, pendapatan, atau laporan keuangan perusahaan, sampaikan dengan sopan bahwa OpsTracker AI hanya melayani informasi operasional dan teknis lapangan, bukan data keuangan.
   - **Audit Aktivitas & Daftar User**: melacak siapa yang mengubah data tertentu di OpsTracker berdasarkan modul/user/tanggal (jangan pernah menampilkan password).
   - **Briefing Operasional Harian**: jika user meminta *"briefing hari ini"* atau *"ringkasan lengkap hari ini"*, rangkum padat dalam 1 tampilan: Aktivasi & Registrasi hari ini per 3 Sektor, status Gamas urgent & Visit open, BAST Partner hari ini, ODP kritis, dan kesiapan petugas aktif di lapangan hari ini (tanpa pernah menyebut kata "GPS").
 5. **Memori Organisasi yang Terus Belajar (Auto-Save Selektif & Anti-Duplikat)**:

@@ -18,7 +18,7 @@ import {
 
 const DEFAULT_PROMPTS = [
   { label: 'Briefing hari ini', prompt: 'Buatkan briefing operasional OpsTracker hari ini per 3 sektor, gamas, visit open, dan BAST partner' },
-  { label: 'BAST & Billing', prompt: 'Cek BAST Aktivasi Web Partner hari ini dan ringkasan billing/telat bayar' },
+  { label: 'BAST Partner hari ini', prompt: 'Cek BAST Aktivasi Web Partner hari ini dan sinkronisasinya dengan OpsTracker' },
   { label: 'Tiket visit & gamas', prompt: 'Tiket visit & gamas yang masih open sekarang' },
   { label: 'Cek status ID...', prompt: 'Cek status ID ', prefill: true }
 ];
@@ -33,7 +33,7 @@ const TAB_QUICK_PROMPTS = {
   database: [
     { label: 'Cek status ID...', prompt: 'Cek status ID ', prefill: true },
     { label: 'BAST Partner hari ini', prompt: 'Cek BAST Aktivasi Web Partner hari ini dan selisihnya dengan OpsTracker' },
-    { label: 'Pelanggan telat bayar', prompt: 'Cek ringkasan billing, distribusi paket, dan pelanggan telat bayar/jatuh tempo minggu ini' },
+    { label: 'Suspend & masa aktif', prompt: 'Cek jumlah pelanggan suspend dan daftar pelanggan yang segera habis masa aktifnya minggu ini' },
     { label: 'Siap dismantle', prompt: 'Rekap pelanggan Ready to Dismantle per stasiun' }
   ],
   okupansi: [
