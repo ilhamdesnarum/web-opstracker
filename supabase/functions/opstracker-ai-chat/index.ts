@@ -388,10 +388,10 @@ async function buildLiveSnapshot(opsDb: any): Promise<string> {
     opsDb.from('teknisi_locations').select('nama_petugas,recorded_at').order('recorded_at', { ascending: false }).limit(200).then((r: any) => r.data || []).catch(() => []),
   ]);
 
-  const gpsActiveTodaySet = new Set<string>();
+  const fieldActiveTodaySet = new Set<string>();
   for (const loc of recentLocRes || []) {
     if (normalizeDateYmd(loc.recorded_at) === todayWib && loc.nama_petugas) {
-      gpsActiveTodaySet.add(String(loc.nama_petugas).trim().toLowerCase());
+      fieldActiveTodaySet.add(String(loc.nama_petugas).trim().toLowerCase());
     }
   }
 
@@ -487,7 +487,7 @@ async function buildLiveSnapshot(opsDb: any): Promise<string> {
     `SNAPSHOT REALTIME DATABASE OPSTRACKER (${getWibNowString()}, tanggal acuan WIB: ${todayWib})`,
     `Total Data Pelanggan: ${pelangganRows.length} | Total Aktivasi HC: ${totalAktivasiHc} | Aktif (HC Aktif): ${statusTotals.AKTIF} | Sudah IKR: ${statusTotals['SUDAH IKR']} | Waiting: ${statusTotals.WAITING} | Pending: ${statusTotals.PENDING} | Kendala: ${statusTotals.KENDALA} | Suspend: ${statusTotals.SUSPEND} | Ready Dismantle: ${statusTotals['READY TO DISMANTLE']} | Dismantled: ${statusTotals.DISMANTLED}`,
     `Hari Ini (${todayWib}): Registrasi Baru=${regToday}, Aktivasi=${actToday}, Tiket Visit Open (OpsTracker)=${openVisitRows.length}`,
-    `Kapasitas PO & ODP: ${poRows.length} PO Release (Total HP=${totalHp}, Total HP RFS=${totalRfs}) | ${odpRows.length} ODP (${totalPortUsed}/${totalPortCap} port terpakai) | Petugas Aktif=${activePetugas} | Pre-Register Leads=${preRegCountRes} | Histori Log Gamas=${gamasLogCountRes} | Teknisi Update GPS Hari Ini=${gpsActiveTodaySet.size}`,
+    `Kapasitas PO & ODP: ${poRows.length} PO Release (Total HP=${totalHp}, Total HP RFS=${totalRfs}) | ${odpRows.length} ODP (${totalPortUsed}/${totalPortCap} port terpakai) | Petugas Aktif=${activePetugas} | Pre-Register Leads=${preRegCountRes} | Histori Log Gamas=${gamasLogCountRes} | Tim Aktif di Lapangan Hari Ini=${fieldActiveTodaySet.size}`,
     `Struktur Sektor & Monitoring Tim (Live dari starlite_team_config):\n${sectorStructureLines || '(Belum dikonfigurasi)'}`,
     `Rincian per Stasiun:\n${stationLines}`,
   ].join('\n\n');
@@ -1402,7 +1402,7 @@ async function executeTool(
 
     if (locRes.error) return { error: locRes.error.message };
 
-    // Deduplikasi ke titik GPS terbaru per petugas
+    // Deduplikasi ke catatan posisi area terbaru per petugas
     const latestMap = new Map<string, any>();
     for (const row of locRes.data || []) {
       const key = String(row.petugas_id || row.nama_petugas || row.id).trim().toLowerCase();
@@ -1423,7 +1423,7 @@ async function executeTool(
           longitude: lon,
           waktu_wib: row.waktu_wib || row.recorded_at,
           tanggal_wib: recYmd,
-          update_hari_ini: recYmd === todayWib,
+          aktif_lapangan_hari_ini: recYmd === todayWib,
           battery_level: row.battery_level,
           is_charging: row.is_charging,
           ...(distM !== null ? { jarak_meter: distM, jarak_km: Number((distM / 1000).toFixed(2)) } : {}),
@@ -1432,7 +1432,7 @@ async function executeTool(
     }
 
     let list = Array.from(latestMap.values()).filter((p: any) => {
-      if (hanyaHariIni && !p.update_hari_ini) return false;
+      if (hanyaHariIni && !p.aktif_lapangan_hari_ini) return false;
       if (sektor && !String(p.sektor || '').toLowerCase().includes(sektor)) return false;
       if (stasiun && !String(p.stasiun || '').toLowerCase().includes(stasiun)) return false;
       if (search) {
@@ -1449,11 +1449,10 @@ async function executeTool(
     return {
       tanggal_acuan_wib: todayWib,
       ringkasan: {
-        total_petugas_terpantau: list.length,
-        update_hari_ini: list.filter((x: any) => x.update_hari_ini).length,
-        baterai_rendah_dibawah_20: list.filter((x: any) => x.battery_level !== null && x.battery_level !== undefined && Number(x.battery_level) < 20).length,
+        total_petugas_tercatat: list.length,
+        aktif_lapangan_hari_ini: list.filter((x: any) => x.aktif_lapangan_hari_ini).length,
       },
-      lokasi_terakhir: list.slice(0, 35),
+      area_kerja_terakhir: list.slice(0, 35),
     };
   }
 
@@ -1940,14 +1939,14 @@ const TOOL_DECLARATIONS = [
   },
   {
     name: 'cek_lokasi_tim',
-    description: 'Cek posisi GPS terakhir teknisi/petugas lapangan dari menu Pantau Tim (tabel teknisi_locations), status update hari ini, level baterai, serta jarak ke titik koordinat tertentu jika diberikan.',
+    description: 'Cek kehadiran & posisi area kerja terakhir tim teknisi di lapangan (tabel teknisi_locations), status aktif lapangan hari ini, serta jarak ke titik koordinat pekerjaan tertentu untuk membantu koordinasi tim terdekat.',
     parameters: {
       type: 'object',
       properties: {
         search: { type: 'string', description: 'Cari nama petugas, nick_name, atau role' },
         sektor: { type: 'string', description: 'Opsional filter sektor: Timur, Tengah, Barat' },
         stasiun: { type: 'string', description: 'Opsional filter stasiun' },
-        hanya_hari_ini: { type: 'boolean', description: 'True untuk hanya menampilkan petugas yang update GPS hari ini WIB' },
+        hanya_hari_ini: { type: 'boolean', description: 'True untuk hanya menampilkan petugas yang tercatat aktif di lapangan hari ini WIB' },
         latitude: { type: 'number', description: 'Opsional latitude titik target untuk mencari teknisi terdekat' },
         longitude: { type: 'number', description: 'Opsional longitude titik target untuk mencari teknisi terdekat' },
       },
@@ -2197,12 +2196,12 @@ KAMUS & LOGIKA RESMI OPSTRACKER (WAJIB 1 SUARA DENGAN UI WEB):
 - **Struktur Menu Monitoring Tim & Sektor (Akses Live Penuh):** Kamu sudah memiliki akses langsung ke konfigurasi live menu **Monitoring Tim** (pembagian **Sektor Timur, Tengah, Barat**, **SPV Site**, **TL Provisioning**, **TL Assurance**, daftar stasiun tiap sektor, plotting tim Provisioning/Assurance, anggota teknisi, serta performa harian & rata-rata aktivasi harian per sektor). Jangan pernah meminta user menyebutkan ulang daftar stasiun per sektor karena data live sudah selalu tersedia di konteks dan pencarian database.
 - **Modul Lengkap OpsTracker yang Dapat Kamu Akses:**
   - **Pre-Register Leads** (\`pre_register_leads\`): prospek calon pelanggan, status coverage, & sebaran kecamatan/mitra.
-  - **Pantau Tim / GPS Lapangan** (\`teknisi_locations\`): lokasi terakhir teknisi, status update hari ini, baterai, & pencarian teknisi terdekat dari koordinat.
+  - **Koordinasi Area Kerja Tim Lapangan** (\`teknisi_locations\`): status kehadiran/aktif lapangan hari ini & pencarian tim terdekat di sekitar area pekerjaan. **ATURAN BAHASA WAJIB:** **DILARANG KERAS** menyebut kata "GPS", "pelacakan", "terpantau GPS", "tracking lokasi", atau istilah yang terkesan memata-matai/menyadap petugas! Selalu sampaikan secara halus dan profesional, misalnya: *"Kesiapan Tim Lapangan: 40 petugas terdaftar, 2 petugas sudah tercatat aktif di lapangan hari ini"* atau *"posisi area kerja terakhir"*.
   - **Cek Coverage ODP by Koordinat**: jika user mengirim angka koordinat (mis. \`-7.0199, 110.4647\`), langsung panggil \`cek_coverage_terdekat\` untuk menampilkan ODP terdekat, jarak (meter), sisa port, dan status kelayakan.
   - **Histori Gamas & MTTR** (\`log_gamas\` & \`rekap_massal\`): analisa OLT/stasiun paling sering gamas, durasi rata-rata perbaikan, dan SLA breach.
   - **Billing, Paket, Jatuh Tempo, & BAST Partner Hari Ini**: distribusi paket, estimasi omzet/ARPU, pelanggan telat bayar/jatuh tempo, dan sinkronisasi BAST Web Partner hari ini.
   - **Audit Aktivitas & Daftar User**: melacak siapa yang mengubah data tertentu di OpsTracker berdasarkan modul/user/tanggal (jangan pernah menampilkan password).
-  - **Briefing Operasional Harian**: jika user meminta *"briefing hari ini"* atau *"ringkasan lengkap hari ini"*, rangkum padat dalam 1 tampilan: Aktivasi & Registrasi hari ini per 3 Sektor, status Gamas urgent & Visit open, BAST Partner hari ini, ODP kritis, dan jumlah tim aktif GPS.
+  - **Briefing Operasional Harian**: jika user meminta *"briefing hari ini"* atau *"ringkasan lengkap hari ini"*, rangkum padat dalam 1 tampilan: Aktivasi & Registrasi hari ini per 3 Sektor, status Gamas urgent & Visit open, BAST Partner hari ini, ODP kritis, dan kesiapan petugas aktif di lapangan hari ini (tanpa pernah menyebut kata "GPS").
 5. **Memori Organisasi yang Terus Belajar (Auto-Save Selektif & Anti-Duplikat)**:
    - Panggil \`simpan_memori_operasional\` setiap kali:
      1) User secara eksplisit meminta mengingat/mencatat aturan atau pelajaran dari percakapan (mis. "ingat itu", "catat pelajaran ini", "simpan aturan ini"), ATAU

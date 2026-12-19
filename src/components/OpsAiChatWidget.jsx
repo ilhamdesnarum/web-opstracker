@@ -63,7 +63,7 @@ const TAB_QUICK_PROMPTS = {
   team: [
     { label: 'Struktur & performa sektor', prompt: 'Tampilkan struktur SPV, TL, dan performa Monitoring Tim per sektor hari ini' },
     { label: 'Rata-rata aktivasi sektor', prompt: 'Hitung rata-rata aktivasi harian per sektor bulan ini' },
-    { label: 'Posisi GPS tim hari ini', prompt: 'Cek lokasi GPS terakhir tim teknisi yang aktif update hari ini' },
+    { label: 'Tim aktif lapangan', prompt: 'Cek kesiapan dan area kerja tim teknisi yang aktif di lapangan hari ini' },
     { label: 'Cek petugas...', prompt: 'Cek data petugas ', prefill: true }
   ],
   'pre-register': [
