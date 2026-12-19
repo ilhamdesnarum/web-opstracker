@@ -53,6 +53,7 @@ export default function ManagePetugasModal({
 
   // Form State
   const [showForm, setShowForm] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [formData, setFormData] = useState({
     nik: '',
@@ -223,6 +224,7 @@ export default function ManagePetugasModal({
       status: 'Aktif'
     });
     setEditingId(null);
+    setShowPassword(false);
     setShowForm(true);
   };
 
@@ -242,6 +244,7 @@ export default function ManagePetugasModal({
       status: p.status || 'Aktif'
     });
     setEditingId(p.id);
+    setShowPassword(false);
     setShowForm(true);
   };
 
@@ -274,6 +277,8 @@ export default function ManagePetugasModal({
         updated_at: new Date().toISOString()
       };
 
+      const { password: _omitPwd, ...safeLogMeta } = payload;
+
       if (editingId) {
         const { error } = await supabase
           .from('list_petugas')
@@ -287,7 +292,7 @@ export default function ManagePetugasModal({
           module: 'Manajemen Petugas',
           action: 'UPDATE_PETUGAS',
           description: `Memperbarui master data petugas ${payload.full_name} (${payload.nick_name})`,
-          metadata: payload
+          metadata: safeLogMeta
         });
       } else {
         const { error } = await supabase
@@ -301,7 +306,7 @@ export default function ManagePetugasModal({
           module: 'Manajemen Petugas',
           action: 'TAMBAH_PETUGAS',
           description: `Menambahkan master data petugas baru ${payload.full_name} (${payload.nick_name}) - Peran: ${payload.role}`,
-          metadata: payload
+          metadata: safeLogMeta
         });
       }
 
@@ -870,6 +875,30 @@ export default function ManagePetugasModal({
                   placeholder="Cth: 260404"
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg outline-none focus:border-blue-500 font-mono tabular-nums"
                 />
+              </div>
+
+              {/* Password Login */}
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Password Login</label>
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    value={formData.password}
+                    onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                    placeholder="Default: dja123!"
+                    autoComplete="new-password"
+                    className="w-full px-3 py-2 pr-9 bg-white border border-slate-300 rounded-lg outline-none focus:border-blue-500 font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(v => !v)}
+                    className="absolute right-0 top-0 bottom-0 px-2.5 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
+                    title={showPassword ? 'Sembunyikan password' : 'Lihat password'}
+                    tabIndex={-1}
+                  >
+                    <Icon name={showPassword ? 'eye-off' : 'eye'} size={14} />
+                  </button>
+                </div>
               </div>
             </div>
 
