@@ -2359,7 +2359,7 @@ async function callGeminiWithFallback(apiKey: string, payload: Record<string, an
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(35000),
+        signal: AbortSignal.timeout(45000),
       });
       const json = await res.json().catch(() => ({}));
       if (res.ok && json?.candidates?.length > 0) {
@@ -2576,7 +2576,7 @@ ${memoryText}`;
           tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
           generationConfig: {
             temperature: route.temperature,
-            maxOutputTokens: 2048,
+            maxOutputTokens: 8192,
           },
         },
         route.models
@@ -2590,7 +2590,9 @@ ${memoryText}`;
       }
 
       modelUsed = geminiRes.model;
-      const candidateContent = geminiRes.json?.candidates?.[0]?.content;
+      const candidate = geminiRes.json?.candidates?.[0];
+      const candidateContent = candidate?.content;
+      const finishReason = String(candidate?.finishReason || '');
       const parts = Array.isArray(candidateContent?.parts) ? candidateContent.parts : [];
       const functionCalls = parts.filter((p: any) => p?.functionCall);
 
@@ -2600,6 +2602,46 @@ ${memoryText}`;
           .map((p: any) => p.text)
           .join('\n')
           .trim();
+
+        // Pengaman jika respons masih terpotong (MAX_TOKENS): lanjutkan 1x secara mulus tanpa mengulang
+        if (finishReason === 'MAX_TOKENS' && finalReply) {
+          try {
+            const contRes = await callGeminiWithFallback(
+              geminiApiKey,
+              {
+                systemInstruction: { parts: [{ text: systemInstruction }] },
+                contents: [
+                  ...contents,
+                  { role: 'model', parts: [{ text: finalReply }] },
+                  {
+                    role: 'user',
+                    parts: [{ text: 'Lanjutkan persis dari bagian terakhir yang terpotong tanpa mengulang kalimat atau baris tabel sebelumnya.' }],
+                  },
+                ],
+                generationConfig: {
+                  temperature: route.temperature,
+                  maxOutputTokens: 4096,
+                },
+              },
+              route.models
+            );
+            if (contRes.ok) {
+              const contParts = Array.isArray(contRes.json?.candidates?.[0]?.content?.parts)
+                ? contRes.json.candidates[0].content.parts
+                : [];
+              const contText = contParts
+                .filter((p: any) => !p?.thought && typeof p?.text === 'string')
+                .map((p: any) => p.text)
+                .join('\n')
+                .trim();
+              if (contText) {
+                finalReply = `${finalReply}${contText.startsWith('|') || contText.startsWith('\n') ? '\n' : ' '}${contText}`;
+              }
+            }
+          } catch {
+            // Abaikan error lanjutan agar jawaban utama tetap terkirim
+          }
+        }
         break;
       }
 
@@ -2684,7 +2726,7 @@ ${memoryText}`;
               tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
               generationConfig: {
                 temperature: 0.0,
-                maxOutputTokens: 2048,
+                maxOutputTokens: 8192,
               },
             });
             if (!vRes.ok) break;
@@ -2769,7 +2811,7 @@ ${memoryText}`;
           },
           generationConfig: {
             temperature: 0.2,
-            maxOutputTokens: 512,
+            maxOutputTokens: 1024,
           },
         });
 
