@@ -22,6 +22,12 @@ import { getTodayWibDateString } from '../services/partnerBastService';
 import { getCachedData } from '../utils/cacheManager';
 import { sendTelegramVisitDM } from '../services/telegramNotificationService';
 import { deduplicateVisitData } from '../utils/supabaseParsers';
+import {
+  parseCoord,
+  fetchLatestTechnicianLocations,
+  enrichAndSortPetugasWithProximity,
+  getNearestRecommendations
+} from '../utils/technicianProximity.js';
 
 export default function DataGangguanView({
   visitData,
@@ -516,10 +522,29 @@ export default function DataGangguanView({
 
   // Unified Starlite WO + list_petugas state untuk Modal Input Tiket Baru (Partner Visit)
   const [masterPetugasList, setMasterPetugasList] = useState([]);
+  const [techLocationsIndex, setTechLocationsIndex] = useState({ byId: new Map(), byName: new Map(), byNick: new Map(), list: [] });
+  const [isLoadingTechLoc, setIsLoadingTechLoc] = useState(false);
+  const [newTicketPetugasSortMode, setNewTicketPetugasSortMode] = useState('nearest');
   const [newTicketPartnerVisit, setNewTicketPartnerVisit] = useState(null);
   const [selectedNewTicketStarliteIkrId, setSelectedNewTicketStarliteIkrId] = useState('');
   const [showManualVisitStarlitePicker, setShowManualVisitStarlitePicker] = useState(false);
   const [allVisitStarliteTechs, setAllVisitStarliteTechs] = useState([]);
+
+  const refreshNewTicketTechLocations = async () => {
+    setIsLoadingTechLoc(true);
+    try {
+      const idx = await fetchLatestTechnicianLocations(supabase);
+      setTechLocationsIndex(idx);
+    } finally {
+      setIsLoadingTechLoc(false);
+    }
+  };
+
+  useEffect(() => {
+    if (showNewTicketModal) {
+      refreshNewTicketTechLocations();
+    }
+  }, [showNewTicketModal]);
 
   useEffect(() => {
     let active = true;
@@ -694,19 +719,35 @@ export default function DataGangguanView({
     return results;
   }, [deferredNewTicketSearch, pelangganData]);
 
+  const newTicketHasCustomerCoords = useMemo(() => {
+    return parseCoord(newTicketSelectedPelanggan?.latitude) !== null && parseCoord(newTicketSelectedPelanggan?.longitude) !== null;
+  }, [newTicketSelectedPelanggan?.latitude, newTicketSelectedPelanggan?.longitude]);
+
   const effectiveNewTicketPetugasList = useMemo(() => {
-    if (newTicketPartnerVisit && masterPetugasList.length > 0) {
-      const custStation = String(newTicketSelectedPelanggan?.stasiun || newTicketPartnerVisit?.stationName || '').trim().toLowerCase();
-      if (!custStation) return masterPetugasList;
-      return [...masterPetugasList].sort((a, b) => {
-        const aMatch = isStationMatch(a.stasiun, custStation) ? 0 : 1;
-        const bMatch = isStationMatch(b.stasiun, custStation) ? 0 : 1;
-        if (aMatch !== bMatch) return aMatch - bMatch;
-        return String(a.nama || '').localeCompare(String(b.nama || ''));
-      });
-    }
-    return petugasList || [];
-  }, [newTicketPartnerVisit, masterPetugasList, newTicketSelectedPelanggan?.stasiun, petugasList]);
+    const baseList = masterPetugasList.length > 0 ? masterPetugasList : (petugasList || []);
+    const custStation = String(newTicketSelectedPelanggan?.stasiun || newTicketPartnerVisit?.stationName || '').trim();
+    return enrichAndSortPetugasWithProximity(baseList, techLocationsIndex, {
+      custLat: newTicketSelectedPelanggan?.latitude,
+      custLng: newTicketSelectedPelanggan?.longitude,
+      custStation,
+      sortMode: newTicketHasCustomerCoords ? newTicketPetugasSortMode : 'station',
+      isStationMatchFn: isStationMatch
+    });
+  }, [masterPetugasList, petugasList, techLocationsIndex, newTicketSelectedPelanggan?.latitude, newTicketSelectedPelanggan?.longitude, newTicketSelectedPelanggan?.stasiun, newTicketPartnerVisit?.stationName, newTicketHasCustomerCoords, newTicketPetugasSortMode]);
+
+  const newTicketNearestRecommendations = useMemo(() => {
+    if (!newTicketHasCustomerCoords) return [];
+    return getNearestRecommendations(effectiveNewTicketPetugasList, { limit: 3, maxMeters: 30000 });
+  }, [newTicketHasCustomerCoords, effectiveNewTicketPetugasList]);
+
+  const selectedNewTicketPetugasObj = useMemo(() => {
+    if (!newTicketPetugas) return null;
+    const q = String(newTicketPetugas).trim().toLowerCase();
+    return effectiveNewTicketPetugasList.find((p) =>
+      String(p.nama || '').trim().toLowerCase() === q ||
+      String(p.akunIkr || '').trim().toLowerCase() === q
+    ) || null;
+  }, [newTicketPetugas, effectiveNewTicketPetugasList]);
 
   const filteredPetugasList = useMemo(() => {
     if (!newTicketPetugasSearch.trim()) return effectiveNewTicketPetugasList;
@@ -1692,9 +1733,51 @@ export default function DataGangguanView({
 
               {/* 3. PENUGASAN PETUGAS */}
               <div className="relative z-[60]">
-                <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">
-                  Tugaskan Teknisi <span className="text-slate-400 font-normal text-[10px] normal-case">(Opsional)</span>
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="text-[11px] font-bold text-slate-500 block uppercase tracking-wider">
+                    Tugaskan Teknisi <span className="text-slate-400 font-normal text-[10px] normal-case">(Opsional)</span>
+                  </label>
+                  {newTicketHasCustomerCoords && (
+                    <div className="flex items-center gap-1">
+                      <div className="inline-flex items-center rounded-lg bg-slate-100 p-0.5 border border-slate-200/80">
+                        <button
+                          type="button"
+                          onClick={() => setNewTicketPetugasSortMode('nearest')}
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                            newTicketPetugasSortMode === 'nearest'
+                              ? 'bg-white text-blue-700 shadow-2xs'
+                              : 'text-slate-500 hover:text-slate-700'
+                          }`}
+                          title="Urutkan berdasarkan posisi teknisi terdekat dari lokasi pelanggan"
+                        >
+                          <Icon name="navigation" size={10} />
+                          <span>Terdekat</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setNewTicketPetugasSortMode('station')}
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-all cursor-pointer ${
+                            newTicketPetugasSortMode === 'station'
+                              ? 'bg-white text-blue-700 shadow-2xs'
+                              : 'text-slate-500 hover:text-slate-700'
+                          }`}
+                          title="Urutkan berdasarkan stasiun kerja yang sama"
+                        >
+                          Stasiun
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={refreshNewTicketTechLocations}
+                        disabled={isLoadingTechLoc}
+                        className="p-1 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer disabled:opacity-50"
+                        title="Perbarui jarak posisi teknisi"
+                      >
+                        <Icon name="refresh-cw" size={11} className={isLoadingTechLoc ? 'animate-spin text-blue-600' : ''} />
+                      </button>
+                    </div>
+                  )}
+                </div>
                 {newTicketIsPetugasOpen && <div className="fixed inset-0 z-[55]" onClick={() => setNewTicketIsPetugasOpen(false)}></div>}
 
                 <div className="relative">
@@ -1718,83 +1801,165 @@ export default function DataGangguanView({
                   >
                     <Icon name={newTicketIsPetugasOpen ? 'chevron-up' : 'chevron-down'} size={16} className="text-slate-400" />
                   </div>
+
+                  {newTicketIsPetugasOpen && (
+                    <div className="absolute left-0 right-0 top-full mt-1.5 bg-white border border-slate-200/90 shadow-xl rounded-xl p-1.5 z-[65] animate-dropdown overflow-y-auto overscroll-contain max-h-60 custom-scrollbar space-y-0.5">
+                      <div onClick={() => { setNewTicketPetugas(''); setNewTicketPetugasSearch(''); setNewTicketIsPetugasOpen(false); }} className={`px-3 py-2 rounded-lg text-xs cursor-pointer flex items-center transition-colors ${!newTicketPetugas ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-500 hover:bg-slate-50'}`}>
+                        -- Kosongkan / Belum Ditugaskan --
+                        {!newTicketPetugas && <Icon name="check" size={14} className="ml-auto text-blue-600" />}
+                      </div>
+                      {filteredPetugasList.map((ptg, i) => {
+                        const isMasterCard = masterPetugasList.length > 0;
+                        const isSelected = newTicketPetugas === ptg.nama;
+                        const custSt = newTicketSelectedPelanggan?.stasiun || newTicketPartnerVisit?.stationName || '';
+                        const isSameStation = Boolean(ptg._isSameStation || (custSt && ptg.stasiun && isStationMatch(ptg.stasiun, custSt)));
+                        const distPillCls = ptg._isLocToday
+                          ? (ptg._distanceMeters <= 3000
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
+                            : 'bg-sky-50 text-sky-700 border-sky-200/80')
+                          : 'bg-slate-100 text-slate-500 border-slate-200/70';
+
+                        return (
+                          <div
+                            key={ptg.id || i}
+                            onClick={() => { setNewTicketPetugas(ptg.nama); setNewTicketPetugasSearch(''); setNewTicketIsPetugasOpen(false); }}
+                            className={`px-3 py-2 rounded-lg cursor-pointer flex items-center justify-between gap-2.5 transition-colors border ${
+                              isSelected ? 'bg-blue-50/90 border-blue-200 text-blue-800' : 'border-transparent hover:bg-slate-50 text-slate-700'
+                            }`}
+                          >
+                            {isMasterCard ? (
+                              <div className="flex flex-col gap-1.5 min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-2 min-w-0">
+                                  <span className={`text-[13px] leading-tight truncate ${isSelected ? 'font-bold text-blue-800' : 'font-semibold text-slate-800'}`}>
+                                    {ptg.nama}
+                                  </span>
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    {ptg._distanceLabel && (
+                                      <span
+                                        className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded border font-bold leading-none ${distPillCls}`}
+                                        title={ptg._freshnessLabel ? `Update posisi ${ptg._freshnessLabel}` : 'Jarak posisi terakhir'}
+                                      >
+                                        <Icon name="navigation" size={9} />
+                                        {ptg._distanceLabel}
+                                      </span>
+                                    )}
+                                    {ptg.stasiun && (
+                                      <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold leading-none ${
+                                        isSameStation ? 'bg-emerald-100/80 text-emerald-800' : 'bg-slate-100 text-slate-600'
+                                      }`}>
+                                        {ptg.stasiun}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                                    {ptg.role && (() => {
+                                      const rLower = String(ptg.role).toLowerCase();
+                                      const roleCls = rLower.includes('provisioning')
+                                        ? 'bg-cyan-100/80 text-cyan-800'
+                                        : rLower.includes('sat')
+                                          ? 'bg-amber-100/80 text-amber-800'
+                                          : 'bg-indigo-100/80 text-indigo-800';
+                                      return (
+                                        <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold leading-none ${roleCls}`}>
+                                          {ptg.role}
+                                        </span>
+                                      );
+                                    })()}
+                                    {ptg.akunIkr ? (
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold leading-none">
+                                        {ptg.akunIkr}
+                                      </span>
+                                    ) : (
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100/70 text-slate-400 font-medium leading-none italic">
+                                        Belum Link IKR
+                                      </span>
+                                    )}
+                                  </div>
+                                  {ptg._freshnessLabel && (
+                                    <span className={`text-[10px] shrink-0 font-medium ${ptg._isLocFresh ? 'text-emerald-600' : 'text-slate-400'}`}>
+                                      {ptg._freshnessLabel}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex flex-col min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-sm font-medium truncate">{ptg.nama}</span>
+                                  {ptg._distanceLabel && (
+                                    <span className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded border font-bold leading-none shrink-0 ${distPillCls}`}>
+                                      <Icon name="navigation" size={9} />
+                                      {ptg._distanceLabel}
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="text-[10px] text-slate-400 font-normal">
+                                  {ptg.username || ''}{ptg.username && ptg.stasiun ? ' • ' : ''}{ptg.stasiun ? toProperCase(ptg.stasiun) : ''}{ptg._freshnessLabel ? ` • ${ptg._freshnessLabel}` : ''}
+                                </span>
+                              </div>
+                            )}
+                            {isSelected && <Icon name="check" size={14} className="text-blue-600 shrink-0" />}
+                          </div>
+                        );
+                      })}
+                      {filteredPetugasList.length === 0 && (
+                        <div className="px-3 py-4 text-xs text-slate-400 italic text-center">
+                          Teknisi tidak ditemukan
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
-                {newTicketIsPetugasOpen && (
-                  <div className="absolute left-0 right-0 top-full mt-1.5 bg-white border border-slate-200/90 shadow-xl rounded-xl p-1.5 z-[65] animate-dropdown overflow-y-auto overscroll-contain max-h-60 custom-scrollbar space-y-0.5">
-                    <div onClick={() => { setNewTicketPetugas(''); setNewTicketPetugasSearch(''); setNewTicketIsPetugasOpen(false); }} className={`px-3 py-2 rounded-lg text-xs cursor-pointer flex items-center transition-colors ${!newTicketPetugas ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-500 hover:bg-slate-50'}`}>
-                      -- Kosongkan / Belum Ditugaskan --
-                      {!newTicketPetugas && <Icon name="check" size={14} className="ml-auto text-blue-600" />}
-                    </div>
-                    {filteredPetugasList.map((ptg, i) => {
-                      const isMasterVisit = Boolean(newTicketPartnerVisit && masterPetugasList.length > 0);
-                      const isSelected = newTicketPetugas === ptg.nama;
-                      const custSt = newTicketSelectedPelanggan?.stasiun || newTicketPartnerVisit?.stationName || '';
-                      const isSameStation = Boolean(custSt && ptg.stasiun && isStationMatch(ptg.stasiun, custSt));
+                {newTicketHasCustomerCoords && newTicketNearestRecommendations.length > 0 && (
+                  <div className="mt-2 flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide flex items-center gap-1 mr-0.5">
+                      <Icon name="navigation" size={10} className="text-emerald-600" />
+                      Terdekat:
+                    </span>
+                    {newTicketNearestRecommendations.map((rec, idx) => {
+                      const isPicked = newTicketPetugas === rec.nama;
+                      const shortLabel = rec.nickName || String(rec.nama || '').split(' ').slice(0, 2).join(' ');
                       return (
-                        <div
-                          key={ptg.id || i}
-                          onClick={() => { setNewTicketPetugas(ptg.nama); setNewTicketPetugasSearch(''); setNewTicketIsPetugasOpen(false); }}
-                          className={`px-3 py-2 rounded-lg cursor-pointer flex items-center justify-between gap-2.5 transition-colors border ${
-                            isSelected ? 'bg-blue-50/90 border-blue-200 text-blue-800' : 'border-transparent hover:bg-slate-50 text-slate-700'
+                        <button
+                          key={rec.id || idx}
+                          type="button"
+                          onClick={() => {
+                            setNewTicketPetugas(rec.nama);
+                            setNewTicketPetugasSearch('');
+                            setNewTicketIsPetugasOpen(false);
+                          }}
+                          title={`${rec.nama}${rec.role ? ` (${rec.role})` : ''} · Jarak ~${rec._distanceLabel}${rec._freshnessLabel ? ` · Update ${rec._freshnessLabel}` : ''}`}
+                          className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer border ${
+                            isPicked
+                              ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                              : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/70'
                           }`}
                         >
-                          {isMasterVisit ? (
-                            <div className="flex flex-col gap-1.5 min-w-0 flex-1">
-                              <div className="flex items-center justify-between gap-2 min-w-0">
-                                <span className={`text-[13px] leading-tight truncate ${isSelected ? 'font-bold text-blue-800' : 'font-semibold text-slate-800'}`}>
-                                  {ptg.nama}
-                                </span>
-                                {ptg.stasiun && (
-                                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold shrink-0 leading-none ${
-                                    isSameStation ? 'bg-emerald-100/80 text-emerald-800' : 'bg-slate-100 text-slate-600'
-                                  }`}>
-                                    {ptg.stasiun}
-                                  </span>
-                                )}
-                              </div>
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                {ptg.role && (() => {
-                                  const rLower = String(ptg.role).toLowerCase();
-                                  const roleCls = rLower.includes('provisioning')
-                                    ? 'bg-cyan-100/80 text-cyan-800'
-                                    : rLower.includes('sat')
-                                      ? 'bg-amber-100/80 text-amber-800'
-                                      : 'bg-indigo-100/80 text-indigo-800';
-                                  return (
-                                    <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold leading-none ${roleCls}`}>
-                                      {ptg.role}
-                                    </span>
-                                  );
-                                })()}
-                                {ptg.akunIkr ? (
-                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold leading-none">
-                                    {ptg.akunIkr}
-                                  </span>
-                                ) : (
-                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100/70 text-slate-400 font-medium leading-none italic">
-                                    Belum Link IKR
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="flex flex-col">
-                              <span className="text-sm font-medium">{ptg.nama}</span>
-                              <span className="text-[10px] text-slate-400 font-normal">
-                                {ptg.username || ''}{ptg.username && ptg.stasiun ? ' • ' : ''}{ptg.stasiun ? toProperCase(ptg.stasiun) : ''}
-                              </span>
-                            </div>
+                          {rec._isLocFresh && (
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isPicked ? 'bg-emerald-300' : 'bg-emerald-500'}`} />
                           )}
-                          {isSelected && <Icon name="check" size={14} className="text-blue-600 shrink-0" />}
-                        </div>
+                          <span className="truncate max-w-[110px]">{shortLabel}</span>
+                          <span className={`text-[10px] font-bold ${isPicked ? 'text-blue-100' : 'text-emerald-700'}`}>
+                            {rec._distanceLabel}
+                          </span>
+                        </button>
                       );
                     })}
-                    {filteredPetugasList.length === 0 && (
-                      <div className="px-3 py-4 text-xs text-slate-400 italic text-center">
-                        Teknisi tidak ditemukan
-                      </div>
-                    )}
+                  </div>
+                )}
+
+                {newTicketHasCustomerCoords && selectedNewTicketPetugasObj?._distanceLabel && (
+                  <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-600">
+                    <Icon name="map-pin" size={12} className={selectedNewTicketPetugasObj._isLocToday ? 'text-emerald-600 shrink-0' : 'text-slate-400 shrink-0'} />
+                    <span>
+                      Posisi terakhir <strong className="text-slate-800">~{selectedNewTicketPetugasObj._distanceLabel}</strong> dari pelanggan
+                      {selectedNewTicketPetugasObj._freshnessLabel ? (
+                        <span className="text-slate-400"> · Update {selectedNewTicketPetugasObj._freshnessLabel}</span>
+                      ) : null}
+                    </span>
                   </div>
                 )}
               </div>
