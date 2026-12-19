@@ -2244,7 +2244,18 @@ function App({ currentUser: propCurrentUser, onLogout }) {
       )}
 
       {/* FLOATING LIVE CHAT OPSTRACKER AI */}
-      <OpsAiChatWidget currentUser={currentUser} activeTab={activeTab} />
+      <OpsAiChatWidget
+        currentUser={currentUser}
+        activeTab={activeTab}
+        pageContext={{
+          openPartnerVisitCount,
+          activeGamasCount,
+          hasUrgentGamas,
+          selectedStationFilter: initialDatabaseStationFilter || currentUser?.stasiun || '',
+          selectedStatusFilter: initialDatabaseStatusFilter || '',
+          userSektor: currentUser?.sektor || ''
+        }}
+      />
 
       {/* AUTO-UPDATE NOTIFIER SAAT TAB DIBUKA */}
       <VersionUpdateNotifier />

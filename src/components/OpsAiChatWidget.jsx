@@ -17,53 +17,74 @@ import {
 } from '../services/aiChatService';
 
 const DEFAULT_PROMPTS = [
-  { label: 'Ringkasan hari ini', prompt: 'Ringkasan operasional hari ini' },
-  { label: 'Tiket visit & gamas', prompt: 'Tiket visit & gamas yang masih open' },
-  { label: 'Rekap PO & HP Aktual', prompt: 'Rekap PO Release & HP Aktual' },
+  { label: 'Briefing hari ini', prompt: 'Buatkan briefing operasional OpsTracker hari ini per 3 sektor, gamas, visit open, dan BAST partner' },
+  { label: 'BAST & Billing', prompt: 'Cek BAST Aktivasi Web Partner hari ini dan ringkasan billing/telat bayar' },
+  { label: 'Tiket visit & gamas', prompt: 'Tiket visit & gamas yang masih open sekarang' },
   { label: 'Cek status ID...', prompt: 'Cek status ID ', prefill: true }
 ];
 
 const TAB_QUICK_PROMPTS = {
   performansi: [
     { label: 'PO vs HP Aktual', prompt: 'Rekap PO Release & HP Aktual per stasiun' },
+    { label: 'Rata-rata aktivasi sektor', prompt: 'Hitung rata-rata aktivasi harian per sektor bulan ini' },
     { label: 'Gap RFS terbesar', prompt: 'Stasiun dengan gap RFS tertinggi saat ini' },
-    { label: 'Strategi okupansi', prompt: 'Strategi menaikkan okupansi stasiun yang masih rendah' },
     { label: 'Evaluasi stasiun...', prompt: 'Evaluasi performa untuk stasiun ', prefill: true }
   ],
   database: [
     { label: 'Cek status ID...', prompt: 'Cek status ID ', prefill: true },
-    { label: 'Waiting list terlama', prompt: 'Daftar pelanggan waiting list terlama saat ini' },
-    { label: 'Kendala belum ada WO', prompt: 'Cek pelanggan kendala yang belum masuk WO dispatch' },
+    { label: 'BAST Partner hari ini', prompt: 'Cek BAST Aktivasi Web Partner hari ini dan selisihnya dengan OpsTracker' },
+    { label: 'Pelanggan telat bayar', prompt: 'Cek ringkasan billing, distribusi paket, dan pelanggan telat bayar/jatuh tempo minggu ini' },
     { label: 'Siap dismantle', prompt: 'Rekap pelanggan Ready to Dismantle per stasiun' }
   ],
   okupansi: [
     { label: 'ODP port penuh', prompt: 'Cek ODP yang port-nya sudah penuh' },
     { label: 'ODP banyak kosong', prompt: 'Cek ODP yang masih banyak port kosong untuk jualan' },
-    { label: 'Prioritas area sales', prompt: 'Rekomendasi area/ODP prioritas untuk sales hari ini' },
+    { label: 'Cek coverage koordinat...', prompt: 'Cek coverage ODP terdekat dari koordinat ', prefill: true },
     { label: 'Cek ODP stasiun...', prompt: 'Cek okupansi ODP untuk stasiun ', prefill: true }
+  ],
+  coverage: [
+    { label: 'Cek coverage koordinat...', prompt: 'Cek coverage ODP terdekat dari koordinat ', prefill: true },
+    { label: 'ODP port penuh', prompt: 'Cek ODP yang port-nya sudah penuh' },
+    { label: 'ODP banyak kosong', prompt: 'Cek ODP yang masih banyak port kosong untuk jualan' },
+    { label: 'Rekap Pre-Register', prompt: 'Ringkasan leads Pre-Register berdasarkan status coverage dan kecamatan terbanyak' }
   ],
   gangguan: [
     { label: 'Tiket open saat ini', prompt: 'Tiket visit & gamas yang masih open sekarang' },
-    { label: 'Area gangguan terbanyak', prompt: 'Stasiun mana dengan gangguan & tiket visit terbanyak?' },
+    { label: 'Histori Gamas & MTTR', prompt: 'Analisa histori Gamas: OLT paling sering gamas dan rata-rata durasi perbaikannya' },
     { label: 'Draft follow-up IKR', prompt: 'Buatkan format chat follow-up singkat ke teknisi IKR untuk tiket open' },
     { label: 'Cek ID gangguan...', prompt: 'Cek riwayat gangguan pelanggan ID ', prefill: true }
   ],
+  gamas: [
+    { label: 'Gamas aktif saat ini', prompt: 'Daftar tiket Gamas/OSP yang sedang aktif sekarang' },
+    { label: 'OLT paling sering gamas', prompt: 'Analisa histori log gamas: OLT dan stasiun mana yang paling sering gamas beserta rata-rata durasi?' },
+    { label: 'Teknisi terdekat...', prompt: 'Cari teknisi terdekat dari koordinat ', prefill: true },
+    { label: 'Rekap gangguan massal', prompt: 'Tampilkan rekap gangguan massal terbaru' }
+  ],
   team: [
-    { label: 'Top teknisi & sales', prompt: 'Performa teknisi IKR dan sales hari ini' },
-    { label: 'Beban WO Lead IKR', prompt: 'Rekap beban WO aktif per Lead/Teknisi IKR saat ini' },
-    { label: 'Aktivitas terbaru', prompt: 'Ringkasan aktivitas tim terbaru di OpsTracker' },
+    { label: 'Struktur & performa sektor', prompt: 'Tampilkan struktur SPV, TL, dan performa Monitoring Tim per sektor hari ini' },
+    { label: 'Rata-rata aktivasi sektor', prompt: 'Hitung rata-rata aktivasi harian per sektor bulan ini' },
+    { label: 'Posisi GPS tim hari ini', prompt: 'Cek lokasi GPS terakhir tim teknisi yang aktif update hari ini' },
+    { label: 'Cek petugas...', prompt: 'Cek data petugas ', prefill: true }
+  ],
+  'pre-register': [
+    { label: 'Ringkasan Pre-Register', prompt: 'Ringkasan seluruh leads Pre-Register berdasarkan status, coverage, dan kecamatan terbanyak' },
+    { label: 'Leads belum diproses', prompt: 'Tampilkan daftar leads Pre-Register terbaru yang belum diproses' },
+    { label: 'Cek coverage koordinat...', prompt: 'Cek coverage ODP terdekat dari koordinat ', prefill: true },
+    { label: 'Cari leads wilayah...', prompt: 'Cari leads Pre-Register di wilayah ', prefill: true }
+  ],
+  'user-management': [
+    { label: 'Audit aktivitas hari ini', prompt: 'Ringkasan audit log aktivitas pengguna di OpsTracker hari ini' },
+    { label: 'Daftar user OpsTracker', prompt: 'Tampilkan daftar akun user OpsTracker beserta role dan sektornya' },
+    { label: 'Cari log perubahan...', prompt: 'Cari audit log perubahan untuk ', prefill: true },
     { label: 'Cek petugas...', prompt: 'Cek data petugas ', prefill: true }
   ]
 };
 
 function getQuickPrompts(activeTab) {
   const tab = String(activeTab || '').toLowerCase();
-  if (tab === 'work-order' || tab === 'peta-pelanggan' || tab === 'pre-register' || tab === 'aidece') {
+  if (tab === 'work-order' || tab === 'peta-pelanggan' || tab === 'aidece') {
     return TAB_QUICK_PROMPTS.database;
   }
-  if (tab === 'coverage') return TAB_QUICK_PROMPTS.okupansi;
-  if (tab === 'gamas') return TAB_QUICK_PROMPTS.gangguan;
-  if (tab === 'user-management') return TAB_QUICK_PROMPTS.team;
   return TAB_QUICK_PROMPTS[tab] || DEFAULT_PROMPTS;
 }
 
@@ -256,7 +277,7 @@ function MarkdownMessage({ content }) {
   );
 }
 
-export default function OpsAiChatWidget({ currentUser = null, activeTab = '' }) {
+export default function OpsAiChatWidget({ currentUser = null, activeTab = '', pageContext = null }) {
   const [isOpen, setIsOpen] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const [sessionId, setSessionId] = useState(null);
@@ -384,7 +405,8 @@ export default function OpsAiChatWidget({ currentUser = null, activeTab = '' }) 
         message: text,
         history: historySnapshot,
         user: currentUser,
-        activeTab
+        activeTab,
+        pageContext
       });
 
       const assistantMsg = {

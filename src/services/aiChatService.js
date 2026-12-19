@@ -13,7 +13,8 @@ export async function sendAiChatMessage({
   message,
   history = [],
   user = null,
-  activeTab = ''
+  activeTab = '',
+  pageContext = null
 }) {
   const url = `${SUPABASE_URL}/functions/v1/opstracker-ai-chat`;
   const res = await fetch(url, {
@@ -34,7 +35,8 @@ export async function sendAiChatMessage({
         name: user.name || user.nama_lengkap || user.username || '',
         role: user.role || ''
       } : null,
-      activeTab
+      activeTab,
+      ...(pageContext ? { pageContext } : {})
     }),
     signal: AbortSignal.timeout(45000)
   });

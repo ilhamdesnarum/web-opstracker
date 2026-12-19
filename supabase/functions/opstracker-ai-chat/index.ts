@@ -19,7 +19,8 @@ function selectModelRoute(message: string, idMatches: string[]): { models: strin
     /\b(pantun|puisi|lucu|canda|cerita|tebak|resep|strategi|ide|proyeksi|analisis|analisa|evaluasi|saran|solusi|draft|format wa|buatkan|bikin|rumus|jelaskan|bedah|menurutmu|kenapa|mengapa|bandingkan|presiden|sejarah)\b/i.test(msg);
   const hasOpsDataIntent =
     idMatches.length > 0 ||
-    /\b(opstracker|starlite|projecthub|pelanggan|stasiun|alastua|brumbung|demak|kalibodri|kaliwungu|kradenan|krengseng|randublatung|tawang|sulur|wadu|weleri|odp|odc|olt|ont|tiket|visit|gamas|osp|wo|aktivasi|registrasi|kendala|suspend|dismantle|waiting|pending|ikr|sales|petugas|teknisi|rekap|po release|hp aktual|take-up|takeup|rfs|sektor|timur|tengah|barat|spv|team leader|tl|monitoring tim|plotting|cluster|provisioning|assurance|rata-rata|harian|bulanan)\b/i.test(msg);
+    /\b(opstracker|starlite|projecthub|pelanggan|stasiun|alastua|brumbung|demak|kalibodri|kaliwungu|kradenan|krengseng|randublatung|tawang|sulur|wadu|weleri|odp|odc|olt|ont|tiket|visit|gamas|osp|wo|aktivasi|registrasi|kendala|suspend|dismantle|waiting|pending|ikr|sales|petugas|teknisi|rekap|po release|hp aktual|take-up|takeup|rfs|sektor|timur|tengah|barat|spv|team leader|tl|monitoring tim|plotting|cluster|provisioning|assurance|rata-rata|harian|bulanan|pre-register|preregister|leads|prospek|lokasi|gps|pantau tim|koordinat|coverage|terdekat|jarak|billing|paket|telat bayar|jatuh tempo|omzet|arpu|bast|audit|log aktivitas|siapa yang ubah|user|briefing)\b/i.test(msg) ||
+    /-?\d{1,2}\.\d{3,}\s*,\s*-?\d{2,3}\.\d{3,}/.test(msg);
 
   // Cek cepat ID / status / tiket / angka OpsTracker -> model lite biar respon instan
   if (!hasStrategyOrCreative && hasOpsDataIntent) {
@@ -308,6 +309,17 @@ function splitPoTokens(raw?: string | null): string[] {
     .filter(Boolean);
 }
 
+function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
 async function fetchAllRows(supabase: any, table: string, selectCols: string, orderCol = 'id') {
   const pageSize = 1000;
   const { count, error: countErr } = await supabase
@@ -364,14 +376,24 @@ async function buildLiveSnapshot(opsDb: any): Promise<string> {
     return snapshotCache.text;
   }
 
-  const [pelangganRows, poRows, odpRows, openVisitRows, petugasRows, teamCfg] = await Promise.all([
+  const [pelangganRows, poRows, odpRows, openVisitRows, petugasRows, teamCfg, preRegCountRes, gamasLogCountRes, recentLocRes] = await Promise.all([
     fetchAllRows(opsDb, 'data_pelanggan', 'id_pelanggan,stasiun,status_aktivasi,status_ikr,tanggal_registrasi,tgl_aktivasi', 'id_pelanggan'),
     opsDb.from('po_release').select('stasiun,no_po_release,tahap_pembangunan,segmen,hp_reguler,hp_percepatan,hp_rfs').then((r: any) => r.data || []),
     fetchAllRows(opsDb, 'odp', 'id,stasiun,kapasitas,port_terpakai', 'id'),
     opsDb.from('log_visit').select('id,stasiun,status_visit').not('status_visit', 'in', '("DONE","SELESAI","CLOSED","CLOSE")').limit(300).then((r: any) => r.data || []),
     opsDb.from('list_petugas').select('id,area_kerja,role,status').limit(200).then((r: any) => r.data || []),
     loadTeamConfigAndStations(opsDb),
+    opsDb.from('pre_register_leads').select('id', { count: 'exact', head: true }).then((r: any) => r.count || 0).catch(() => 0),
+    opsDb.from('log_gamas').select('ticket_number', { count: 'exact', head: true }).then((r: any) => r.count || 0).catch(() => 0),
+    opsDb.from('teknisi_locations').select('nama_petugas,recorded_at').order('recorded_at', { ascending: false }).limit(200).then((r: any) => r.data || []).catch(() => []),
   ]);
+
+  const gpsActiveTodaySet = new Set<string>();
+  for (const loc of recentLocRes || []) {
+    if (normalizeDateYmd(loc.recorded_at) === todayWib && loc.nama_petugas) {
+      gpsActiveTodaySet.add(String(loc.nama_petugas).trim().toLowerCase());
+    }
+  }
 
   const statusTotals: Record<string, number> = {
     AKTIF: 0,
@@ -465,7 +487,7 @@ async function buildLiveSnapshot(opsDb: any): Promise<string> {
     `SNAPSHOT REALTIME DATABASE OPSTRACKER (${getWibNowString()}, tanggal acuan WIB: ${todayWib})`,
     `Total Data Pelanggan: ${pelangganRows.length} | Total Aktivasi HC: ${totalAktivasiHc} | Aktif (HC Aktif): ${statusTotals.AKTIF} | Sudah IKR: ${statusTotals['SUDAH IKR']} | Waiting: ${statusTotals.WAITING} | Pending: ${statusTotals.PENDING} | Kendala: ${statusTotals.KENDALA} | Suspend: ${statusTotals.SUSPEND} | Ready Dismantle: ${statusTotals['READY TO DISMANTLE']} | Dismantled: ${statusTotals.DISMANTLED}`,
     `Hari Ini (${todayWib}): Registrasi Baru=${regToday}, Aktivasi=${actToday}, Tiket Visit Open (OpsTracker)=${openVisitRows.length}`,
-    `Kapasitas PO & ODP: ${poRows.length} PO Release (Total HP=${totalHp}, Total HP RFS=${totalRfs}) | ${odpRows.length} ODP (${totalPortUsed}/${totalPortCap} port terpakai) | Petugas Aktif=${activePetugas}`,
+    `Kapasitas PO & ODP: ${poRows.length} PO Release (Total HP=${totalHp}, Total HP RFS=${totalRfs}) | ${odpRows.length} ODP (${totalPortUsed}/${totalPortCap} port terpakai) | Petugas Aktif=${activePetugas} | Pre-Register Leads=${preRegCountRes} | Histori Log Gamas=${gamasLogCountRes} | Teknisi Update GPS Hari Ini=${gpsActiveTodaySet.size}`,
     `Struktur Sektor & Monitoring Tim (Live dari starlite_team_config):\n${sectorStructureLines || '(Belum dikonfigurasi)'}`,
     `Rincian per Stasiun:\n${stationLines}`,
   ].join('\n\n');
@@ -849,10 +871,17 @@ async function executeTool(
     dateStartObj.setDate(dateStartObj.getDate() - 2);
     const dateStart = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(dateStartObj);
     const includeStarlite = args.include_starlite_live !== false;
+    const includeHistoriGamas = args.include_histori_gamas !== false;
 
-    const [visitRes, dispatchRes] = await Promise.all([
+    const [visitRes, dispatchRes, logGamasRes, rekapMassalRes] = await Promise.all([
       opsDb.from('log_visit').select('timestamp,id_pelanggan,nama_pelanggan,stasiun,odp,keluhan,status_visit,petugas,no_wo,tipe_visit').order('timestamp', { ascending: false }).limit(150),
       opsDb.from('log_wo_dispatch').select('id_pelanggan,nama_pelanggan,stasiun,tipe_wo,status_wo,petugas,petugas_username,tanggal_wo,catatan,catatan_kendala,alasan_dismantle,created_at').not('status_wo', 'in', '("DONE","CANCELLED")').order('created_at', { ascending: false }).limit(80),
+      includeHistoriGamas
+        ? opsDb.from('log_gamas').select('ticket_number,status,priority,station_name,station_code,olt_name,notes,customer_impacted,lead_name,teknisi_name,check_damage,action,created_at,finish_at,duration_hours,is_sla_breached').order('created_at', { ascending: false }).limit(60)
+        : Promise.resolve({ data: [] }),
+      includeHistoriGamas
+        ? opsDb.from('rekap_massal').select('stasiun,penyebab,downtime,uptime,status,created_at').order('created_at', { ascending: false }).limit(30)
+        : Promise.resolve({ data: [] }),
     ]);
 
     const matchSt = (s: string) => !stasiun || normalizeStation(s).toLowerCase().includes(stasiun);
@@ -959,6 +988,33 @@ async function executeTool(
         .filter((o: any) => !o.is_closed && matchSt(o.stasiun));
     }
 
+    const historiGamasFiltered = (logGamasRes.data || [])
+      .map((g: any) => ({
+        ...g,
+        station_name: normalizeStation(g.station_name || g.station_code),
+        tanggal_wib: normalizeDateYmd(g.created_at),
+      }))
+      .filter((g: any) => matchSt(g.station_name));
+
+    const rekapMassalFiltered = (rekapMassalRes.data || [])
+      .map((r: any) => ({ ...r, stasiun: normalizeStation(r.stasiun) }))
+      .filter((r: any) => matchSt(r.stasiun));
+
+    const oltFreq: Record<string, number> = {};
+    const stGamasFreq: Record<string, number> = {};
+    let totalDuration = 0;
+    let durationCount = 0;
+    let slaBreachedCount = 0;
+    for (const g of historiGamasFiltered) {
+      if (g.olt_name) oltFreq[g.olt_name] = (oltFreq[g.olt_name] || 0) + 1;
+      if (g.station_name) stGamasFreq[g.station_name] = (stGamasFreq[g.station_name] || 0) + 1;
+      if (g.duration_hours !== null && g.duration_hours !== undefined && !isNaN(Number(g.duration_hours))) {
+        totalDuration += Number(g.duration_hours);
+        durationCount++;
+      }
+      if (g.is_sla_breached) slaBreachedCount++;
+    }
+
     return {
       tanggal_acuan_wib: targetDate,
       ringkasan: {
@@ -971,6 +1027,9 @@ async function executeTool(
         gamas_aktif_total: starliteOspActive.length,
         gamas_urgent_lapangan: starliteOspActive.filter((g: any) => g.is_urgent_lapangan).length,
         gamas_menunggu_validasi: starliteOspActive.filter((g: any) => !g.is_urgent_lapangan).length,
+        histori_log_gamas_total: historiGamasFiltered.length,
+        histori_gamas_sla_breached: slaBreachedCount,
+        rata_rata_durasi_gamas_jam: durationCount > 0 ? Number((totalDuration / durationCount).toFixed(2)) : null,
       },
       visit_hari_ini_opstracker: visitsToday.slice(0, 35),
       visit_backlog_open_opstracker: visitsBacklogOpen.slice(0, 20),
@@ -978,6 +1037,12 @@ async function executeTool(
       starlite_wo_hari_ini: starliteWoToday.slice(0, 35),
       starlite_wo_backlog_open: starliteWoBacklogOpen.slice(0, 20),
       starlite_gamas_aktif: starliteOspActive.slice(0, 20),
+      ...(includeHistoriGamas ? {
+        top_olt_sering_gamas: Object.entries(oltFreq).sort((a, b) => b[1] - a[1]).slice(0, 8),
+        top_stasiun_histori_gamas: Object.entries(stGamasFreq).sort((a, b) => b[1] - a[1]).slice(0, 8),
+        histori_log_gamas: historiGamasFiltered.slice(0, 20),
+        rekap_gamas_massal: rekapMassalFiltered.slice(0, 15),
+      } : {}),
     };
   }
 
@@ -1121,8 +1186,9 @@ async function executeTool(
     const targetDate = normalizeDateYmd(args.tanggal) || getTodayWibDate();
 
     const dmyTarget = targetDate.split('-').reverse().join('/');
-    const [petugasRes, logsRes, teamCfg, visitRes, woRes, custActRes] = await Promise.all([
+    const [petugasRes, petugasTelegramRes, logsRes, teamCfg, visitRes, woRes, custActRes] = await Promise.all([
       opsDb.from('list_petugas').select('nik,full_name,nick_name,role,area_kerja,sektor,kontak_hp,email,akun_ikr,partner_ikr_id,status').order('full_name', { ascending: true }).limit(200),
+      opsDb.from('petugas').select('id,nama,username,stasiun,jabatan,status,akun_ikr').order('nama', { ascending: true }).limit(200),
       opsDb.from('activity_logs').select('created_at,module,action,description,user_name,username,role').order('created_at', { ascending: false }).limit(20),
       loadTeamConfigAndStations(opsDb),
       opsDb.from('log_visit').select('timestamp,id_pelanggan,stasiun,status_visit,petugas').order('timestamp', { ascending: false }).limit(250),
@@ -1237,13 +1303,460 @@ async function executeTool(
       return matchSek && matchSt && matchQ;
     });
 
+    const filteredPetugasTelegram = (petugasTelegramRes.data || []).filter((p: any) => {
+      const pSek = String(teamCfg.resolveStationSektor(p.stasiun) || '').toLowerCase();
+      const matchSek = !sektor || pSek.includes(sektor);
+      const matchSt = !stasiun || normalizeStation(p.stasiun).toLowerCase().includes(stasiun);
+      const matchQ = !search || `${p.nama || ''} ${p.username || ''} ${p.jabatan || ''} ${p.akun_ikr || ''} ${p.stasiun || ''}`.toLowerCase().includes(search);
+      return matchSek && matchSt && matchQ;
+    });
+
     return {
       tanggal_acuan_performa: targetDate,
       monitoring_tim_updated_at: teamCfg.updatedAt,
       struktur_monitoring_tim: strukturSektor,
       total_petugas_master: filteredPetugas.length,
       daftar_petugas: filteredPetugas.slice(0, 50),
+      total_petugas_telegram: filteredPetugasTelegram.length,
+      daftar_petugas_telegram: filteredPetugasTelegram.slice(0, 50),
       aktivitas_terbaru: logsRes.data || [],
+    };
+  }
+
+  if (name === 'cek_preregister_leads') {
+    const query = String(args.query || '').trim().toLowerCase();
+    const wilayah = String(args.wilayah || '').trim().toLowerCase();
+    const statusFilter = String(args.status || '').trim().toLowerCase();
+    const limit = Math.min(Math.max(Number(args.limit) || 25, 1), 50);
+
+    const rows = await fetchAllRows(
+      opsDb,
+      'pre_register_leads',
+      'id,nama_mitra,nama,no_hp,alamat,kelurahan_desa,kecamatan,kab_kota,latitude,longitude,status_coverage,payment_status,acquisition_channel,referral_code,status,remarks,uploaded_at',
+      'id'
+    );
+
+    const filtered = rows
+      .filter((r: any) => {
+        if (wilayah) {
+          const wText = `${r.kelurahan_desa || ''} ${r.kecamatan || ''} ${r.kab_kota || ''} ${r.alamat || ''}`.toLowerCase();
+          if (!wText.includes(wilayah)) return false;
+        }
+        if (statusFilter) {
+          const sText = `${r.status || ''} ${r.status_coverage || ''} ${r.payment_status || ''}`.toLowerCase();
+          if (!sText.includes(statusFilter)) return false;
+        }
+        if (query) {
+          const qText = `${r.nama || ''} ${r.no_hp || ''} ${r.alamat || ''} ${r.kelurahan_desa || ''} ${r.kecamatan || ''} ${r.kab_kota || ''} ${r.nama_mitra || ''} ${r.referral_code || ''} ${r.remarks || ''}`.toLowerCase();
+          if (!qText.includes(query)) return false;
+        }
+        return true;
+      })
+      .sort((a: any, b: any) => String(b.uploaded_at || '').localeCompare(String(a.uploaded_at || '')));
+
+    const byStatus: Record<string, number> = {};
+    const byCoverage: Record<string, number> = {};
+    const byPayment: Record<string, number> = {};
+    const byKecamatan: Record<string, number> = {};
+    const byMitra: Record<string, number> = {};
+
+    for (const r of filtered) {
+      const st = String(r.status || 'Belum Diproses').trim();
+      const cov = String(r.status_coverage || 'Belum Dicek').trim();
+      const pay = String(r.payment_status || '-').trim();
+      const kec = String(r.kecamatan || r.kab_kota || 'Lainnya').trim();
+      const mitra = String(r.nama_mitra || 'Direct/Lainnya').trim();
+      byStatus[st] = (byStatus[st] || 0) + 1;
+      byCoverage[cov] = (byCoverage[cov] || 0) + 1;
+      byPayment[pay] = (byPayment[pay] || 0) + 1;
+      byKecamatan[kec] = (byKecamatan[kec] || 0) + 1;
+      byMitra[mitra] = (byMitra[mitra] || 0) + 1;
+    }
+
+    return {
+      total_leads_database: rows.length,
+      total_cocok_filter: filtered.length,
+      breakdown_status: byStatus,
+      breakdown_coverage: byCoverage,
+      breakdown_payment: byPayment,
+      top_kecamatan: Object.entries(byKecamatan).sort((a, b) => b[1] - a[1]).slice(0, 12),
+      top_mitra: Object.entries(byMitra).sort((a, b) => b[1] - a[1]).slice(0, 10),
+      daftar_leads: filtered.slice(0, limit),
+    };
+  }
+
+  if (name === 'cek_lokasi_tim') {
+    const search = String(args.search || '').trim().toLowerCase();
+    const stasiun = String(args.stasiun || '').trim().toLowerCase();
+    const sektor = String(args.sektor || '').trim().toLowerCase().replace(/^sektor\s+/, '');
+    const hanyaHariIni = Boolean(args.hanya_hari_ini);
+    const targetLat = args.latitude !== undefined && args.latitude !== null ? Number(args.latitude) : null;
+    const targetLon = args.longitude !== undefined && args.longitude !== null ? Number(args.longitude) : null;
+    const hasTargetCoord = targetLat !== null && targetLon !== null && !isNaN(targetLat) && !isNaN(targetLon);
+    const todayWib = getTodayWibDate();
+
+    const [locRes, teamCfg] = await Promise.all([
+      opsDb.from('teknisi_locations').select('id,petugas_id,nama_petugas,nick_name,role,stasiun,latitude,longitude,accuracy,battery_level,is_charging,recorded_at,waktu_wib').order('recorded_at', { ascending: false }).limit(500),
+      loadTeamConfigAndStations(opsDb),
+    ]);
+
+    if (locRes.error) return { error: locRes.error.message };
+
+    // Deduplikasi ke titik GPS terbaru per petugas
+    const latestMap = new Map<string, any>();
+    for (const row of locRes.data || []) {
+      const key = String(row.petugas_id || row.nama_petugas || row.id).trim().toLowerCase();
+      if (!latestMap.has(key)) {
+        const cleanSt = normalizeStation(row.stasiun);
+        const sek = teamCfg.resolveStationSektor(cleanSt);
+        const recYmd = normalizeDateYmd(row.recorded_at);
+        const lat = Number(row.latitude);
+        const lon = Number(row.longitude);
+        const distM = hasTargetCoord && !isNaN(lat) && !isNaN(lon) ? haversineMeters(targetLat!, targetLon!, lat, lon) : null;
+        latestMap.set(key, {
+          nama_petugas: row.nama_petugas,
+          nick_name: row.nick_name,
+          role: row.role,
+          stasiun: cleanSt,
+          sektor: sek,
+          latitude: lat,
+          longitude: lon,
+          waktu_wib: row.waktu_wib || row.recorded_at,
+          tanggal_wib: recYmd,
+          update_hari_ini: recYmd === todayWib,
+          battery_level: row.battery_level,
+          is_charging: row.is_charging,
+          ...(distM !== null ? { jarak_meter: distM, jarak_km: Number((distM / 1000).toFixed(2)) } : {}),
+        });
+      }
+    }
+
+    let list = Array.from(latestMap.values()).filter((p: any) => {
+      if (hanyaHariIni && !p.update_hari_ini) return false;
+      if (sektor && !String(p.sektor || '').toLowerCase().includes(sektor)) return false;
+      if (stasiun && !String(p.stasiun || '').toLowerCase().includes(stasiun)) return false;
+      if (search) {
+        const txt = `${p.nama_petugas || ''} ${p.nick_name || ''} ${p.role || ''} ${p.stasiun || ''} ${p.sektor || ''}`.toLowerCase();
+        if (!txt.includes(search)) return false;
+      }
+      return true;
+    });
+
+    if (hasTargetCoord) {
+      list.sort((a: any, b: any) => (a.jarak_meter ?? 99999999) - (b.jarak_meter ?? 99999999));
+    }
+
+    return {
+      tanggal_acuan_wib: todayWib,
+      ringkasan: {
+        total_petugas_terpantau: list.length,
+        update_hari_ini: list.filter((x: any) => x.update_hari_ini).length,
+        baterai_rendah_dibawah_20: list.filter((x: any) => x.battery_level !== null && x.battery_level !== undefined && Number(x.battery_level) < 20).length,
+      },
+      lokasi_terakhir: list.slice(0, 35),
+    };
+  }
+
+  if (name === 'cek_coverage_terdekat') {
+    const lat = Number(args.latitude);
+    const lon = Number(args.longitude);
+    if (isNaN(lat) || isNaN(lon)) {
+      return { error: 'Koordinat latitude dan longitude wajib berupa angka valid (mis. -7.0199, 110.4647).' };
+    }
+    const radiusMeter = Math.min(Math.max(Number(args.radius_meter) || 500, 50), 5000);
+    const hanyaTersedia = Boolean(args.hanya_tersedia);
+    const limit = Math.min(Math.max(Number(args.limit) || 8, 1), 20);
+
+    const odpRows = await fetchAllRows(
+      opsDb,
+      'odp',
+      'id,kode_odp,kode_odc,stasiun,tahap_pembangunan,kapasitas,port_terpakai,latitude,longitude',
+      'id'
+    );
+
+    const withDist: any[] = [];
+    for (const o of odpRows) {
+      const oLat = Number(o.latitude);
+      const oLon = Number(o.longitude);
+      if (!oLat || !oLon || isNaN(oLat) || isNaN(oLon)) continue;
+      const cap = Number(o.kapasitas) || 8;
+      const used = Number(o.port_terpakai) || 0;
+      const free = Math.max(0, cap - used);
+      if (hanyaTersedia && free <= 0) continue;
+      const dist = haversineMeters(lat, lon, oLat, oLon);
+      withDist.push({
+        kode_odp: o.kode_odp,
+        kode_odc: o.kode_odc,
+        stasiun: normalizeStation(o.stasiun),
+        tahap_pembangunan: o.tahap_pembangunan,
+        kapasitas: cap,
+        port_terpakai: used,
+        sisa_port: free,
+        jarak_meter: dist,
+        latitude: oLat,
+        longitude: oLon,
+      });
+    }
+
+    withDist.sort((a, b) => a.jarak_meter - b.jarak_meter);
+    const nearest = withDist.slice(0, limit);
+    const withinRadius = withDist.filter((o) => o.jarak_meter <= radiusMeter);
+    const best = nearest[0] || null;
+    const bestAvailable = withDist.find((o) => o.sisa_port > 0) || null;
+
+    let statusKelayakan = 'DI LUAR JANGKAUAN STANDAR (>350m)';
+    if (bestAvailable && bestAvailable.jarak_meter <= 200) {
+      statusKelayakan = 'TERCOVER & PORT TERSEDIA (<=200m)';
+    } else if (bestAvailable && bestAvailable.jarak_meter <= 350) {
+      statusKelayakan = 'TERCOVER PRECON PANJANG (201-350m)';
+    } else if (best && best.jarak_meter <= 250 && best.sisa_port === 0) {
+      statusKelayakan = 'DALAM JANGKAUAN TAPI ODP TERDEKAT PENUH (PERLU CEK ODP SEKITAR / EXPAND)';
+    }
+
+    return {
+      koordinat_dicek: { latitude: lat, longitude: lon },
+      radius_meter: radiusMeter,
+      status_kelayakan: statusKelayakan,
+      jumlah_odp_dalam_radius: withinRadius.length,
+      jumlah_odp_tersedia_dalam_radius: withinRadius.filter((o) => o.sisa_port > 0).length,
+      odp_terdekat: nearest,
+    };
+  }
+
+  if (name === 'cek_billing_dan_bast') {
+    const mode = String(args.mode || 'all').toLowerCase();
+    const stasiunFilter = String(args.stasiun || '').trim().toLowerCase();
+    const sektorFilter = String(args.sektor || '').trim().toLowerCase().replace(/^sektor\s+/, '');
+    const minTelat = Math.max(Number(args.min_telat_hari) || 1, 1);
+    const jatuhTempoHari = Math.min(Math.max(Number(args.jatuh_tempo_dalam_hari) || 7, 1), 30);
+    const todayWib = getTodayWibDate();
+    const futureObj = new Date(`${todayWib}T12:00:00+07:00`);
+    futureObj.setDate(futureObj.getDate() + jatuhTempoHari);
+    const futureYmd = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(futureObj);
+
+    const [teamCfg, pelangganRows] = await Promise.all([
+      loadTeamConfigAndStations(opsDb),
+      fetchAllRows(
+        opsDb,
+        'data_pelanggan',
+        'id_pelanggan,nama_pelanggan,nomor_hp,stasiun,status_aktivasi,status_ikr,tgl_aktivasi,tanggal_berakhir,telat_bayar_hari,nama_paket,harga_paket,kecepatan_paket,status_pembayaran',
+        'id_pelanggan'
+      ),
+    ]);
+
+    const matchScope = (rawSt: string) => {
+      const clean = normalizeStation(rawSt);
+      if (sektorFilter && !teamCfg.resolveStationSektor(clean).toLowerCase().includes(sektorFilter)) return false;
+      if (stasiunFilter && !clean.toLowerCase().includes(stasiunFilter)) return false;
+      return true;
+    };
+
+    const result: Record<string, any> = { tanggal_acuan_wib: todayWib };
+
+    if (mode === 'all' || mode === 'billing') {
+      const paketMap: Record<string, { paket: string; jumlah_aktif: number; estimasi_omzet: number }> = {};
+      const statusBayarMap: Record<string, number> = {};
+      const telatList: any[] = [];
+      const jatuhTempoList: any[] = [];
+      let totalAktifBilling = 0;
+      let estimasiOmzetAktif = 0;
+
+      for (const p of pelangganRows) {
+        if (!matchScope(p.stasiun)) continue;
+        const g = classifyGlobalStatus(p);
+        const st = normalizeStation(p.stasiun);
+        const harga = Number(String(p.harga_paket || '0').replace(/[^\d.]/g, '')) || 0;
+        const paket = String(p.nama_paket || p.kecepatan_paket || 'Tidak tercatat').trim();
+        const telat = Number(p.telat_bayar_hari) || 0;
+        const expYmd = normalizeDateYmd(p.tanggal_berakhir);
+        const paySt = String(p.status_pembayaran || '').trim();
+
+        if (paySt && (g === 'AKTIF' || g === 'SUSPEND')) {
+          statusBayarMap[paySt] = (statusBayarMap[paySt] || 0) + 1;
+        }
+        if (g === 'AKTIF') {
+          totalAktifBilling++;
+          estimasiOmzetAktif += harga;
+          if (!paketMap[paket]) paketMap[paket] = { paket, jumlah_aktif: 0, estimasi_omzet: 0 };
+          paketMap[paket].jumlah_aktif++;
+          paketMap[paket].estimasi_omzet += harga;
+
+          if (expYmd && expYmd >= todayWib && expYmd <= futureYmd) {
+            jatuhTempoList.push({
+              id_pelanggan: p.id_pelanggan,
+              nama_pelanggan: p.nama_pelanggan,
+              stasiun: st,
+              tanggal_berakhir: expYmd,
+              nama_paket: paket,
+              harga_paket: harga,
+            });
+          }
+        }
+        if ((g === 'AKTIF' || g === 'SUSPEND') && telat >= minTelat) {
+          telatList.push({
+            id_pelanggan: p.id_pelanggan,
+            nama_pelanggan: p.nama_pelanggan,
+            stasiun: st,
+            status: g,
+            telat_bayar_hari: telat,
+            tanggal_berakhir: expYmd || '-',
+            nama_paket: paket,
+          });
+        }
+      }
+
+      telatList.sort((a, b) => b.telat_bayar_hari - a.telat_bayar_hari);
+      jatuhTempoList.sort((a, b) => a.tanggal_berakhir.localeCompare(b.tanggal_berakhir));
+
+      result.billing = {
+        total_pelanggan_aktif: totalAktifBilling,
+        estimasi_omzet_bulanan_aktif: Math.round(estimasiOmzetAktif),
+        arpu_rata_rata: totalAktifBilling > 0 ? Math.round(estimasiOmzetAktif / totalAktifBilling) : 0,
+        distribusi_paket: Object.values(paketMap).sort((a, b) => b.jumlah_aktif - a.jumlah_aktif).slice(0, 12),
+        breakdown_status_pembayaran: statusBayarMap,
+        total_telat_bayar: telatList.length,
+        sampel_telat_bayar_terlama: telatList.slice(0, 20),
+        total_jatuh_tempo_dalam_n_hari: jatuhTempoList.length,
+        rentang_jatuh_tempo: `${todayWib} s/d ${futureYmd}`,
+        sampel_segera_jatuh_tempo: jatuhTempoList.slice(0, 20),
+      };
+    }
+
+    if (mode === 'all' || mode === 'bast') {
+      const headers = { Authorization: starliteToken, Accept: 'application/json' };
+      const [reg1, reg2, reg3, fas1] = await Promise.allSettled([
+        fetch(`${STARLITE_BASE}/customer/active?page=1&page_size=10&sort_order=DESC`, { headers, signal: AbortSignal.timeout(9000) }).then((r) => r.json()),
+        fetch(`${STARLITE_BASE}/customer/active?page=2&page_size=10&sort_order=DESC`, { headers, signal: AbortSignal.timeout(9000) }).then((r) => r.json()),
+        fetch(`${STARLITE_BASE}/customer/active?page=3&page_size=10&sort_order=DESC`, { headers, signal: AbortSignal.timeout(9000) }).then((r) => r.json()),
+        fetch(`${STARLITE_BASE}/fasum/active?page=1&page_size=10&sort_order=DESC`, { headers, signal: AbortSignal.timeout(9000) }).then((r) => r.json()),
+      ]);
+
+      const rawAll = [
+        ...(reg1.status === 'fulfilled' ? (reg1.value?.data || []).map((x: any) => ({ ...x, _fasum: false })) : []),
+        ...(reg2.status === 'fulfilled' ? (reg2.value?.data || []).map((x: any) => ({ ...x, _fasum: false })) : []),
+        ...(reg3.status === 'fulfilled' ? (reg3.value?.data || []).map((x: any) => ({ ...x, _fasum: false })) : []),
+        ...(fas1.status === 'fulfilled' ? (fas1.value?.data || []).map((x: any) => ({ ...x, _fasum: true })) : []),
+      ];
+
+      const bastMap = new Map<string, any>();
+      for (const c of rawAll) {
+        const rawId = c?.customer_id && typeof c.customer_id === 'object' ? c.customer_id.customer_id : (c?.customer_id || c?.id);
+        const idPel = String(rawId || '').trim();
+        if (!idPel || bastMap.has(idPel)) continue;
+
+        const ikrDoneAt = c.request_ikr_id?.done_at;
+        if (ikrDoneAt && normalizeDateYmd(ikrDoneAt) !== todayWib) continue;
+
+        const ikrTask = c.submit_request_ikr_id?.task;
+        const ikrUpd = c.submit_request_ikr_id?.updated_at;
+        const createdAt = c.created_ats || c.created_at;
+
+        const isToday =
+          (ikrDoneAt && normalizeDateYmd(ikrDoneAt) === todayWib) ||
+          (ikrTask === 'installation' && normalizeDateYmd(ikrUpd) === todayWib) ||
+          normalizeDateYmd(createdAt) === todayWib;
+
+        if (!isToday) continue;
+
+        const stRaw = c.customer_id?.sales_partner_id?.name || c.sales_partner_id?.name || c.sales_id?.sales_partner_id?.name || '';
+        const st = normalizeStation(stRaw);
+        if (!matchScope(st)) continue;
+
+        bastMap.set(idPel, {
+          id_pelanggan: idPel,
+          nama: c.name || c.customer_id?.name || '-',
+          stasiun: st,
+          sektor: teamCfg.resolveStationSektor(st),
+          tipe: c._fasum ? 'Fasum' : 'Reguler',
+        });
+      }
+
+      const bastTodayList = Array.from(bastMap.values());
+      const opsActTodayIds = new Set<string>();
+      for (const p of pelangganRows) {
+        if (!matchScope(p.stasiun)) continue;
+        const g = classifyGlobalStatus(p);
+        if ((g === 'AKTIF' || g === 'SUSPEND' || g === 'READY TO DISMANTLE' || g === 'DISMANTLED') && normalizeDateYmd(p.tgl_aktivasi) === todayWib) {
+          opsActTodayIds.add(String(p.id_pelanggan || '').trim().toUpperCase());
+        }
+      }
+
+      const bastBelumDiOps = bastTodayList.filter((b) => !opsActTodayIds.has(b.id_pelanggan.toUpperCase()));
+      const opsBelumDiBastCount = Math.max(0, opsActTodayIds.size - (bastTodayList.length - bastBelumDiOps.length));
+
+      result.bast_partner_hari_ini = {
+        total_bast_partner: bastTodayList.length,
+        reguler: bastTodayList.filter((b) => b.tipe === 'Reguler').length,
+        fasum: bastTodayList.filter((b) => b.tipe === 'Fasum').length,
+        total_aktivasi_opstracker_hari_ini: opsActTodayIds.size,
+        bast_belum_masuk_opstracker: bastBelumDiOps.length,
+        aktivasi_opstracker_belum_bast: opsBelumDiBastCount,
+        daftar_bast_hari_ini: bastTodayList.slice(0, 25),
+      };
+    }
+
+    return result;
+  }
+
+  if (name === 'cek_audit_aktivitas') {
+    const moduleFilter = String(args.module || '').trim();
+    const userFilter = String(args.username || '').trim();
+    const actionFilter = String(args.action || '').trim();
+    const queryFilter = String(args.query || '').trim().toLowerCase();
+    const startDate = normalizeDateYmd(args.tanggal_mulai) || normalizeDateYmd(args.tanggal) || '';
+    const endDate = normalizeDateYmd(args.tanggal_selesai) || startDate;
+    const includeUsers = Boolean(args.include_users);
+    const limit = Math.min(Math.max(Number(args.limit) || 25, 1), 50);
+
+    let req = opsDb
+      .from('activity_logs')
+      .select('created_at,username,user_name,role,sektor,module,action,description')
+      .order('created_at', { ascending: false })
+      .limit(300);
+
+    if (moduleFilter) req = req.ilike('module', `%${moduleFilter}%`);
+    if (userFilter) req = req.or(`username.ilike.%${userFilter}%,user_name.ilike.%${userFilter}%`);
+    if (actionFilter) req = req.ilike('action', `%${actionFilter}%`);
+
+    const [logsRes, usersRes] = await Promise.all([
+      req,
+      includeUsers
+        ? opsDb.from('users').select('username,name,role,sektor,stasiun,status,created_at').order('name', { ascending: true }).limit(100)
+        : Promise.resolve({ data: null }),
+    ]);
+
+    if (logsRes.error) return { error: logsRes.error.message };
+
+    const filtered = (logsRes.data || [])
+      .map((l: any) => ({
+        ...l,
+        tanggal_wib: normalizeDateYmd(l.created_at),
+      }))
+      .filter((l: any) => {
+        if (startDate && l.tanggal_wib < startDate) return false;
+        if (endDate && l.tanggal_wib > endDate) return false;
+        if (queryFilter) {
+          const txt = `${l.description || ''} ${l.module || ''} ${l.action || ''} ${l.user_name || ''} ${l.username || ''}`.toLowerCase();
+          if (!txt.includes(queryFilter)) return false;
+        }
+        return true;
+      });
+
+    const byModule: Record<string, number> = {};
+    const byUser: Record<string, number> = {};
+    for (const l of filtered) {
+      const m = String(l.module || 'Lainnya');
+      const u = String(l.user_name || l.username || 'Sistem');
+      byModule[m] = (byModule[m] || 0) + 1;
+      byUser[u] = (byUser[u] || 0) + 1;
+    }
+
+    return {
+      total_log_cocok: filtered.length,
+      breakdown_modul: byModule,
+      breakdown_user: byUser,
+      daftar_aktivitas: filtered.slice(0, limit),
+      ...(includeUsers ? { daftar_user_opstracker: usersRes.data || [] } : {}),
     };
   }
 
@@ -1377,13 +1890,14 @@ const TOOL_DECLARATIONS = [
   },
   {
     name: 'cek_gangguan_dan_gamas',
-    description: 'Cek daftar tiket gangguan (Visit, Rebinding ONT, Ganti ONT), WO Dispatch internal, serta tiket Gangguan Massal (Gamas/OSP) yang sedang aktif dari OpsTracker & API live Starlite. Memisahkan jelas tiket hari ini (WIB) vs backlog open hari sebelumnya.',
+    description: 'Cek daftar tiket gangguan (Visit, Rebinding ONT, Ganti ONT), WO Dispatch internal, tiket Gangguan Massal (Gamas/OSP) aktif live Starlite, serta histori Gamas (log_gamas & rekap_massal: MTTR rata-rata jam, SLA breach, OLT/stasiun paling sering gamas).',
     parameters: {
       type: 'object',
       properties: {
         tanggal: { type: 'string', description: 'Opsional tanggal acuan format YYYY-MM-DD WIB (default hari ini WIB)' },
         stasiun: { type: 'string', description: 'Opsional filter stasiun' },
         include_starlite_live: { type: 'boolean', description: 'True untuk menarik data live Starlite (default true)' },
+        include_histori_gamas: { type: 'boolean', description: 'True untuk menarik histori log_gamas & rekap_massal (default true)' },
       },
     },
   },
@@ -1400,7 +1914,7 @@ const TOOL_DECLARATIONS = [
   },
   {
     name: 'cek_tim_dan_petugas',
-    description: 'Cek struktur live menu Monitoring Tim (pembagian Sektor Timur/Tengah/Barat, SPV Site, TL Provisioning, TL Assurance, cluster stasiun, komposisi tim Provisioning & Assurance beserta anggota teknisi dan performa harian WO/Akt/Vis/Dis/Pnd/Kdl/Out/Prod), master data petugas lapangan (list_petugas), serta log aktivitas terbaru.',
+    description: 'Cek struktur live menu Monitoring Tim (pembagian Sektor Timur/Tengah/Barat, SPV Site, TL Provisioning, TL Assurance, cluster stasiun, komposisi tim Provisioning & Assurance beserta anggota teknisi dan performa harian WO/Akt/Vis/Dis/Pnd/Kdl/Out/Prod), master petugas lapangan (list_petugas & petugas Telegram), serta log aktivitas terbaru.',
     parameters: {
       type: 'object',
       properties: {
@@ -1408,6 +1922,81 @@ const TOOL_DECLARATIONS = [
         stasiun: { type: 'string', description: 'Opsional filter kode atau nama stasiun (mis. WDU, Alastua, BBG, DM)' },
         search: { type: 'string', description: 'Opsional cari nama tim, SPV, TL, teknisi, panggilan, jabatan, NIK, atau akun IKR' },
         tanggal: { type: 'string', description: 'Opsional tanggal performa Monitoring Tim format YYYY-MM-DD WIB (default hari ini WIB)' },
+      },
+    },
+  },
+  {
+    name: 'cek_preregister_leads',
+    description: 'Cek data calon pelanggan / prospek dari menu Pre-Register (tabel pre_register_leads): total leads, breakdown status, status_coverage, payment_status, top kecamatan & mitra, serta daftar leads.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Kata kunci bebas (nama, no HP, alamat, mitra, referral, catatan)' },
+        wilayah: { type: 'string', description: 'Filter kelurahan/desa, kecamatan, atau kab/kota' },
+        status: { type: 'string', description: 'Filter status leads, status_coverage, atau payment_status' },
+        limit: { type: 'integer', description: 'Maksimal baris ditampilkan (default 25, max 50)' },
+      },
+    },
+  },
+  {
+    name: 'cek_lokasi_tim',
+    description: 'Cek posisi GPS terakhir teknisi/petugas lapangan dari menu Pantau Tim (tabel teknisi_locations), status update hari ini, level baterai, serta jarak ke titik koordinat tertentu jika diberikan.',
+    parameters: {
+      type: 'object',
+      properties: {
+        search: { type: 'string', description: 'Cari nama petugas, nick_name, atau role' },
+        sektor: { type: 'string', description: 'Opsional filter sektor: Timur, Tengah, Barat' },
+        stasiun: { type: 'string', description: 'Opsional filter stasiun' },
+        hanya_hari_ini: { type: 'boolean', description: 'True untuk hanya menampilkan petugas yang update GPS hari ini WIB' },
+        latitude: { type: 'number', description: 'Opsional latitude titik target untuk mencari teknisi terdekat' },
+        longitude: { type: 'number', description: 'Opsional longitude titik target untuk mencari teknisi terdekat' },
+      },
+    },
+  },
+  {
+    name: 'cek_coverage_terdekat',
+    description: 'Cek jangkauan ODP Coverage dari koordinat latitude & longitude calon pelanggan/lokasi. Menghitung jarak Haversine (meter) ke ODP terdekat, sisa port tersedia, dan status kelayakan tarik kabel.',
+    parameters: {
+      type: 'object',
+      properties: {
+        latitude: { type: 'number', description: 'Latitude lokasi (mis. -7.019919)' },
+        longitude: { type: 'number', description: 'Longitude lokasi (mis. 110.464719)' },
+        radius_meter: { type: 'integer', description: 'Radius cek dalam meter (default 500, max 5000)' },
+        hanya_tersedia: { type: 'boolean', description: 'True untuk hanya mencari ODP yang masih ada sisa port (>0)' },
+        limit: { type: 'integer', description: 'Jumlah ODP terdekat yang ditampilkan (default 8, max 20)' },
+      },
+      required: ['latitude', 'longitude'],
+    },
+  },
+  {
+    name: 'cek_billing_dan_bast',
+    description: 'Analisa billing pelanggan OpsTracker (distribusi paket, estimasi omzet/ARPU aktif, pelanggan telat bayar, pelanggan segera jatuh tempo) serta cek live BAST Aktivasi Web Partner hari ini dan selisihnya dengan OpsTracker.',
+    parameters: {
+      type: 'object',
+      properties: {
+        mode: { type: 'string', enum: ['all', 'billing', 'bast'], description: 'all (keduanya), billing (paket/jatuh tempo/telat bayar), atau bast (BAST partner hari ini)' },
+        sektor: { type: 'string', description: 'Opsional filter sektor: Timur, Tengah, Barat' },
+        stasiun: { type: 'string', description: 'Opsional filter stasiun' },
+        min_telat_hari: { type: 'integer', description: 'Minimal hari telat bayar (default 1)' },
+        jatuh_tempo_dalam_hari: { type: 'integer', description: 'Rentang hari ke depan untuk cek jatuh tempo (default 7, max 30)' },
+      },
+    },
+  },
+  {
+    name: 'cek_audit_aktivitas',
+    description: 'Cari dan filter riwayat aktivitas pengguna di OpsTracker (activity_logs) berdasarkan modul, username/nama user, aksi, kata kunci deskripsi, atau rentang tanggal, serta opsional melihat daftar akun user OpsTracker (tanpa password).',
+    parameters: {
+      type: 'object',
+      properties: {
+        module: { type: 'string', description: 'Opsional filter modul (mis. Monitoring Tim, Data Pelanggan, Data Okupansi, Data Work Order)' },
+        username: { type: 'string', description: 'Opsional filter username atau nama user' },
+        action: { type: 'string', description: 'Opsional filter kode aksi' },
+        query: { type: 'string', description: 'Opsional kata kunci di deskripsi log (mis. ID pelanggan, kode ODP, nomor PO)' },
+        tanggal: { type: 'string', description: 'Opsional 1 tanggal format YYYY-MM-DD WIB' },
+        tanggal_mulai: { type: 'string', description: 'Opsional awal rentang tanggal YYYY-MM-DD' },
+        tanggal_selesai: { type: 'string', description: 'Opsional akhir rentang tanggal YYYY-MM-DD' },
+        include_users: { type: 'boolean', description: 'True jika user juga menanyakan daftar akun user OpsTracker & role-nya' },
+        limit: { type: 'integer', description: 'Maksimal baris log ditampilkan (default 25, max 50)' },
       },
     },
   },
@@ -1510,6 +2099,7 @@ Deno.serve(async (req) => {
       name: String(body.user?.name || '').trim(),
       role: String(body.user?.role || '').trim(),
       activeTab: String(body.activeTab || '').trim(),
+      pageContext: body.pageContext && typeof body.pageContext === 'object' ? body.pageContext : null,
     };
 
     if (!message) {
@@ -1605,6 +2195,14 @@ KAMUS & LOGIKA RESMI OPSTRACKER (WAJIB 1 SUARA DENGAN UI WEB):
   - Tiket Gamas (\`/osp-ticket\`): status \`done\`, \`validated\`, \`cancel/canceled\`, \`closed\` sudah tutup; tiket aktif dibagi **Urgent Lapangan** vs **Menunggu Validasi** (\`waiting_validation\` atau visit \`finish\`).
 - **Penamaan Stasiun & ODP:** Hapus prefix \`ST-\`, seragamkan \`Tawang\` menjadi \`Semarang Tawang\`. Kapasitas ODP standar 8 port; sisa port = \`kapasitas - port_terpakai\`.
 - **Struktur Menu Monitoring Tim & Sektor (Akses Live Penuh):** Kamu sudah memiliki akses langsung ke konfigurasi live menu **Monitoring Tim** (pembagian **Sektor Timur, Tengah, Barat**, **SPV Site**, **TL Provisioning**, **TL Assurance**, daftar stasiun tiap sektor, plotting tim Provisioning/Assurance, anggota teknisi, serta performa harian & rata-rata aktivasi harian per sektor). Jangan pernah meminta user menyebutkan ulang daftar stasiun per sektor karena data live sudah selalu tersedia di konteks dan pencarian database.
+- **Modul Lengkap OpsTracker yang Dapat Kamu Akses:**
+  - **Pre-Register Leads** (\`pre_register_leads\`): prospek calon pelanggan, status coverage, & sebaran kecamatan/mitra.
+  - **Pantau Tim / GPS Lapangan** (\`teknisi_locations\`): lokasi terakhir teknisi, status update hari ini, baterai, & pencarian teknisi terdekat dari koordinat.
+  - **Cek Coverage ODP by Koordinat**: jika user mengirim angka koordinat (mis. \`-7.0199, 110.4647\`), langsung panggil \`cek_coverage_terdekat\` untuk menampilkan ODP terdekat, jarak (meter), sisa port, dan status kelayakan.
+  - **Histori Gamas & MTTR** (\`log_gamas\` & \`rekap_massal\`): analisa OLT/stasiun paling sering gamas, durasi rata-rata perbaikan, dan SLA breach.
+  - **Billing, Paket, Jatuh Tempo, & BAST Partner Hari Ini**: distribusi paket, estimasi omzet/ARPU, pelanggan telat bayar/jatuh tempo, dan sinkronisasi BAST Web Partner hari ini.
+  - **Audit Aktivitas & Daftar User**: melacak siapa yang mengubah data tertentu di OpsTracker berdasarkan modul/user/tanggal (jangan pernah menampilkan password).
+  - **Briefing Operasional Harian**: jika user meminta *"briefing hari ini"* atau *"ringkasan lengkap hari ini"*, rangkum padat dalam 1 tampilan: Aktivasi & Registrasi hari ini per 3 Sektor, status Gamas urgent & Visit open, BAST Partner hari ini, ODP kritis, dan jumlah tim aktif GPS.
 5. **Memori Organisasi yang Terus Belajar (Auto-Save Selektif & Anti-Duplikat)**:
    - Panggil \`simpan_memori_operasional\` setiap kali:
      1) User secara eksplisit meminta mengingat/mencatat aturan atau pelajaran dari percakapan (mis. "ingat itu", "catat pelajaran ini", "simpan aturan ini"), ATAU
@@ -1616,7 +2214,7 @@ KAMUS & LOGIKA RESMI OPSTRACKER (WAJIB 1 SUARA DENGAN UI WEB):
 
 KONTEKS PENGGUNA SAAT INI:
 - Nama: ${userContext.name || userContext.username || 'Tim Desnarum'} (Username: @${userContext.username || 'user'}, Role: ${userContext.role || 'User'})
-- Halaman OpsTracker yang sedang dibuka: ${userContext.activeTab || '-'}
+- Halaman OpsTracker yang sedang dibuka: ${userContext.activeTab || '-'}${userContext.pageContext ? `\n- Detail Konteks Layar Aktif: ${JSON.stringify(userContext.pageContext)}` : ''}
 
 ${snapshotText}
 ${prefetchedCustomerText}
