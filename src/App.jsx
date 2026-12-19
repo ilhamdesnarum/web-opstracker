@@ -267,6 +267,25 @@ function App({ currentUser: propCurrentUser, onLogout }) {
   // Status apakah masih ada tiket gamas yang butuh penanganan di lapangan (merah), atau semuanya sudah Selesai WO / Menunggu Validasi (hijau)
   const [hasUrgentGamas, setHasUrgentGamas] = useState(false);
 
+  // Hitung jumlah registrasi petugas berstatus Pending (khusus Admin) untuk badge sidebar Monitoring Tim & tombol Kelola Petugas
+  const [pendingPetugasCount, setPendingPetugasCount] = useState(0);
+
+  const refreshPendingPetugasCount = useCallback(async () => {
+    if (userRole !== 'admin') {
+      setPendingPetugasCount(0);
+      return;
+    }
+    try {
+      const { count, error } = await supabase
+        .from('list_petugas')
+        .select('id', { count: 'exact', head: true })
+        .ilike('status', 'pending');
+      if (!error && typeof count === 'number') {
+        setPendingPetugasCount(count);
+      }
+    } catch (_e) { }
+  }, [userRole]);
+
   const refreshOpenPartnerVisits = () => {
     fetchOpenPartnerVisits().then(res => {
       if (res && res.success && typeof res.count === 'number') {
@@ -341,6 +360,15 @@ function App({ currentUser: propCurrentUser, onLogout }) {
       console.warn('[AUTO SYNC ONT] Gagal sinkronisasi histori penggantian ONT:', err?.message || err);
     }
   }, []);
+
+  useEffect(() => {
+    refreshPendingPetugasCount();
+    if (userRole !== 'admin') return;
+    const intervalPendingPetugas = setInterval(() => {
+      if (!document.hidden) refreshPendingPetugasCount();
+    }, 60000);
+    return () => clearInterval(intervalPendingPetugas);
+  }, [userRole, refreshPendingPetugasCount]);
 
   useEffect(() => {
     let isMounted = true;
@@ -1740,6 +1768,13 @@ function App({ currentUser: propCurrentUser, onLogout }) {
                       <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500"></span>
                     </span>
                   )}
+                  {/* Dot saat sidebar collapsed jika ada registrasi petugas Pending (khusus Admin) */}
+                  {!isSidebarOpen && item.id === 'team' && userRole === 'admin' && pendingPetugasCount > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 flex h-2.5 w-2.5">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500"></span>
+                    </span>
+                  )}
                 </div>
 
                 <span className={`ml-3 text-sm whitespace-nowrap ${!isSidebarOpen && 'lg:hidden'}`}>
@@ -1771,6 +1806,16 @@ function App({ currentUser: propCurrentUser, onLogout }) {
                   >
                     <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
                     <span>{openPartnerVisitCount}</span>
+                  </span>
+                )}
+                {/* Badge Registrasi Petugas Pending saat sidebar terbuka (khusus Admin) */}
+                {isSidebarOpen && item.id === 'team' && userRole === 'admin' && pendingPetugasCount > 0 && (
+                  <span
+                    className="ml-auto flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-white"
+                    title={`${pendingPetugasCount} Registrasi Petugas Menunggu Persetujuan`}
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
+                    <span>{pendingPetugasCount}</span>
                   </span>
                 )}
               </button>
@@ -2167,6 +2212,8 @@ function App({ currentUser: propCurrentUser, onLogout }) {
                   onRefreshSilent={fetchDataSilent}
                   currentUser={currentUser}
                   userRole={userRole}
+                  pendingPetugasCount={pendingPetugasCount}
+                  onPendingPetugasCountChange={setPendingPetugasCount}
                 />
               </div>
             )}

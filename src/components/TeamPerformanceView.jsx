@@ -112,7 +112,9 @@ export default function TeamPerformanceView({
   onRefresh,
   onRefreshSilent,
   currentUser = null,
-  userRole = ''
+  userRole = '',
+  pendingPetugasCount: externalPendingPetugasCount = null,
+  onPendingPetugasCountChange = null
 }) {
   // Deteksi role admin (dari prop userRole, currentUser, atau fallback ke otas_user di localStorage)
   const isAdmin = useMemo(() => {
@@ -142,6 +144,39 @@ export default function TeamPerformanceView({
   const [isCapturing, setIsCapturing] = useState(false);
   const [isPantauTimOpen, setIsPantauTimOpen] = useState(false);
   const [isManagePetugasOpen, setIsManagePetugasOpen] = useState(false);
+  const [localPendingPetugasCount, setLocalPendingPetugasCount] = useState(0);
+  const pendingPetugasCount = typeof externalPendingPetugasCount === 'number'
+    ? externalPendingPetugasCount
+    : localPendingPetugasCount;
+
+  const updatePendingCount = useCallback((nextCount) => {
+    setLocalPendingPetugasCount(nextCount);
+    if (typeof onPendingPetugasCountChange === 'function') {
+      onPendingPetugasCountChange(nextCount);
+    }
+  }, [onPendingPetugasCountChange]);
+
+  const fetchPendingPetugasCount = useCallback(async () => {
+    if (!isAdmin) {
+      updatePendingCount(0);
+      return;
+    }
+    try {
+      const { count, error } = await supabase
+        .from('list_petugas')
+        .select('id', { count: 'exact', head: true })
+        .ilike('status', 'pending');
+      if (!error && typeof count === 'number') {
+        updatePendingCount(count);
+      }
+    } catch (_e) { }
+  }, [isAdmin, updatePendingCount]);
+
+  useEffect(() => {
+    if (isAdmin) {
+      fetchPendingPetugasCount();
+    }
+  }, [isAdmin, fetchPendingPetugasCount]);
   const [detailModal, setDetailModal] = useState({ isOpen: false, teamData: null, activeTab: 'semua' });
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
 
@@ -2624,10 +2659,10 @@ export default function TeamPerformanceView({
           </div>
         </div>
 
-        {/* Action Buttons */}
-        <div className="flex items-center gap-2 flex-wrap">
-          {/* Tombol Pantau Tim - Hanya dimunculkan untuk Role Admin */}
-          {isAdmin && (
+        {/* Action Buttons - Khusus Role Admin */}
+        {isAdmin && (
+          <div className="flex items-center gap-2 flex-wrap">
+            {/* Tombol Pantau Tim - Khusus Role Admin */}
             <button
               onClick={() => setIsPantauTimOpen(true)}
               className="flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
@@ -2636,28 +2671,34 @@ export default function TeamPerformanceView({
               <Icon name="map-pin" size={14} />
               <span>Pantau Tim</span>
             </button>
-          )}
 
-          {/* Tombol Kelola Petugas */}
-          <button
-            onClick={() => setIsManagePetugasOpen(true)}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-700 hover:bg-slate-800 active:scale-95 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
-            title="Kelola Master Data Petugas & Akun IKR"
-          >
-            <Icon name="user-check" size={14} />
-            <span>Kelola Petugas</span>
-          </button>
+            {/* Tombol Kelola Petugas - Khusus Role Admin */}
+            <button
+              onClick={() => setIsManagePetugasOpen(true)}
+              className="relative flex items-center gap-1.5 px-3.5 py-2 bg-slate-700 hover:bg-slate-800 active:scale-95 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
+              title={pendingPetugasCount > 0 ? `Kelola Master Data Petugas (${pendingPetugasCount} registrasi baru menunggu persetujuan)` : 'Kelola Master Data Petugas & Akun IKR'}
+            >
+              <Icon name="user-check" size={14} />
+              <span>Kelola Petugas</span>
+              {pendingPetugasCount > 0 && (
+                <span className="ml-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold leading-none tabular-nums shadow-2xs">
+                  <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
+                  <span>{pendingPetugasCount}</span>
+                </span>
+              )}
+            </button>
 
-          {/* Tombol Kelola Tim */}
-          <button
-            onClick={handleOpenManageModal}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
-            title="Kelola Team Leader & Plotting Tim"
-          >
-            <Icon name="users" size={14} />
-            <span>Kelola Tim</span>
-          </button>
-        </div>
+            {/* Tombol Kelola Tim - Khusus Role Admin */}
+            <button
+              onClick={handleOpenManageModal}
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
+              title="Kelola Team Leader & Plotting Tim"
+            >
+              <Icon name="users" size={14} />
+              <span>Kelola Tim</span>
+            </button>
+          </div>
+        )}
 
       </div>
 
@@ -3091,8 +3132,8 @@ export default function TeamPerformanceView({
         document.body
       )}
 
-      {/* MODAL KELOLA PLOTTING TIM & TEAM LEADER */}
-      {isManageModalOpen && ReactDOM.createPortal(
+      {/* MODAL KELOLA PLOTTING TIM & TEAM LEADER - Khusus Role Admin */}
+      {isAdmin && isManageModalOpen && ReactDOM.createPortal(
         <div
           className="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-5 bg-slate-950/75 animate-in fade-in"
           onClick={(e) => {
@@ -3714,12 +3755,21 @@ export default function TeamPerformanceView({
         />
       )}
 
-      {/* MODAL KELOLA PETUGAS */}
-      <ManagePetugasModal
-        isOpen={isManagePetugasOpen}
-        onClose={() => setIsManagePetugasOpen(false)}
-        onPetugasUpdated={onRefresh}
-      />
+      {/* MODAL KELOLA PETUGAS - Khusus Role Admin */}
+      {isAdmin && (
+        <ManagePetugasModal
+          isOpen={isManagePetugasOpen}
+          onClose={() => {
+            setIsManagePetugasOpen(false);
+            fetchPendingPetugasCount();
+          }}
+          onPetugasUpdated={() => {
+            fetchPendingPetugasCount();
+            if (typeof onRefresh === 'function') onRefresh();
+          }}
+          onPendingCountChange={updatePendingCount}
+        />
+      )}
 
     </div>
   );
