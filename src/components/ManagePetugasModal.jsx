@@ -56,6 +56,7 @@ export default function ManagePetugasModal({
   const [showForm, setShowForm] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [isProcessingPending, setIsProcessingPending] = useState(false);
   const [formData, setFormData] = useState({
     nik: '',
     full_name: '',
@@ -230,6 +231,7 @@ export default function ManagePetugasModal({
       status: 'Aktif'
     });
     setEditingId(null);
+    setIsProcessingPending(false);
     setShowPassword(false);
     setShowForm(true);
   };
@@ -250,6 +252,35 @@ export default function ManagePetugasModal({
       status: p.status || 'Aktif'
     });
     setEditingId(p.id);
+    setIsProcessingPending(false);
+    setShowPassword(false);
+    setShowForm(true);
+  };
+
+  const handleProcessPending = (p) => {
+    const defaultArea = p.area_kerja || 'Kaliwungu';
+    const isAdminRole = String(p.role || '').trim().toLowerCase() === 'admin';
+    const resolvedArea = isAdminRole ? (p.area_kerja || 'Semua Area') : defaultArea;
+    const resolvedSektor = isAdminRole
+      ? (p.sektor || 'Semua Area')
+      : (p.sektor || STASIUN_SEKTOR_MAP[resolvedArea] || 'Barat');
+
+    setFormData({
+      nik: p.nik || '',
+      full_name: p.full_name || '',
+      nick_name: p.nick_name || '',
+      role: p.role || 'Teknisi Provisioning',
+      area_kerja: resolvedArea,
+      sektor: resolvedSektor,
+      kontak_hp: p.kontak_hp || '',
+      email: p.email || '',
+      akun_ikr: p.akun_ikr || '',
+      partner_ikr_id: p.partner_ikr_id || '',
+      password: p.password || 'dja123!',
+      status: 'Aktif'
+    });
+    setEditingId(p.id);
+    setIsProcessingPending(true);
     setShowPassword(false);
     setShowForm(true);
   };
@@ -279,7 +310,7 @@ export default function ManagePetugasModal({
         akun_ikr: formData.akun_ikr ? formData.akun_ikr.trim() : null,
         partner_ikr_id: formData.partner_ikr_id ? String(formData.partner_ikr_id).trim() : null,
         password: formData.password ? formData.password.trim() : 'dja123!',
-        status: formData.status || 'Aktif',
+        status: isProcessingPending ? 'Aktif' : (formData.status || 'Aktif'),
         updated_at: new Date().toISOString()
       };
 
@@ -292,12 +323,19 @@ export default function ManagePetugasModal({
           .eq('id', editingId);
 
         if (error) throw error;
-        showToast(`Data petugas ${payload.full_name} berhasil diperbarui!`, 'success');
+        showToast(
+          isProcessingPending
+            ? `Registrasi ${payload.full_name} disetujui dan akun sekarang Aktif!`
+            : `Data petugas ${payload.full_name} berhasil diperbarui!`,
+          'success'
+        );
 
         logActivity({
           module: 'Manajemen Petugas',
-          action: 'UPDATE_PETUGAS',
-          description: `Memperbarui master data petugas ${payload.full_name} (${payload.nick_name})`,
+          action: isProcessingPending ? 'APPROVE_PETUGAS' : 'UPDATE_PETUGAS',
+          description: isProcessingPending
+            ? `Memproses & menyetujui registrasi petugas baru ${payload.full_name} (${payload.nick_name}) menjadi Aktif`
+            : `Memperbarui master data petugas ${payload.full_name} (${payload.nick_name})`,
           metadata: safeLogMeta
         });
       } else {
@@ -318,6 +356,7 @@ export default function ManagePetugasModal({
 
       setShowForm(false);
       setEditingId(null);
+      setIsProcessingPending(false);
       fetchPetugas();
       if (typeof onPetugasUpdated === 'function') onPetugasUpdated();
     } catch (err) {
@@ -328,41 +367,10 @@ export default function ManagePetugasModal({
     }
   };
 
-  const handleApprovePending = async (p) => {
-    try {
-      const { error } = await supabase
-        .from('list_petugas')
-        .update({ status: 'Aktif', updated_at: new Date().toISOString() })
-        .eq('id', p.id);
-
-      if (error) throw error;
-      setPetugasList(prev => {
-        const next = prev.map(item => item.id === p.id ? { ...item, status: 'Aktif' } : item);
-        if (typeof onPendingCountChange === 'function') {
-          onPendingCountChange(next.filter(r => String(r.status || '').trim().toLowerCase() === 'pending').length);
-        }
-        return next;
-      });
-      showToast(`Akun ${p.full_name} disetujui dan sekarang Aktif!`, 'success');
-
-      logActivity({
-        module: 'Manajemen Petugas',
-        action: 'APPROVE_PETUGAS',
-        description: `Menyetujui registrasi petugas baru ${p.full_name} (${p.nick_name || '-'}) menjadi Aktif`,
-        metadata: { id: p.id, full_name: p.full_name, status: 'Aktif' }
-      });
-
-      if (typeof onPetugasUpdated === 'function') onPetugasUpdated();
-    } catch (err) {
-      console.error('Approve pending petugas error:', err);
-      showToast('Gagal menyetujui akun: ' + err.message, 'error');
-    }
-  };
-
   const handleToggleStatus = async (p) => {
     const currentStatus = String(p.status || 'Aktif').trim().toLowerCase();
     if (currentStatus === 'pending') {
-      await handleApprovePending(p);
+      handleProcessPending(p);
       return;
     }
     const newStatus = currentStatus === 'aktif' ? 'Non-Aktif' : 'Aktif';
@@ -575,7 +583,7 @@ export default function ManagePetugasModal({
 
             <button
               type="button"
-              onClick={showForm ? () => setShowForm(false) : handleOpenAdd}
+              onClick={showForm ? () => { setShowForm(false); setIsProcessingPending(false); } : handleOpenAdd}
               className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 ${showForm
                 ? 'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200'
                 : 'bg-blue-600 text-white hover:bg-blue-700 shadow-xs'
@@ -678,7 +686,7 @@ export default function ManagePetugasModal({
                   {pendingCount} registrasi petugas baru menunggu persetujuan
                 </p>
                 <p className="text-[11px] text-amber-800/80 leading-tight mt-0.5">
-                  Akun berstatus Pending otomatis muncul di baris paling atas. Klik Setujui atau Edit data terlebih dahulu sebelum mengaktifkan.
+                  Akun berstatus Pending otomatis muncul di baris paling atas. Klik Proses untuk menyesuaikan data sebelum menyetujui aktivasi.
                 </p>
               </div>
             </div>
@@ -696,12 +704,27 @@ export default function ManagePetugasModal({
           </div>
         )}
 
-        {/* FORM TAMBAH / EDIT PETUGAS */}
+        {/* FORM TAMBAH / EDIT / PROSES REGISTRASI PETUGAS */}
         {showForm && (
-          <form onSubmit={handleSave} className="relative z-40 px-4 sm:px-6 py-4 bg-blue-50/40 border-b border-blue-100 max-h-[45vh] sm:max-h-none overflow-y-auto sm:overflow-visible shrink-0 animate-in slide-in-from-top duration-150">
-            <div className="font-bold text-xs text-blue-900 mb-3 flex items-center gap-1.5">
-              <Icon name={editingId ? "edit" : "plus-circle"} size={15} className="text-blue-600" />
-              <span>{editingId ? `Edit Petugas: ${formData.full_name}` : "Formulir Tambah Petugas Baru"}</span>
+          <form onSubmit={handleSave} className={`relative z-40 px-4 sm:px-6 py-4 border-b max-h-[45vh] sm:max-h-none overflow-y-auto sm:overflow-visible shrink-0 animate-in slide-in-from-top duration-150 ${isProcessingPending ? 'bg-amber-50/45 border-amber-200/80' : 'bg-blue-50/40 border-blue-100'}`}>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className={`font-bold text-xs flex items-center gap-1.5 ${isProcessingPending ? 'text-amber-900' : 'text-blue-900'}`}>
+                  <Icon name={isProcessingPending ? "user-check" : editingId ? "edit" : "plus-circle"} size={15} className={isProcessingPending ? "text-amber-600" : "text-blue-600"} />
+                  <span>
+                    {isProcessingPending
+                      ? `Proses Registrasi: ${formData.full_name}`
+                      : editingId
+                        ? `Edit Petugas: ${formData.full_name}`
+                        : "Formulir Tambah Petugas Baru"}
+                  </span>
+                </div>
+                {isProcessingPending && (
+                  <p className="text-[11px] text-amber-800/85 mt-0.5">
+                    Sesuaikan jabatan, stasiun, sektor, NIK, dan akun IKR di bawah ini lalu klik Simpan &amp; Setujui untuk mengaktifkan akun.
+                  </p>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
@@ -951,15 +974,22 @@ export default function ManagePetugasModal({
               {/* Status */}
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Status Akun</label>
-                <select
-                  value={formData.status}
-                  onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg outline-none focus:border-blue-500 font-semibold cursor-pointer"
-                >
-                  <option value="Aktif">Aktif</option>
-                  <option value="Pending">Pending (Menunggu Persetujuan)</option>
-                  <option value="Non-Aktif">Non-Aktif</option>
-                </select>
+                {isProcessingPending ? (
+                  <div className="w-full px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-700 font-semibold flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+                    <span>Aktif (Saat Disetujui)</span>
+                  </div>
+                ) : (
+                  <select
+                    value={formData.status}
+                    onChange={(e) => setFormData({ ...formData, status: e.target.value })}
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg outline-none focus:border-blue-500 font-semibold cursor-pointer"
+                  >
+                    <option value="Aktif">Aktif</option>
+                    <option value="Pending">Pending (Menunggu Persetujuan)</option>
+                    <option value="Non-Aktif">Non-Aktif</option>
+                  </select>
+                )}
               </div>
 
               {/* NIK Kepegawaian */}
@@ -999,10 +1029,10 @@ export default function ManagePetugasModal({
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 mt-4 pt-3 border-t border-blue-200/60">
+            <div className={`flex justify-end gap-2 mt-4 pt-3 border-t ${isProcessingPending ? 'border-amber-200/70' : 'border-blue-200/60'}`}>
               <button
                 type="button"
-                onClick={() => setShowForm(false)}
+                onClick={() => { setShowForm(false); setIsProcessingPending(false); }}
                 className="px-4 py-2 text-slate-600 hover:bg-slate-200 rounded-xl font-bold text-xs cursor-pointer transition-all"
               >
                 Batal
@@ -1010,10 +1040,24 @@ export default function ManagePetugasModal({
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95 transition-all disabled:opacity-50"
+                className={`px-5 py-2 text-white rounded-xl font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95 transition-all disabled:opacity-50 ${
+                  isProcessingPending
+                    ? 'bg-emerald-600 hover:bg-emerald-700'
+                    : 'bg-blue-600 hover:bg-blue-700'
+                }`}
               >
-                {isSubmitting && <Icon name="refresh-cw" size={13} className="animate-spin" />}
-                <span>{editingId ? "Simpan Perubahan" : "Tambahkan Petugas"}</span>
+                {isSubmitting ? (
+                  <Icon name="refresh-cw" size={13} className="animate-spin" />
+                ) : isProcessingPending ? (
+                  <Icon name="check" size={13} />
+                ) : null}
+                <span>
+                  {isProcessingPending
+                    ? "Simpan & Setujui"
+                    : editingId
+                      ? "Simpan Perubahan"
+                      : "Tambahkan Petugas"}
+                </span>
               </button>
             </div>
           </form>
@@ -1268,7 +1312,7 @@ export default function ManagePetugasModal({
                                 ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
                                 : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
                           }`}
-                          title={isPending ? 'Klik untuk menyetujui dan mengaktifkan akun ini' : 'Klik untuk ubah status aktif / non-aktif'}
+                          title={isPending ? 'Klik untuk memproses & menyetujui registrasi akun ini' : 'Klik untuk ubah status aktif / non-aktif'}
                         >
                           <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isPending ? 'bg-amber-500 animate-pulse' : isActive ? 'bg-emerald-500' : 'bg-rose-500'}`}></span>
                           <span>{isPending ? 'Pending' : isActive ? 'Aktif' : 'Non-Aktif'}</span>
@@ -1278,33 +1322,34 @@ export default function ManagePetugasModal({
                       {/* 7. Aksi */}
                       <td className="py-2.5 pl-2.5 pr-4 sm:pr-6 text-center whitespace-nowrap">
                         <div className="inline-flex items-center justify-center gap-1.5">
-                          {isPending && (
+                          {isPending ? (
                             <button
                               type="button"
-                              onClick={() => handleApprovePending(p)}
-                              className="h-7 px-2 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 flex items-center justify-center gap-1 text-[11px] font-bold transition-colors cursor-pointer shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-                              title="Setujui & Aktifkan Akun"
-                              aria-label={`Setujui akun ${p.full_name || 'petugas'}`}
+                              onClick={() => handleProcessPending(p)}
+                              className="h-7 px-2.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 flex items-center justify-center gap-1 text-[11px] font-bold transition-colors cursor-pointer shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                              title="Proses & Sesuaikan Data Registrasi"
+                              aria-label={`Proses registrasi ${p.full_name || 'petugas'}`}
                             >
-                              <Icon name="check" size={12} />
-                              <span>Setujui</span>
+                              <Icon name="user-check" size={12} />
+                              <span>Proses</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleEdit(p)}
+                              className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                              title="Edit Data Petugas"
+                              aria-label={`Edit data ${p.full_name || 'petugas'}`}
+                            >
+                              <Icon name="edit" size={13} />
                             </button>
                           )}
                           <button
                             type="button"
-                            onClick={() => handleEdit(p)}
-                            className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                            title="Edit Data Petugas"
-                            aria-label={`Edit data ${p.full_name || 'petugas'}`}
-                          >
-                            <Icon name="edit" size={13} />
-                          </button>
-                          <button
-                            type="button"
                             onClick={() => setDeleteTarget(p)}
                             className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
-                            title="Hapus Petugas"
-                            aria-label={`Hapus ${p.full_name || 'petugas'}`}
+                            title={isPending ? "Tolak & Hapus Registrasi" : "Hapus Petugas"}
+                            aria-label={isPending ? `Tolak registrasi ${p.full_name || 'petugas'}` : `Hapus ${p.full_name || 'petugas'}`}
                           >
                             <Icon name="trash-2" size={13} />
                           </button>
