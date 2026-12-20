@@ -350,7 +350,6 @@ async function main() {
           }
 
           const tglAktivasi = extractInitialActivationDate(customer);
-          const officialDoneAt = customer.request_ikr_id?.done_at ? formatKeWIB(customer.request_ikr_id.done_at) : null;
 
           let extractedSales = "";
           if (customer.sales_id && typeof customer.sales_id === 'object' && customer.sales_id.name) {
@@ -397,7 +396,6 @@ async function main() {
             tanggal_registrasi: tglRegistrasi || null,
             tgl_ikr: tglAktivasi || tglRegistrasi || null,
             tgl_aktivasi: tglAktivasi || tglRegistrasi || null,
-            official_done_at: officialDoneAt,
             tanggal_berakhir: tanggalBerakhir || null,
             telat_bayar_hari: telatBayarHari,
             nama_paket: extraInfo.nama_paket,
@@ -462,21 +460,20 @@ async function main() {
                      existingMap.get(row.id_pelanggan.toLowerCase());
           if (ex) {
             // [!] PELANGGAN LAMA:
-            // Jika Starlite API memiliki tanggal resmi `request_ikr_id.done_at` (format YYYY-MM-DD HH:MM:SS WIB),
-            // selalu luruskan tgl_aktivasi & tgl_ikr agar 100% seragam dengan Web Partner (Selesai Pada).
-            // Jika tidak ada done_at resmi, pertahankan tanggal eksisting di database.
+            // Pertahankan tgl_aktivasi & tgl_ikr yang sudah ada di database (JANGAN PERNAH ditimpa!).
+            // Hanya isi jika di database masih kosong/null (backfill aman dari request_ikr_id.done_at).
+            // Pastikan SEMUA key seragam untuk mencegah PGRST102 dari PostgREST:
             const hasExistingAkt = ex.tgl_aktivasi && String(ex.tgl_aktivasi).trim() !== "";
             const hasExistingIkr = ex.tgl_ikr && String(ex.tgl_ikr).trim() !== "";
-            const officialDoneAt = row.official_done_at || null;
-            const safeBackfillDate = officialDoneAt || row.tgl_aktivasi || null;
+            const safeBackfillDate = row.tgl_aktivasi || null;
 
             const payloadEx = {
               id_pelanggan: row.id_pelanggan,
               status_ikr: "Sudah",
               status_aktivasi: "Sudah",
               wo_dismantle: null,
-              tgl_aktivasi: officialDoneAt || (hasExistingAkt ? ex.tgl_aktivasi : safeBackfillDate),
-              tgl_ikr: officialDoneAt || (hasExistingIkr ? ex.tgl_ikr : safeBackfillDate),
+              tgl_aktivasi: hasExistingAkt ? ex.tgl_aktivasi : safeBackfillDate,
+              tgl_ikr: hasExistingIkr ? ex.tgl_ikr : safeBackfillDate,
               tanggal_berakhir: row.tanggal_berakhir || null,
               telat_bayar_hari: (row.telat_bayar_hari !== undefined && row.telat_bayar_hari !== null) ? row.telat_bayar_hari : null,
               nama_paket: row.nama_paket || null,
@@ -501,8 +498,7 @@ async function main() {
             rowsExisting.push(payloadEx);
           } else {
             // Pelanggan baru murni (belum ada di database)
-            const { official_done_at: _omit, ...cleanNewRow } = row;
-            rowsNew.push(cleanNewRow);
+            rowsNew.push(row);
           }
         }
 
@@ -558,16 +554,11 @@ async function main() {
           ...(typeof custObj === 'object' ? custObj : {}),
           billing_id: fItem.billing_id || custObj?.billing_id || []
         });
-        const fasumDoneAt = fItem.request_ikr_id?.done_at ? formatKeWIB(fItem.request_ikr_id.done_at) : null;
-        if (!extraInfo.nama_paket && !extraInfo.expire_date_bill && !fasumDoneAt) continue;
+        if (!extraInfo.nama_paket && !extraInfo.expire_date_bill) continue;
 
         const patchBody = {
           updated_at: new Date().toISOString()
         };
-        if (fasumDoneAt) {
-          patchBody.tgl_ikr = fasumDoneAt;
-          patchBody.tgl_aktivasi = fasumDoneAt;
-        }
         if (extraInfo.nama_paket) patchBody.nama_paket = extraInfo.nama_paket;
         if (extraInfo.harga_paket !== null && extraInfo.harga_paket !== undefined) patchBody.harga_paket = extraInfo.harga_paket;
         if (extraInfo.kecepatan_paket) patchBody.kecepatan_paket = extraInfo.kecepatan_paket;
