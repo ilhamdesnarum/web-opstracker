@@ -49,6 +49,283 @@ const ROLE_OPTIONS = [
   'Admin'
 ];
 
+const parseAreaKerjaList = (raw) =>
+  String(raw || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+const isMultiStasiunRole = (role) => {
+  const r = String(role || '').trim().toLowerCase();
+  return r.includes('leader') || r === 'tl' || r.includes('spv') || r.includes('supervisor');
+};
+
+function CustomSelect({
+  value,
+  onChange,
+  options = [],
+  placeholder = 'Pilih opsi...',
+  variant = 'form',
+  align = 'left',
+  menuMinWidth = ''
+}) {
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  const selectedOpt = options.find((o) => String(o.value) === String(value));
+  const isFilter = variant === 'filter';
+
+  return (
+    <div className={`relative ${open ? 'z-[80]' : 'z-10'}`}>
+      {open && (
+        <div
+          className="fixed inset-0 z-[70]"
+          onClick={() => setOpen(false)}
+        />
+      )}
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className={`w-full flex items-center justify-between gap-2 text-left text-xs font-semibold transition-all cursor-pointer outline-none ${
+          isFilter
+            ? `px-3 py-2 rounded-xl border ${
+                open
+                  ? 'bg-white border-blue-500 ring-2 ring-blue-500/20 text-slate-900'
+                  : 'bg-slate-50 border-slate-200 hover:bg-white hover:border-slate-300 text-slate-700'
+              }`
+            : `px-3 py-2 rounded-lg border ${
+                open
+                  ? 'bg-white border-blue-500 ring-2 ring-blue-500/20 text-slate-900'
+                  : 'bg-white border-slate-300 hover:border-slate-400 text-slate-800'
+              }`
+        }`}
+      >
+        <span className="flex items-center gap-1.5 min-w-0 truncate">
+          {selectedOpt?.dotClass && (
+            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${selectedOpt.dotClass}`} />
+          )}
+          <span className="truncate">{selectedOpt ? selectedOpt.label : (value || placeholder)}</span>
+        </span>
+        <Icon
+          name={open ? 'chevron-up' : 'chevron-down'}
+          size={14}
+          className={`shrink-0 transition-colors ${open ? 'text-blue-600' : 'text-slate-400'}`}
+        />
+      </button>
+
+      {open && (
+        <div
+          role="listbox"
+          className={`absolute top-full mt-1 bg-white border border-slate-200/90 shadow-xl rounded-xl p-1.5 z-[85] max-h-60 overflow-y-auto overscroll-contain custom-scrollbar space-y-0.5 ${
+            align === 'right' ? 'right-0' : 'left-0'
+          } ${menuMinWidth || 'min-w-full'}`}
+        >
+          {options.map((opt) => {
+            const isSelected = String(opt.value) === String(value);
+            return (
+              <button
+                key={String(opt.value)}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                onClick={() => {
+                  onChange(opt.value);
+                  setOpen(false);
+                }}
+                className={`w-full px-2.5 py-2 rounded-lg text-xs cursor-pointer flex items-center justify-between gap-2 transition-colors border text-left ${
+                  isSelected
+                    ? 'bg-blue-50/90 border-blue-200 text-blue-800 font-bold'
+                    : 'border-transparent hover:bg-slate-50 text-slate-700 font-medium'
+                }`}
+              >
+                <span className="flex items-center gap-1.5 min-w-0 truncate">
+                  {opt.dotClass && (
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${opt.dotClass}`} />
+                  )}
+                  <span className="truncate">{opt.label}</span>
+                </span>
+                <span className="flex items-center gap-1.5 shrink-0">
+                  {opt.badge && (
+                    <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold leading-none">
+                      {opt.badge}
+                    </span>
+                  )}
+                  {isSelected && <Icon name="check" size={13} className="text-blue-600 shrink-0" />}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MultiSelectStasiun({ selectedList = [], onChange, currentSektor = '' }) {
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  const toggleStation = (st) => {
+    const exists = selectedList.includes(st);
+    const next = exists
+      ? selectedList.filter((item) => item !== st)
+      : [...selectedList, st];
+    onChange(next);
+  };
+
+  const sectorStations = SEKTOR_OPTIONS.includes(currentSektor)
+    ? STASIUN_OPTIONS.filter((st) => STASIUN_SEKTOR_MAP[st] === currentSektor)
+    : [];
+
+  return (
+    <div className={`relative ${open ? 'z-[80]' : 'z-10'}`}>
+      {open && (
+        <div
+          className="fixed inset-0 z-[70]"
+          onClick={() => setOpen(false)}
+        />
+      )}
+
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        title={selectedList.join(', ') || 'Pilih satu atau lebih stasiun'}
+        className={`w-full min-h-[34px] px-2.5 py-1.5 rounded-lg border text-left text-xs transition-all cursor-pointer outline-none flex items-center justify-between gap-2 ${
+          open
+            ? 'bg-white border-blue-500 ring-2 ring-blue-500/20'
+            : 'bg-white border-slate-300 hover:border-slate-400'
+        }`}
+      >
+        <div className="flex items-center gap-1 flex-wrap min-w-0 flex-1">
+          {selectedList.length === 0 ? (
+            <span className="text-slate-400 font-medium px-0.5">Pilih stasiun...</span>
+          ) : selectedList.length <= 2 ? (
+            selectedList.map((st) => (
+              <span
+                key={st}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-200/80 text-[11px] font-semibold leading-none"
+              >
+                <span>{st}</span>
+              </span>
+            ))
+          ) : (
+            <>
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-200/80 text-[11px] font-semibold leading-none">
+                {selectedList[0]}
+              </span>
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10.5px] font-bold leading-none tabular-nums">
+                +{selectedList.length - 1} stasiun
+              </span>
+            </>
+          )}
+        </div>
+        <Icon
+          name={open ? 'chevron-up' : 'chevron-down'}
+          size={14}
+          className={`shrink-0 transition-colors ${open ? 'text-blue-600' : 'text-slate-400'}`}
+        />
+      </button>
+
+      {open && (
+        <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200/90 shadow-xl rounded-xl overflow-hidden z-[85] min-w-[240px]">
+          <div className="px-2.5 py-2 bg-slate-50 border-b border-slate-100 flex items-center justify-between gap-1.5">
+            <span className="text-[10.5px] font-bold text-slate-500 tabular-nums">
+              {selectedList.length} dipilih
+            </span>
+            <div className="flex items-center gap-1.5">
+              {sectorStations.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onChange(sectorStations)}
+                  className="text-[10.5px] font-bold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer"
+                >
+                  Semua {currentSektor}
+                </button>
+              )}
+              {selectedList.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onChange([])}
+                  className="text-[10.5px] font-semibold text-rose-600 hover:text-rose-700 hover:underline cursor-pointer"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="p-1.5 max-h-52 overflow-y-auto overscroll-contain custom-scrollbar space-y-0.5">
+            {STASIUN_OPTIONS.map((st) => {
+              const checked = selectedList.includes(st);
+              const sek = STASIUN_SEKTOR_MAP[st] || '';
+              return (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => toggleStation(st)}
+                  className={`w-full px-2.5 py-1.5 rounded-lg text-xs cursor-pointer flex items-center justify-between gap-2 transition-colors border text-left ${
+                    checked
+                      ? 'bg-blue-50/90 border-blue-200 text-blue-900 font-bold'
+                      : 'border-transparent hover:bg-slate-50 text-slate-700 font-medium'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`w-4 h-4 rounded flex items-center justify-center border transition-colors shrink-0 ${
+                        checked
+                          ? 'bg-blue-600 border-blue-600 text-white'
+                          : 'bg-white border-slate-300'
+                      }`}
+                    >
+                      {checked && <Icon name="check" size={11} />}
+                    </span>
+                    <span className="truncate">{st}</span>
+                  </span>
+                  {sek && (
+                    <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold leading-none shrink-0">
+                      {sek}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="px-2.5 py-1.5 bg-slate-50 border-t border-slate-100 flex justify-end">
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold cursor-pointer transition-colors"
+            >
+              Selesai
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function ManagePetugasModal({
   isOpen = false,
   onClose,
@@ -310,6 +587,10 @@ export default function ManagePetugasModal({
       showToast('Nama panggilan petugas wajib diisi!', 'error');
       return;
     }
+    if (!String(formData.area_kerja || '').trim()) {
+      showToast('Minimal 1 stasiun (area kerja) wajib dipilih!', 'error');
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -463,7 +744,11 @@ export default function ManagePetugasModal({
           (p.email && p.email.toLowerCase().includes(q)) ||
           (p.akun_ikr && p.akun_ikr.toLowerCase().includes(q));
 
-        const matchStasiun = stasiunFilter === 'ALL' || (p.area_kerja || '').toLowerCase() === stasiunFilter.toLowerCase();
+        const matchStasiun =
+          stasiunFilter === 'ALL' ||
+          parseAreaKerjaList(p.area_kerja).some(
+            (st) => st.toLowerCase() === stasiunFilter.toLowerCase()
+          );
         const matchSektor = sektorFilter === 'ALL' || (p.sektor || '').toLowerCase() === sektorFilter.toLowerCase();
         const matchRole = roleFilter === 'ALL' || (p.role || '').toLowerCase() === roleFilter.toLowerCase();
         const matchStatus = statusFilter === 'ALL' || String(p.status || 'Aktif').trim().toLowerCase() === statusFilter.toLowerCase();
@@ -495,7 +780,7 @@ export default function ManagePetugasModal({
   const leaderCount = spvCount + tlOnlyCount;
   const uniqueStasiunCount = new Set(
     petugasList
-      .map(p => p.area_kerja)
+      .flatMap(p => parseAreaKerjaList(p.area_kerja))
       .filter(s => s && s !== 'Semua Area')
   ).size;
   const hasActiveFilter = Boolean(searchQuery.trim() || stasiunFilter !== 'ALL' || sektorFilter !== 'ALL' || roleFilter !== 'ALL' || statusFilter !== 'ALL');
@@ -776,50 +1061,98 @@ export default function ManagePetugasModal({
                 <label className="block font-bold text-slate-700 mb-1">
                   Jabatan / Role <span className="text-rose-500">*</span>
                 </label>
-                <select
+                <CustomSelect
                   value={formData.role}
-                  onChange={(e) => {
-                    const nextRole = e.target.value;
-                    const isNextAdmin = nextRole.toLowerCase() === 'admin';
-                    setFormData((prev) => ({
-                      ...prev,
-                      role: nextRole,
-                      area_kerja: isNextAdmin
+                  onChange={(nextRole) => {
+                    const isNextAdmin = String(nextRole || '').toLowerCase() === 'admin';
+                    const isNextMulti = isMultiStasiunRole(nextRole);
+                    setFormData((prev) => {
+                      const prevStations = parseAreaKerjaList(prev.area_kerja).filter((s) => s !== 'Semua Area');
+                      let nextArea = prev.area_kerja;
+                      if (isNextAdmin) {
+                        nextArea = 'Semua Area';
+                      } else if (isNextMulti) {
+                        nextArea = prevStations.length > 0 ? prevStations.join(', ') : STASIUN_OPTIONS[0];
+                      } else {
+                        nextArea = prevStations[0] || STASIUN_OPTIONS[0];
+                      }
+
+                      const nextSektor = isNextAdmin
                         ? 'Semua Area'
-                        : (prev.area_kerja === 'Semua Area' ? STASIUN_OPTIONS[0] : prev.area_kerja),
-                      sektor: isNextAdmin
-                        ? 'Semua Area'
-                        : (prev.sektor === 'Semua Area' ? 'Tengah' : prev.sektor),
-                    }));
+                        : (prev.sektor === 'Semua Area'
+                            ? (STASIUN_SEKTOR_MAP[parseAreaKerjaList(nextArea)[0]] || 'Tengah')
+                            : prev.sektor);
+
+                      return {
+                        ...prev,
+                        role: nextRole,
+                        area_kerja: nextArea,
+                        sektor: nextSektor,
+                      };
+                    });
                   }}
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg outline-none focus:border-blue-500 font-semibold cursor-pointer"
-                >
-                  {formData.role && !ROLE_OPTIONS.includes(formData.role) && (
-                    <option value={formData.role}>{formData.role} (Lama)</option>
-                  )}
-                  {ROLE_OPTIONS.map(r => (
-                    <option key={r} value={r}>{r}</option>
-                  ))}
-                </select>
+                  options={[
+                    ...(formData.role && !ROLE_OPTIONS.includes(formData.role)
+                      ? [{ value: formData.role, label: `${formData.role} (Lama)` }]
+                      : []),
+                    ...ROLE_OPTIONS.map((r) => ({ value: r, label: r })),
+                  ]}
+                />
               </div>
 
               {/* Stasiun (Area Kerja) */}
               <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Stasiun (Area Kerja) <span className="text-rose-500">*</span>
-                </label>
-                <select
-                  value={formData.area_kerja}
-                  onChange={(e) => setFormData({ ...formData, area_kerja: e.target.value })}
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg outline-none focus:border-blue-500 font-semibold cursor-pointer"
-                >
-                  {(String(formData.role || '').toLowerCase() === 'admin' || formData.area_kerja === 'Semua Area') && (
-                    <option value="Semua Area">Semua Area</option>
+                <label className="flex items-center justify-between font-bold text-slate-700 mb-1">
+                  <span>
+                    Stasiun (Area Kerja) <span className="text-rose-500">*</span>
+                  </span>
+                  {isMultiStasiunRole(formData.role) && (
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200/80 leading-none">
+                      Multi-pilih
+                    </span>
                   )}
-                  {STASIUN_OPTIONS.map(s => (
-                    <option key={s} value={s}>{s}</option>
-                  ))}
-                </select>
+                </label>
+                {isMultiStasiunRole(formData.role) ? (
+                  <MultiSelectStasiun
+                    selectedList={parseAreaKerjaList(formData.area_kerja).filter((s) => s !== 'Semua Area')}
+                    currentSektor={formData.sektor}
+                    onChange={(nextList) => {
+                      const uniqueSectors = Array.from(
+                        new Set(nextList.map((st) => STASIUN_SEKTOR_MAP[st]).filter(Boolean))
+                      );
+                      setFormData((prev) => ({
+                        ...prev,
+                        area_kerja: nextList.join(', '),
+                        ...(uniqueSectors.length === 1 ? { sektor: uniqueSectors[0] } : {}),
+                      }));
+                    }}
+                  />
+                ) : (
+                  <CustomSelect
+                    value={formData.area_kerja}
+                    onChange={(nextArea) => {
+                      setFormData((prev) => ({
+                        ...prev,
+                        area_kerja: nextArea,
+                        ...(nextArea === 'Semua Area'
+                          ? { sektor: 'Semua Area' }
+                          : STASIUN_SEKTOR_MAP[nextArea]
+                            ? { sektor: STASIUN_SEKTOR_MAP[nextArea] }
+                            : {}),
+                      }));
+                    }}
+                    options={[
+                      ...((String(formData.role || '').toLowerCase() === 'admin' || formData.area_kerja === 'Semua Area')
+                        ? [{ value: 'Semua Area', label: 'Semua Area' }]
+                        : []),
+                      ...STASIUN_OPTIONS.map((s) => ({
+                        value: s,
+                        label: s,
+                        badge: STASIUN_SEKTOR_MAP[s] || '',
+                      })),
+                    ]}
+                  />
+                )}
               </div>
 
               {/* Sektor */}
@@ -827,18 +1160,16 @@ export default function ManagePetugasModal({
                 <label className="block font-bold text-slate-700 mb-1">
                   Wilayah Sektor <span className="text-rose-500">*</span>
                 </label>
-                <select
+                <CustomSelect
                   value={formData.sektor}
-                  onChange={(e) => setFormData({ ...formData, sektor: e.target.value })}
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg outline-none focus:border-blue-500 font-semibold cursor-pointer"
-                >
-                  {(String(formData.role || '').toLowerCase() === 'admin' || formData.sektor === 'Semua Area') && (
-                    <option value="Semua Area">Semua Area</option>
-                  )}
-                  {SEKTOR_OPTIONS.map(s => (
-                    <option key={s} value={s}>{s}</option>
-                  ))}
-                </select>
+                  onChange={(nextSektor) => setFormData({ ...formData, sektor: nextSektor })}
+                  options={[
+                    ...((String(formData.role || '').toLowerCase() === 'admin' || formData.sektor === 'Semua Area')
+                      ? [{ value: 'Semua Area', label: 'Semua Area' }]
+                      : []),
+                    ...SEKTOR_OPTIONS.map((s) => ({ value: s, label: s })),
+                  ]}
+                />
               </div>
 
               {/* No. Kontak WhatsApp */}
@@ -995,15 +1326,15 @@ export default function ManagePetugasModal({
                     <span>Aktif (Saat Disetujui)</span>
                   </div>
                 ) : (
-                  <select
+                  <CustomSelect
                     value={formData.status}
-                    onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg outline-none focus:border-blue-500 font-semibold cursor-pointer"
-                  >
-                    <option value="Aktif">Aktif</option>
-                    <option value="Pending">Pending (Menunggu Persetujuan)</option>
-                    <option value="Non-Aktif">Non-Aktif</option>
-                  </select>
+                    onChange={(nextStatus) => setFormData({ ...formData, status: nextStatus })}
+                    options={[
+                      { value: 'Aktif', label: 'Aktif', dotClass: 'bg-emerald-500' },
+                      { value: 'Pending', label: 'Pending (Menunggu Persetujuan)', dotClass: 'bg-amber-500' },
+                      { value: 'Non-Aktif', label: 'Non-Aktif', dotClass: 'bg-rose-500' },
+                    ]}
+                  />
                 )}
               </div>
 
@@ -1079,7 +1410,7 @@ export default function ManagePetugasModal({
         )}
 
         {/* SEARCH & FILTERS TOOLBAR */}
-        <div className="p-3 bg-white border-b border-slate-100 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+        <div className="relative z-30 p-3 bg-white border-b border-slate-100 flex flex-wrap items-center justify-between gap-2.5 text-xs">
           <div className="relative flex-1 min-w-[220px]">
             <Icon name="search" size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <input
@@ -1102,58 +1433,70 @@ export default function ManagePetugasModal({
 
           <div className="flex items-center gap-2 flex-wrap">
             {/* Filter Stasiun */}
-            <select
-              value={stasiunFilter}
-              onChange={(e) => setStasiunFilter(e.target.value)}
-              className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer focus:bg-white focus:border-blue-500"
-            >
-              <option value="ALL">Semua Stasiun</option>
-              {petugasList.some(p => p.area_kerja === 'Semua Area') && (
-                <option value="Semua Area">Semua Area</option>
-              )}
-              {STASIUN_OPTIONS.map(s => (
-                <option key={s} value={s}>{s}</option>
-              ))}
-            </select>
+            <div className="min-w-[148px]">
+              <CustomSelect
+                variant="filter"
+                value={stasiunFilter}
+                onChange={setStasiunFilter}
+                menuMinWidth="min-w-[190px]"
+                options={[
+                  { value: 'ALL', label: 'Semua Stasiun' },
+                  ...(petugasList.some(p => p.area_kerja === 'Semua Area')
+                    ? [{ value: 'Semua Area', label: 'Semua Area' }]
+                    : []),
+                  ...STASIUN_OPTIONS.map(s => ({ value: s, label: s, badge: STASIUN_SEKTOR_MAP[s] || '' })),
+                ]}
+              />
+            </div>
 
             {/* Filter Sektor */}
-            <select
-              value={sektorFilter}
-              onChange={(e) => setSektorFilter(e.target.value)}
-              className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer focus:bg-white focus:border-blue-500"
-            >
-              <option value="ALL">Semua Sektor</option>
-              {petugasList.some(p => p.sektor === 'Semua Area') && (
-                <option value="Semua Area">Semua Area</option>
-              )}
-              {SEKTOR_OPTIONS.map(s => (
-                <option key={s} value={s}>Sektor {s}</option>
-              ))}
-            </select>
+            <div className="min-w-[132px]">
+              <CustomSelect
+                variant="filter"
+                value={sektorFilter}
+                onChange={setSektorFilter}
+                menuMinWidth="min-w-[155px]"
+                options={[
+                  { value: 'ALL', label: 'Semua Sektor' },
+                  ...(petugasList.some(p => p.sektor === 'Semua Area')
+                    ? [{ value: 'Semua Area', label: 'Semua Area' }]
+                    : []),
+                  ...SEKTOR_OPTIONS.map(s => ({ value: s, label: `Sektor ${s}` })),
+                ]}
+              />
+            </div>
 
             {/* Filter Jabatan */}
-            <select
-              value={roleFilter}
-              onChange={(e) => setRoleFilter(e.target.value)}
-              className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer focus:bg-white focus:border-blue-500"
-            >
-              <option value="ALL">Semua Jabatan</option>
-              {roleFilterOptions.map(r => (
-                <option key={r} value={r}>{r}</option>
-              ))}
-            </select>
+            <div className="min-w-[148px]">
+              <CustomSelect
+                variant="filter"
+                align="right"
+                value={roleFilter}
+                onChange={setRoleFilter}
+                menuMinWidth="min-w-[185px]"
+                options={[
+                  { value: 'ALL', label: 'Semua Jabatan' },
+                  ...roleFilterOptions.map(r => ({ value: r, label: r })),
+                ]}
+              />
+            </div>
 
             {/* Filter Status */}
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer focus:bg-white focus:border-blue-500"
-            >
-              <option value="ALL">Semua Status</option>
-              <option value="Pending">{pendingCount > 0 ? `Pending (${pendingCount})` : 'Pending'}</option>
-              <option value="Aktif">Aktif</option>
-              <option value="Non-Aktif">Non-Aktif</option>
-            </select>
+            <div className="min-w-[130px]">
+              <CustomSelect
+                variant="filter"
+                align="right"
+                value={statusFilter}
+                onChange={setStatusFilter}
+                menuMinWidth="min-w-[160px]"
+                options={[
+                  { value: 'ALL', label: 'Semua Status' },
+                  { value: 'Pending', label: pendingCount > 0 ? `Pending (${pendingCount})` : 'Pending', dotClass: 'bg-amber-500' },
+                  { value: 'Aktif', label: 'Aktif', dotClass: 'bg-emerald-500' },
+                  { value: 'Non-Aktif', label: 'Non-Aktif', dotClass: 'bg-rose-500' },
+                ]}
+              />
+            </div>
 
             {hasActiveFilter && (
               <button
@@ -1266,9 +1609,9 @@ export default function ManagePetugasModal({
                       </td>
 
                       {/* 3. Stasiun & Sektor */}
-                      <td className="py-2.5 px-3 whitespace-nowrap">
-                        <div className="space-y-0.5">
-                          <div className="text-slate-800 font-semibold text-xs whitespace-nowrap">
+                      <td className="py-2.5 px-3">
+                        <div className="space-y-0.5 max-w-[210px]">
+                          <div className="text-slate-800 font-semibold text-xs leading-snug break-words" title={p.area_kerja || '-'}>
                             {p.area_kerja || '-'}
                           </div>
                           {p.sektor && (
