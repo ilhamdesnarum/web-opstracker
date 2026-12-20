@@ -25,6 +25,21 @@ const SEKTOR_OPTIONS = [
   'Timur'
 ];
 
+const STASIUN_SEKTOR_MAP = {
+  Alastua: 'Tengah',
+  Brumbung: 'Tengah',
+  Demak: 'Tengah',
+  'Semarang Tawang': 'Tengah',
+  Kalibodri: 'Barat',
+  Kaliwungu: 'Barat',
+  Krengseng: 'Barat',
+  Weleri: 'Barat',
+  Kradenan: 'Timur',
+  Randublatung: 'Timur',
+  Sulur: 'Timur',
+  Wadu: 'Timur'
+};
+
 const ROLE_OPTIONS = [
   'Teknisi Provisioning',
   'Teknisi Assurance',
