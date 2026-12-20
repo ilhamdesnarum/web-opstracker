@@ -399,6 +399,181 @@ function AiDocumentCard({ docSpec }) {
   );
 }
 
+function formatChartVal(val, unit = '') {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return '-';
+  const formatted = Number.isInteger(num)
+    ? num.toLocaleString('id-ID')
+    : num.toLocaleString('id-ID', { maximumFractionDigits: 2 });
+  if (!unit) return formatted;
+  return unit === '%' ? `${formatted}%` : `${formatted} ${unit}`;
+}
+
+function AiChartCard({ chartSpec }) {
+  const labels = Array.isArray(chartSpec?.labels) ? chartSpec.labels : [];
+  const values = Array.isArray(chartSpec?.values) ? chartSpec.values.map((v) => Number(v) || 0) : [];
+  if (labels.length < 2 || values.length !== labels.length) return null;
+
+  const type = String(chartSpec?.type || 'bar').toLowerCase();
+  const unit = String(chartSpec?.unit || '').trim();
+  const highlightMax = chartSpec?.highlight_max !== false;
+  const maxVal = Math.max(...values, 1);
+  const maxIdx = values.indexOf(Math.max(...values));
+
+  return (
+    <div className="mt-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+      <div className="mb-2">
+        <div className="text-[12px] font-bold text-slate-900 leading-snug">
+          {chartSpec?.title || 'Grafik Operasional'}
+        </div>
+        {chartSpec?.subtitle && (
+          <div className="text-[10.5px] text-slate-500 mt-0.5">{chartSpec.subtitle}</div>
+        )}
+      </div>
+
+      {type === 'horizontal_bar' && (
+        <div className="space-y-1.5">
+          {labels.map((lbl, idx) => {
+            const val = values[idx];
+            const pct = Math.max(4, Math.round((val / maxVal) * 100));
+            const isTop = highlightMax && idx === maxIdx;
+            return (
+              <div key={idx} className="space-y-0.5">
+                <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                  <span className={`truncate ${isTop ? 'font-bold text-[#1B3A8A]' : 'font-medium text-slate-700'}`}>
+                    {lbl}
+                  </span>
+                  <span className={`shrink-0 tabular-nums ${isTop ? 'font-bold text-[#1B3A8A]' : 'font-semibold text-slate-600'}`}>
+                    {formatChartVal(val, unit)}
+                  </span>
+                </div>
+                <div className="h-2 rounded-full bg-slate-200/80 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full ${isTop ? 'bg-[#1B3A8A]' : 'bg-[#3B6EE8]'}`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {type === 'bar' && (
+        <div className="pt-2">
+          <div className="flex items-end gap-1.5 h-32">
+            {labels.map((lbl, idx) => {
+              const val = values[idx];
+              const pct = Math.max(6, Math.round((val / maxVal) * 100));
+              const isTop = highlightMax && idx === maxIdx;
+              return (
+                <div key={idx} className="flex-1 min-w-0 h-full flex flex-col justify-end items-center gap-1">
+                  <span className={`text-[9.5px] tabular-nums leading-none ${isTop ? 'font-bold text-[#1B3A8A]' : 'font-medium text-slate-600'}`}>
+                    {formatChartVal(val, unit === '%' ? '%' : '')}
+                  </span>
+                  <div className="w-full flex-1 flex items-end justify-center">
+                    <div
+                      className={`w-full max-w-[34px] rounded-t-md ${isTop ? 'bg-[#1B3A8A]' : 'bg-[#3B6EE8]/85'}`}
+                      style={{ height: `${pct}%` }}
+                    />
+                  </div>
+                  <span className="text-[9.5px] text-slate-600 truncate w-full text-center leading-tight" title={lbl}>
+                    {lbl}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+          {unit && unit !== '%' && (
+            <div className="mt-1.5 text-[9.5px] text-slate-400 text-right">Satuan: {unit}</div>
+          )}
+        </div>
+      )}
+
+      {type === 'line' && (() => {
+        const w = 340;
+        const h = 132;
+        const padX = 24;
+        const padTop = 22;
+        const padBottom = 26;
+        const plotW = w - padX * 2;
+        const plotH = h - padTop - padBottom;
+        const stepX = labels.length > 1 ? plotW / (labels.length - 1) : 0;
+        const pts = values.map((v, idx) => {
+          const x = padX + idx * stepX;
+          const y = padTop + plotH - (v / maxVal) * plotH;
+          return { x, y, v, lbl: labels[idx] };
+        });
+        const polyline = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+        const areaPath = `M ${pts[0].x.toFixed(1)},${(padTop + plotH).toFixed(1)} ` +
+          pts.map((p) => `L ${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ') +
+          ` L ${pts[pts.length - 1].x.toFixed(1)},${(padTop + plotH).toFixed(1)} Z`;
+        const showEvery = labels.length > 8 ? 2 : 1;
+
+        return (
+          <div>
+            <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto overflow-visible">
+              <defs>
+                <linearGradient id={`grad_${chartSpec?.id || 'line'}`} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#2554C7" stopOpacity="0.22" />
+                  <stop offset="100%" stopColor="#2554C7" stopOpacity="0.01" />
+                </linearGradient>
+              </defs>
+              <line x1={padX} y1={padTop + plotH} x2={w - padX} y2={padTop + plotH} stroke="#CBD5E1" strokeWidth="1" />
+              <line x1={padX} y1={padTop + plotH / 2} x2={w - padX} y2={padTop + plotH / 2} stroke="#E2E8F0" strokeWidth="1" strokeDasharray="3 3" />
+              <path d={areaPath} fill={`url(#grad_${chartSpec?.id || 'line'})`} />
+              <polyline fill="none" stroke="#1B3A8A" strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" points={polyline} />
+              {pts.map((p, idx) => {
+                const isTop = highlightMax && idx === maxIdx;
+                const showVal = labels.length <= 8 || isTop || idx === 0 || idx === pts.length - 1 || idx % 2 === 0;
+                const showLbl = idx % showEvery === 0 || idx === pts.length - 1;
+                return (
+                  <g key={idx}>
+                    <circle
+                      cx={p.x}
+                      cy={p.y}
+                      r={isTop ? 4 : 3}
+                      fill={isTop ? '#1B3A8A' : '#FFFFFF'}
+                      stroke="#1B3A8A"
+                      strokeWidth="2"
+                    />
+                    {showVal && (
+                      <text
+                        x={p.x}
+                        y={p.y - 7}
+                        textAnchor="middle"
+                        fontSize="9"
+                        fontWeight={isTop ? '700' : '600'}
+                        fill={isTop ? '#1B3A8A' : '#475569'}
+                      >
+                        {formatChartVal(p.v, unit === '%' ? '%' : '')}
+                      </text>
+                    )}
+                    {showLbl && (
+                      <text
+                        x={p.x}
+                        y={h - 6}
+                        textAnchor="middle"
+                        fontSize="8.5"
+                        fill="#64748B"
+                      >
+                        {p.lbl.length > 9 ? `${p.lbl.slice(0, 8)}..` : p.lbl}
+                      </text>
+                    )}
+                  </g>
+                );
+              })}
+            </svg>
+            {unit && unit !== '%' && (
+              <div className="text-[9.5px] text-slate-400 text-right">Satuan: {unit}</div>
+            )}
+          </div>
+        );
+      })()}
+    </div>
+  );
+}
+
 export default function OpsAiChatWidget({ currentUser = null, activeTab = '', pageContext = null }) {
   const [isOpen, setIsOpen] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
@@ -441,7 +616,8 @@ export default function OpsAiChatWidget({ currentUser = null, activeTab = '', pa
               id: m.id || `hist_${idx}`,
               role: m.role,
               content: m.content,
-              documents: Array.isArray(m.documents) ? m.documents : []
+              documents: Array.isArray(m.documents) ? m.documents : [],
+              charts: Array.isArray(m.charts) ? m.charts : []
             }))
           );
         }
@@ -543,6 +719,7 @@ export default function OpsAiChatWidget({ currentUser = null, activeTab = '', pa
         content: aiRes.reply,
         tools_used: aiRes.toolsUsed || [],
         documents: Array.isArray(aiRes.documents) ? aiRes.documents : [],
+        charts: Array.isArray(aiRes.charts) ? aiRes.charts : [],
         created_at: new Date().toISOString()
       };
 
@@ -690,6 +867,13 @@ export default function OpsAiChatWidget({ currentUser = null, activeTab = '', pa
                     ) : (
                       <>
                         <MarkdownMessage content={m.content} />
+                        {Array.isArray(m.charts) && m.charts.length > 0 && (
+                          <div className="space-y-1.5">
+                            {m.charts.map((chartItem, cIdx) => (
+                              <AiChartCard key={chartItem?.id || `chart_${cIdx}`} chartSpec={chartItem} />
+                            ))}
+                          </div>
+                        )}
                         {Array.isArray(m.documents) && m.documents.length > 0 && (
                           <div className="space-y-1.5">
                             {m.documents.map((docItem, dIdx) => (

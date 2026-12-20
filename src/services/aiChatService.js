@@ -33,7 +33,9 @@ export async function sendAiChatMessage({
       user: user ? {
         username: user.username || '',
         name: user.name || user.nama_lengkap || user.username || '',
-        role: user.role || ''
+        role: user.role || '',
+        sektor: user.sektor || '',
+        stasiun: user.stasiun || user.area_kerja || ''
       } : null,
       activeTab,
       ...(pageContext ? { pageContext } : {})
@@ -58,7 +60,8 @@ export async function sendAiChatMessage({
     reply: json.reply,
     toolsUsed: Array.isArray(json.toolsUsed) ? json.toolsUsed : [],
     modelUsed: json.modelUsed || '',
-    documents: Array.isArray(json.documents) ? json.documents : []
+    documents: Array.isArray(json.documents) ? json.documents : [],
+    charts: Array.isArray(json.charts) ? json.charts : []
   };
 }
 
@@ -96,6 +99,7 @@ export async function createAiChatSession({ username, displayName, title, active
     content: m.content,
     tools_used: Array.isArray(m.toolsUsed) ? m.toolsUsed : (Array.isArray(m.tools_used) ? m.tools_used : []),
     ...(Array.isArray(m.documents) && m.documents.length > 0 ? { documents: m.documents } : {}),
+    ...(Array.isArray(m.charts) && m.charts.length > 0 ? { charts: m.charts } : {}),
     created_at: m.created_at || new Date().toISOString()
   }));
 
@@ -123,6 +127,7 @@ export async function syncAiChatSessionMessages({ sessionId, messages = [] }) {
     content: m.content,
     tools_used: Array.isArray(m.toolsUsed) ? m.toolsUsed : (Array.isArray(m.tools_used) ? m.tools_used : []),
     ...(Array.isArray(m.documents) && m.documents.length > 0 ? { documents: m.documents } : {}),
+    ...(Array.isArray(m.charts) && m.charts.length > 0 ? { charts: m.charts } : {}),
     created_at: m.created_at || new Date().toISOString()
   }));
 
