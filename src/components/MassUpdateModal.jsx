@@ -123,12 +123,21 @@ function MassUpdateModal({ selectedData, onClose, onLocalPelangganUpdate, curren
 
     const finalBulkData = bulkData.map(item => {
       const finalAktivasi = item.aktivasi;
-      const isPending = String(finalAktivasi || '').trim().toUpperCase() === 'PENDING';
-      const isKendala = String(finalAktivasi || '').trim().toUpperCase() === 'KENDALA';
-      const isSuspend = String(finalAktivasi || '').trim().toUpperCase() === 'SUSPEND';
+      const aktUp = String(finalAktivasi || '').trim().toUpperCase();
+      const isPending = aktUp === 'PENDING';
+      const isKendala = aktUp === 'KENDALA';
+      const isSuspend = aktUp === 'SUSPEND';
+      const isPostActivation =
+        aktUp === 'AKTIF' ||
+        aktUp === 'SUDAH' ||
+        aktUp === 'SUSPEND' ||
+        aktUp === 'DISMANTLED' ||
+        aktUp === 'DISMANTLE' ||
+        aktUp === 'DISMANTLING' ||
+        aktUp.includes('READY');
       return {
         ...item,
-        ikr: item.aktivasi,
+        ikr: isPostActivation ? 'Sudah' : item.aktivasi,
         issueKendala: isKendala ? (item.issueKendala || item.catatan || null) : null,
         reporterKendala: isKendala ? (item.reporterKendala || item.reporter_kendala || activeReporter) : null,
         tanggalKendala: isKendala ? (item.tanggalKendala || item.tanggal_kendala || todayDateStr) : null,
@@ -155,11 +164,22 @@ function MassUpdateModal({ selectedData, onClose, onLocalPelangganUpdate, curren
       for (const it of finalBulkData) {
         let finalAktivasi = it.aktivasi;
         let finalIkr = it.ikr;
+        const aktUp = String(finalAktivasi || '').trim().toUpperCase();
         if (finalAktivasi === 'Waiting') { finalAktivasi = 'Belum'; finalIkr = 'Belum'; }
         else if (finalAktivasi === 'Aktif') { finalAktivasi = 'Sudah'; finalIkr = 'Sudah'; }
-        const isPending = String(finalAktivasi || '').trim().toUpperCase() === 'PENDING';
-        const isKendala = String(finalAktivasi || '').trim().toUpperCase() === 'KENDALA';
-        const isSuspend = String(finalAktivasi || '').trim().toUpperCase() === 'SUSPEND';
+        else if (
+          aktUp === 'SUDAH' ||
+          aktUp === 'SUSPEND' ||
+          aktUp === 'DISMANTLED' ||
+          aktUp === 'DISMANTLE' ||
+          aktUp === 'DISMANTLING' ||
+          aktUp.includes('READY')
+        ) {
+          finalIkr = 'Sudah';
+        }
+        const isPending = aktUp === 'PENDING';
+        const isKendala = aktUp === 'KENDALA';
+        const isSuspend = aktUp === 'SUSPEND';
 
         const sbUpdatePayload = {
           status_aktivasi: finalAktivasi,

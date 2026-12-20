@@ -1,15 +1,19 @@
 -- =========================================================================
--- PROTEKSI DATABASE: JANGAN TIMPA STATUS 'Dismantled' KE 'Ready To Dismantle' / 'Suspend'
--- Opsional: jalankan di Supabase SQL Editor untuk mencegah skrip eksternal
--- atau browser lama membalikkan status 'Dismantled' kembali ke 'Ready To Dismantle'.
+-- PROTEKSI DATABASE `data_pelanggan`:
+-- 1. Jangan timpa status 'Dismantled' kembali ke 'Ready To Dismantle' / 'Suspend'
+-- 2. Pertahankan `status_ikr = 'Sudah'` untuk semua pelanggan pernah aktif
+--    (Aktif / Sudah / Suspend / Ready To Dismantle / Dismantling / Dismantled)
 -- =========================================================================
 
 CREATE OR REPLACE FUNCTION public.guard_dismantled_status()
 RETURNS trigger
 LANGUAGE plpgsql
 AS $$
+DECLARE
+  v_new_akt text;
 BEGIN
-  IF LOWER(TRIM(COALESCE(OLD.status_aktivasi, ''))) = 'dismantled'
+  IF TG_OP = 'UPDATE'
+     AND LOWER(TRIM(COALESCE(OLD.status_aktivasi, ''))) = 'dismantled'
      AND LOWER(TRIM(COALESCE(NEW.status_aktivasi, ''))) IN ('ready to dismantle', 'dismantling', 'suspend')
      AND (
        NULLIF(TRIM(COALESCE(OLD.foto_dismantle, '')), '') IS NULL
@@ -25,12 +29,20 @@ BEGIN
     NEW.port_odp := COALESCE(OLD.port_odp, NEW.port_odp);
   END IF;
 
+  -- Pelanggan pernah aktif wajib memiliki status_ikr = 'Sudah'
+  v_new_akt := UPPER(TRIM(COALESCE(NEW.status_aktivasi, '')));
+  IF v_new_akt IN ('AKTIF', 'SUDAH', 'SUSPEND', 'READY TO DISMANTLE', 'DISMANTLING', 'DISMANTLED', 'DISMANTLE')
+     OR v_new_akt LIKE '%READY%'
+  THEN
+    NEW.status_ikr := 'Sudah';
+  END IF;
+
   RETURN NEW;
 END;
 $$;
 
 DROP TRIGGER IF EXISTS trg_guard_dismantled_status ON public.data_pelanggan;
 CREATE TRIGGER trg_guard_dismantled_status
-BEFORE UPDATE ON public.data_pelanggan
+BEFORE INSERT OR UPDATE ON public.data_pelanggan
 FOR EACH ROW
 EXECUTE FUNCTION public.guard_dismantled_status();

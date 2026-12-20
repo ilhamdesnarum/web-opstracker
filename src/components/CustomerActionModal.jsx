@@ -1181,7 +1181,18 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
     setIsSaving(true);
 
     const payload = { ...internalData, [fieldKey]: editValue };
-    if (fieldKey === 'aktivasi') payload.ikr = editValue;
+    if (fieldKey === 'aktivasi') {
+      const nextAktUp = String(editValue || '').trim().toUpperCase();
+      const isPostActivation =
+        nextAktUp === 'AKTIF' ||
+        nextAktUp === 'SUDAH' ||
+        nextAktUp === 'SUSPEND' ||
+        nextAktUp === 'DISMANTLED' ||
+        nextAktUp === 'DISMANTLE' ||
+        nextAktUp === 'DISMANTLING' ||
+        nextAktUp.includes('READY');
+      payload.ikr = isPostActivation ? 'Sudah' : editValue;
+    }
     if (fieldKey === 'odpAktual' && editValue) {
       const cleanKey = cleanOdpStr(editValue);
       const simpleKey = String(editValue).replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
@@ -1209,8 +1220,19 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
 
       let finalAktivasi = payload.aktivasi;
       let finalIkr = payload.ikr;
+      const finalAktUp = String(finalAktivasi || '').trim().toUpperCase();
       if (finalAktivasi === 'Waiting') { finalAktivasi = 'Belum'; finalIkr = 'Belum'; }
       else if (finalAktivasi === 'Aktif') { finalAktivasi = 'Sudah'; finalIkr = 'Sudah'; }
+      else if (
+        finalAktUp === 'SUDAH' ||
+        finalAktUp === 'SUSPEND' ||
+        finalAktUp === 'DISMANTLED' ||
+        finalAktUp === 'DISMANTLE' ||
+        finalAktUp === 'DISMANTLING' ||
+        finalAktUp.includes('READY')
+      ) {
+        finalIkr = 'Sudah';
+      }
 
       const isWaitingStatus = String(finalAktivasi || '').trim().toUpperCase() === 'WAITING' || String(finalAktivasi || '').trim().toUpperCase() === 'BELUM';
       const isPendingStatus = String(finalAktivasi || '').trim().toUpperCase() === 'PENDING';
@@ -1293,6 +1315,10 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
       setIsSaving(false);
       const safeUpdatedLocal = {
         ...payload,
+        aktivasi: finalAktivasi,
+        status_aktivasi: finalAktivasi,
+        ikr: finalIkr,
+        status_ikr: finalIkr,
         catatanWaiting: isWaitingStatus ? (payload.catatanWaiting || payload.catatan || '') : (payload.catatanWaiting || ''),
         catatan: isWaitingStatus ? (payload.catatanWaiting || payload.catatan || '') : (payload.catatan || ''),
         catatanPending: isPendingStatus ? (payload.catatanPending || '') : '',
@@ -2067,19 +2093,30 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
         ? `${cleanWaitingNote} • ${waitingConfirmTag}`
         : (cleanWaitingNote || waitingConfirmTag);
 
-      // Pastikan saat diubah jadi Waiting (Belum) atau Aktif (Sudah), 
-      // kolom IKR ikut berubah mengikuti kolom Aktivasi.
+      // Hanya status pra-aktivasi (Waiting/Pending/Kendala) yang menyamakan IKR dengan Aktivasi.
+      // Untuk pelanggan pernah aktif (Aktif/Suspend/Ready To Dismantle/Dismantled), status_ikr WAJIB tetap 'Sudah'.
+      const nextFormAktUp = String(formData.aktivasi || '').trim().toUpperCase();
+      const isPostActivationEdit =
+        nextFormAktUp === 'AKTIF' ||
+        nextFormAktUp === 'SUDAH' ||
+        nextFormAktUp === 'SUSPEND' ||
+        nextFormAktUp === 'DISMANTLED' ||
+        nextFormAktUp === 'DISMANTLE' ||
+        nextFormAktUp === 'DISMANTLING' ||
+        nextFormAktUp.includes('READY');
+
       const updatePayload = {
         ...formData,
         catatan: cleanGeneralNote,
         catatanWaiting: combinedWaitingNote,
-        ikr: formData.aktivasi // sinkronkan IKR dengan Aktivasi
+        ikr: isPostActivationEdit ? 'Sudah' : formData.aktivasi
       };
 
       let finalAktivasi = updatePayload.aktivasi;
       let finalIkr = updatePayload.ikr;
       if (finalAktivasi === 'Waiting') { finalAktivasi = 'Belum'; finalIkr = 'Belum'; }
       else if (finalAktivasi === 'Aktif') { finalAktivasi = 'Sudah'; finalIkr = 'Sudah'; }
+      else if (isPostActivationEdit) { finalIkr = 'Sudah'; }
 
       const isWaitingUpdate = String(finalAktivasi || '').trim().toUpperCase() === 'WAITING' || String(finalAktivasi || '').trim().toUpperCase() === 'BELUM';
       const isPendingUpdate = String(finalAktivasi || '').trim().toUpperCase() === 'PENDING';
@@ -2138,6 +2175,10 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
         try {
           const localPayload = {
             ...updatePayload,
+            aktivasi: finalAktivasi,
+            status_aktivasi: finalAktivasi,
+            ikr: finalIkr,
+            status_ikr: finalIkr,
             ...(activeDispatch ? { activeWo: { ...activeDispatch, catatan: nextActiveWoNote } } : {}),
             catatanWaiting: isWaitingUpdate ? (updatePayload.catatanWaiting || updatePayload.catatan || '') : (isPendingUpdate ? finalCatatanPendingWithConfirm : (updatePayload.catatanWaiting || '')),
             catatan: isWaitingUpdate ? (updatePayload.catatanWaiting || updatePayload.catatan || '') : finalCatatanPendingWithConfirm,

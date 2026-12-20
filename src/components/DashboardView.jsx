@@ -345,7 +345,7 @@ export function DashboardView({
       const _isDis = akt === 'DISMANTLED' || akt === 'DISMANTLE';
       const _isAktivasi = _isAktif || _isSuspend || _isReady || _isDis || ikr === 'SUDAH';
       const _isIkr = ikrLower.includes('sudah');
-      const _isTotalPelangganAktif = ikr === 'SUDAH' || ikr.includes('DISMANTLE');
+      const _isTotalPelangganAktif = _isAktivasi;
 
       const _isInner = isInnercityCustomer(p, odpLookupMap);
       const _isPerc = !_isInner && isPercepatanCustomer(p, odpLookupMap);
