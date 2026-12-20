@@ -11,7 +11,6 @@ import {
   FileText,
   FileSpreadsheet,
   Download,
-  Copy,
   Check
 } from 'lucide-react';
 import {
@@ -20,6 +19,7 @@ import {
   createAiChatSession,
   syncAiChatSessionMessages
 } from '../services/aiChatService';
+import { captureActiveScreenContext } from '../utils/screenContextReader';
 
 const DEFAULT_PROMPTS = [
   { label: 'Briefing hari ini', prompt: 'Buatkan briefing operasional OpsTracker hari ini per 3 sektor, gamas, visit open, dan BAST partner' },
@@ -282,16 +282,6 @@ function MarkdownMessage({ content }) {
   );
 }
 
-function messageHasMarkdownTable(text) {
-  const lines = String(text || '').replace(/\r/g, '').split('\n');
-  for (let i = 0; i < lines.length - 1; i++) {
-    if (lines[i].includes('|') && /^\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1].trim())) {
-      return true;
-    }
-  }
-  return false;
-}
-
 function AiDocumentCard({ docSpec }) {
   const [busyFormat, setBusyFormat] = useState('');
   const [doneFormat, setDoneFormat] = useState('');
@@ -300,8 +290,8 @@ function AiDocumentCard({ docSpec }) {
   const hasTable =
     Number(docSpec?.table_count) > 0 ||
     (Array.isArray(docSpec?.sections) && docSpec.sections.some((s) => s?.table?.headers?.length > 0));
-  const showPdf = format === 'pdf' || format === 'both' || format === 'xlsx';
-  const showExcel = format === 'xlsx' || format === 'both' || hasTable;
+  const showPdf = format === 'pdf' || format === 'both';
+  const showExcel = format === 'xlsx' || format === 'both';
 
   const sectionCount = Array.isArray(docSpec?.sections) ? docSpec.sections.length : 0;
   const metaLabel = [
@@ -398,78 +388,6 @@ function AiDocumentCard({ docSpec }) {
           </button>
         )}
       </div>
-    </div>
-  );
-}
-
-function AssistantExportBar({ content }) {
-  const [copied, setCopied] = useState(false);
-  const [busy, setBusy] = useState('');
-  const hasTable = messageHasMarkdownTable(content);
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(String(content || ''));
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1600);
-    } catch {
-      // Abaikan jika clipboard diblokir browser
-    }
-  };
-
-  const handleQuickExport = async (fmt) => {
-    if (busy) return;
-    setBusy(fmt);
-    try {
-      const mod = await import('../utils/aiReportExporter');
-      const spec = mod.parseMarkdownToDocSpec(content, 'Laporan OpsTracker AI');
-      if (fmt === 'xlsx') {
-        mod.downloadAiExcelReport(spec);
-      } else {
-        mod.downloadAiPdfReport(spec);
-      }
-    } catch (err) {
-      console.error('Gagal ekspor cepat:', err);
-    } finally {
-      setBusy('');
-    }
-  };
-
-  return (
-    <div className="mt-2 pt-1.5 border-t border-slate-100 flex items-center gap-1.5 flex-wrap">
-      <button
-        type="button"
-        onClick={handleCopy}
-        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10.5px] font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
-        title="Salin teks laporan"
-      >
-        {copied ? <Check size={11} className="text-emerald-600" /> : <Copy size={11} />}
-        <span>{copied ? 'Tersalin' : 'Salin'}</span>
-      </button>
-
-      <button
-        type="button"
-        disabled={Boolean(busy)}
-        onClick={() => handleQuickExport('pdf')}
-        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10.5px] font-medium text-slate-500 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer disabled:opacity-60"
-        title="Ekspor jawaban ini ke PDF"
-      >
-        {busy === 'pdf' ? <Loader2 size={11} className="animate-spin" /> : <FileText size={11} />}
-        <span>PDF</span>
-      </button>
-
-      {hasTable && (
-        <button
-          type="button"
-          disabled={Boolean(busy)}
-          onClick={() => handleQuickExport('xlsx')}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10.5px] font-medium text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 transition-colors cursor-pointer disabled:opacity-60"
-          title="Ekspor tabel jawaban ini ke Excel"
-        >
-          {busy === 'xlsx' ? <Loader2 size={11} className="animate-spin" /> : <FileSpreadsheet size={11} />}
-          <span>Excel</span>
-        </button>
-      )}
     </div>
   );
 }
@@ -599,12 +517,17 @@ export default function OpsAiChatWidget({ currentUser = null, activeTab = '', pa
             })
             .catch(() => null);
 
+      const livePageContext = captureActiveScreenContext({
+        activeTab,
+        baseContext: pageContext
+      });
+
       const aiRes = await sendAiChatMessage({
         message: text,
         history: historySnapshot,
         user: currentUser,
         activeTab,
-        pageContext
+        pageContext: livePageContext
       });
 
       const assistantMsg = {
@@ -636,7 +559,10 @@ export default function OpsAiChatWidget({ currentUser = null, activeTab = '', pa
   };
 
   return (
-    <div className="fixed bottom-3 right-3 sm:bottom-4 sm:right-4 z-[9990] flex flex-col items-end">
+    <div
+      data-ops-ai-widget="true"
+      className="fixed bottom-3 right-3 sm:bottom-4 sm:right-4 z-[9990] flex flex-col items-end"
+    >
       {isOpen && (
         <div
           role="dialog"
@@ -764,10 +690,6 @@ export default function OpsAiChatWidget({ currentUser = null, activeTab = '', pa
                             ))}
                           </div>
                         )}
-                        {(!Array.isArray(m.documents) || m.documents.length === 0) &&
-                          (String(m.content || '').length >= 260 || messageHasMarkdownTable(m.content)) && (
-                            <AssistantExportBar content={m.content} />
-                          )}
                       </>
                     )}
                   </div>

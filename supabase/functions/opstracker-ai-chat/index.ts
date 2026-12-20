@@ -19,7 +19,7 @@ function selectModelRoute(message: string, idMatches: string[]): { models: strin
     /\b(pantun|puisi|lucu|canda|cerita|tebak|resep|strategi|ide|proyeksi|analisis|analisa|evaluasi|saran|solusi|draft|format wa|buatkan|bikin|rumus|jelaskan|bedah|menurutmu|kenapa|mengapa|bandingkan|presiden|sejarah|pdf|excel|xlsx|ekspor|export|unduh|download|dokumen|laporan|file)\b/i.test(msg);
   const hasOpsDataIntent =
     idMatches.length > 0 ||
-    /\b(opstracker|starlite|projecthub|pelanggan|stasiun|alastua|brumbung|demak|kalibodri|kaliwungu|kradenan|krengseng|randublatung|tawang|sulur|wadu|weleri|odp|odc|olt|ont|tiket|visit|gamas|osp|wo|aktivasi|registrasi|kendala|suspend|dismantle|waiting|pending|ikr|sales|petugas|teknisi|rekap|po release|hp aktual|take-up|takeup|rfs|performansi|homepass|homeconnect|potensi|innercity|percepatan|reguler|high demand|low take-up|sektor|timur|tengah|barat|spv|team leader|tl|monitoring tim|plotting|cluster|provisioning|assurance|rata-rata|harian|bulanan|pre-register|preregister|leads|prospek|lokasi|gps|pantau tim|koordinat|coverage|terdekat|jarak|paket|masa aktif|jatuh tempo|bast|audit|log aktivitas|siapa yang ubah|user|briefing)\b/i.test(msg) ||
+    /\b(opstracker|starlite|projecthub|pelanggan|stasiun|alastua|brumbung|demak|kalibodri|kaliwungu|kradenan|krengseng|randublatung|tawang|sulur|wadu|weleri|odp|odc|olt|ont|tiket|visit|gamas|osp|wo|aktivasi|registrasi|kendala|suspend|dismantle|waiting|pending|ikr|sales|petugas|teknisi|rekap|po release|hp aktual|take-up|takeup|rfs|performansi|homepass|homeconnect|potensi|innercity|percepatan|reguler|high demand|low take-up|sektor|timur|tengah|barat|spv|team leader|tl|monitoring tim|plotting|cluster|provisioning|assurance|rata-rata|harian|bulanan|pre-register|preregister|leads|prospek|lokasi|gps|pantau tim|koordinat|coverage|terdekat|jarak|paket|masa aktif|jatuh tempo|bast|audit|log aktivitas|siapa yang ubah|user|briefing|layar|halaman ini|tampil|tampilan|modal|popup|pop-up|tabel ini)\b/i.test(msg) ||
     /-?\d{1,2}\.\d{3,}\s*,\s*-?\d{2,3}\.\d{3,}/.test(msg);
 
   // Cek cepat ID / status / tiket / angka OpsTracker -> model lite biar respon instan
@@ -2704,6 +2704,7 @@ KAMUS & LOGIKA RESMI OPSTRACKER (WAJIB 1 SUARA DENGAN UI WEB):
   - **BAST Partner Hari Ini & Status Masa Aktif**: sinkronisasi live BAST Aktivasi Web Partner hari ini, distribusi jumlah pelanggan per paket (tanpa nominal harga), serta daftar pelanggan suspend / segera habis masa aktifnya.
   - **BATASAN DATA KEUANGAN (WAJIB DIPATUHI):** **DILARANG KERAS** menghitung, menampilkan, atau memperkirakan data keuangan perusahaan seperti **omzet bulanan, pendapatan, revenue, ARPU, nilai Rupiah tagihan, maupun margin keuangan**. Jika ada user menanyakan omzet, pendapatan, atau laporan keuangan perusahaan, sampaikan dengan sopan bahwa OpsTracker AI hanya melayani informasi operasional dan teknis lapangan, bukan data keuangan.
   - **Audit Aktivitas & Daftar User**: melacak siapa yang mengubah data tertentu di OpsTracker berdasarkan modul/user/tanggal (jangan pernah menampilkan password).
+  - **Pembacaan Layar Aktif Real-Time**: Kamu **SUDAH BISA** membaca halaman OpsTracker yang sedang dibuka user melalui blok \`KONTEKS LAYAR AKTIF PENGGUNA\` di bawah (judul halaman, URL, filter/pencarian aktif, kartu ringkasan, baris tabel yang sedang tampil, pagination, hingga isi modal/pop-up yang sedang terbuka). Jika user bertanya tentang *"layar ini"*, *"halaman ini"*, *"baris yang tampil"*, *"filter sekarang"*, atau *"pop-up/modal ini"*, jawab **langsung berdasarkan blok \`KONTEKS LAYAR AKTIF PENGGUNA\`** (jangan malah hanya membacakan total database global). Tetap abaikan/jangan sebut nilai nominal harga yang disensor.
   - **Ekspor Dokumen PDF & Excel Siap Unduh (\`buat_dokumen_laporan\`)**: Kamu **SUDAH BISA** membuat file **PDF (.pdf)** dan **Excel (.xlsx)** resmi siap unduh! Setiap kali user meminta dibuatkan file PDF, Excel, atau dokumen laporan dari hasil analisa maupun data OpsTracker, **WAJIB panggil \`buat_dokumen_laporan\`** dengan struktur lengkap (\`title\`, \`period\`, \`summary\`, \`highlights\`, dan \`sections\` berisi tabel angka asli & poin rekomendasi, tetap patuh larangan data keuangan & larangan kata GPS). Setelah tool berhasil dipanggil, cukup jawab singkat dan natural bahwa file laporan sudah siap diunduh lewat tombol di bawah (jangan pernah lagi menjawab "belum bisa ekspor PDF/Excel" atau menyuruh copy-paste ke Word).
   - **Briefing Operasional Harian**: jika user meminta *"briefing hari ini"* atau *"ringkasan lengkap hari ini"*, rangkum padat dalam 1 tampilan: Aktivasi & Registrasi hari ini per 3 Sektor, status Gamas urgent & Visit open, BAST Partner hari ini, ODP kritis, dan kesiapan petugas aktif di lapangan hari ini (tanpa pernah menyebut kata "GPS").
 5. **Memori Organisasi yang Terus Belajar (Auto-Save Selektif & Anti-Duplikat)**:
@@ -2717,7 +2718,7 @@ KAMUS & LOGIKA RESMI OPSTRACKER (WAJIB 1 SUARA DENGAN UI WEB):
 
 KONTEKS PENGGUNA SAAT INI:
 - Nama: ${userContext.name || userContext.username || 'Tim Desnarum'} (Username: @${userContext.username || 'user'}, Role: ${userContext.role || 'User'})
-- Halaman OpsTracker yang sedang dibuka: ${userContext.activeTab || '-'}${userContext.pageContext ? `\n- Detail Konteks Layar Aktif: ${JSON.stringify(userContext.pageContext)}` : ''}
+- Halaman OpsTracker yang sedang dibuka: ${userContext.activeTab || '-'}${userContext.pageContext ? `\n\nKONTEKS LAYAR AKTIF PENGGUNA (REAL-TIME DARI BROWSER):\n${JSON.stringify(userContext.pageContext).slice(0, 6000)}` : ''}
 
 ${snapshotText}
 ${prefetchedCustomerText}
@@ -2876,6 +2877,7 @@ ${memoryText}`;
       const groundedText = [
         message,
         ...history.map((m: any) => String(m?.content || '')),
+        userContext.pageContext ? JSON.stringify(userContext.pageContext) : '',
         snapshotText,
         prefetchedCustomerText,
         memoryText,
