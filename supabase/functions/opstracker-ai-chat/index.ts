@@ -12,6 +12,11 @@ const DEFAULT_STARLITE_TOKEN = 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJp
 const STARLITE_BASE = 'https://api-mitra.starliteindonesia.com/mitra';
 const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3-flash-preview'];
 const GEMINI_MODELS_SMART = ['gemini-3-flash-preview', 'gemini-3.5-flash-lite'];
+const NVIDIA_NIM_MODELS = [
+  'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'qwen/qwen4-35b-a3b',
+  'nvidia/nemotron-3.5-super-vl-120b-a12b',
+];
 const OPENROUTER_MODELS_FREE = [
   'nvidia/nemotron-3.5-lightning:free',
   'z-ai/glm-5.3:free',
@@ -3543,23 +3548,26 @@ function convertGeminiPayloadToOpenAi(payload: Record<string, any>) {
   };
 }
 
-async function callOpenRouterWithFallback(
-  apiKey: string,
-  payload: Record<string, any>,
-  modelsOrder: string[] = OPENROUTER_MODELS_FREE
-) {
+async function callOpenAiCompatWithFallback(opts: {
+  providerTag: string;
+  endpointUrl: string;
+  apiKey: string;
+  extraHeaders?: Record<string, string>;
+  modelsOrder: string[];
+  payload: Record<string, any>;
+}) {
+  const { providerTag, endpointUrl, apiKey, extraHeaders = {}, modelsOrder, payload } = opts;
   let lastError = '';
   const openAiBodyBase = convertGeminiPayloadToOpenAi(payload);
 
   for (const model of modelsOrder) {
     try {
-      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      const res = await fetch(endpointUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${apiKey}`,
-          'HTTP-Referer': 'https://desnarum-opstracker.web.app',
-          'X-Title': 'Desnarum OpsTracker AI',
+          ...extraHeaders,
         },
         body: JSON.stringify({ model, ...openAiBodyBase }),
         signal: AbortSignal.timeout(45000),
@@ -3583,7 +3591,7 @@ async function callOpenRouterWithFallback(
             }
             parts.push({
               functionCall: {
-                id: tc.id || `or_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                id: tc.id || `${providerTag}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
                 name: String(tc?.function?.name || ''),
                 args: parsedArgs,
               },
@@ -3593,7 +3601,7 @@ async function callOpenRouterWithFallback(
         if (parts.length > 0) {
           return {
             ok: true,
-            model: `openrouter/${json.model || model}`,
+            model: `${providerTag}/${json.model || model}`,
             json: {
               candidates: [
                 {
@@ -3605,44 +3613,84 @@ async function callOpenRouterWithFallback(
           };
         }
       }
-      lastError = json?.error?.message || `HTTP ${res.status} (${model})`;
+      lastError = json?.error?.message || json?.detail || `HTTP ${res.status} (${model})`;
     } catch (err: any) {
       lastError = err?.message || `Network error (${model})`;
     }
   }
-  return { ok: false, model: modelsOrder[0], error: lastError || 'Gagal menghubungi OpenRouter API' };
+  return { ok: false, model: modelsOrder[0], error: lastError || `Gagal menghubungi ${providerTag}` };
 }
 
 async function callLlmWithFallback(
-  geminiApiKey: string,
-  openRouterApiKey: string,
+  keys: { geminiApiKey: string; nvidiaApiKey: string; openRouterApiKey: string },
   payload: Record<string, any>,
   modelsOrder: string[] = GEMINI_MODELS,
   preferProvider = 'auto'
 ) {
-  if (preferProvider === 'openrouter' && openRouterApiKey) {
-    const orRes = await callOpenRouterWithFallback(openRouterApiKey, payload);
-    if (orRes.ok) return orRes;
-    if (geminiApiKey) return await callGeminiWithFallback(geminiApiKey, payload, modelsOrder);
-    return orRes;
-  }
+  const { geminiApiKey, nvidiaApiKey, openRouterApiKey } = keys;
 
-  let geminiRes: any = { ok: false, model: modelsOrder[0], error: 'GEMINI_API_KEY kosong.' };
-  if (geminiApiKey) {
-    geminiRes = await callGeminiWithFallback(geminiApiKey, payload, modelsOrder);
-    if (geminiRes.ok) return geminiRes;
-  }
+  const tryGemini = () =>
+    geminiApiKey
+      ? callGeminiWithFallback(geminiApiKey, payload, modelsOrder)
+      : Promise.resolve({ ok: false, model: modelsOrder[0], error: 'GEMINI_API_KEY kosong' });
 
-  if (openRouterApiKey) {
-    const orRes = await callOpenRouterWithFallback(openRouterApiKey, payload);
-    if (orRes.ok) return orRes;
-    return {
-      ok: false,
-      model: orRes.model,
-      error: `Gemini (${geminiRes.error}) & OpenRouter (${orRes.error})`,
-    };
+  const tryNvidia = () =>
+    nvidiaApiKey
+      ? callOpenAiCompatWithFallback({
+          providerTag: 'nvidia',
+          endpointUrl: 'https://integrate.api.nvidia.com/v1/chat/completions',
+          apiKey: nvidiaApiKey,
+          modelsOrder: NVIDIA_NIM_MODELS,
+          payload,
+        })
+      : Promise.resolve({ ok: false, model: NVIDIA_NIM_MODELS[0], error: 'NVIDIA_API_KEY kosong' });
+
+  const tryOpenRouter = () =>
+    openRouterApiKey
+      ? callOpenAiCompatWithFallback({
+          providerTag: 'openrouter',
+          endpointUrl: 'https://openrouter.ai/api/v1/chat/completions',
+          apiKey: openRouterApiKey,
+          extraHeaders: {
+            'HTTP-Referer': 'https://desnarum-opstracker.web.app',
+            'X-Title': 'Desnarum OpsTracker AI',
+          },
+          modelsOrder: OPENROUTER_MODELS_FREE,
+          payload,
+        })
+      : Promise.resolve({ ok: false, model: OPENROUTER_MODELS_FREE[0], error: 'OPENROUTER_API_KEY kosong' });
+
+  const order =
+    preferProvider === 'nvidia'
+      ? [
+          { name: 'NVIDIA NIM', configured: Boolean(nvidiaApiKey), fn: tryNvidia },
+          { name: 'Gemini', configured: Boolean(geminiApiKey), fn: tryGemini },
+          { name: 'OpenRouter', configured: Boolean(openRouterApiKey), fn: tryOpenRouter },
+        ]
+      : preferProvider === 'openrouter'
+      ? [
+          { name: 'OpenRouter', configured: Boolean(openRouterApiKey), fn: tryOpenRouter },
+          { name: 'NVIDIA NIM', configured: Boolean(nvidiaApiKey), fn: tryNvidia },
+          { name: 'Gemini', configured: Boolean(geminiApiKey), fn: tryGemini },
+        ]
+      : [
+          { name: 'Gemini', configured: Boolean(geminiApiKey), fn: tryGemini },
+          { name: 'NVIDIA NIM', configured: Boolean(nvidiaApiKey), fn: tryNvidia },
+          { name: 'OpenRouter', configured: Boolean(openRouterApiKey), fn: tryOpenRouter },
+        ];
+
+  const errors: string[] = [];
+  for (const p of order) {
+    if (!p.configured) continue;
+    const res: any = await p.fn();
+    if (res.ok) return res;
+    errors.push(`${p.name} (${res.error})`);
   }
-  return geminiRes;
+  return {
+    ok: false,
+    model: modelsOrder[0],
+    error: errors.join(' | ') || 'Tidak ada provider LLM yang terkonfigurasi.',
+  };
 }
 
 Deno.serve(async (req) => {
@@ -3652,10 +3700,12 @@ Deno.serve(async (req) => {
 
   try {
     const geminiApiKey = Deno.env.get('GEMINI_API_KEY') || '';
+    const nvidiaApiKey = Deno.env.get('NVIDIA_API_KEY') || '';
     const openRouterApiKey = Deno.env.get('OPENROUTER_API_KEY') || '';
-    if (!geminiApiKey && !openRouterApiKey) {
+    const llmKeys = { geminiApiKey, nvidiaApiKey, openRouterApiKey };
+    if (!geminiApiKey && !nvidiaApiKey && !openRouterApiKey) {
       return new Response(
-        JSON.stringify({ success: false, error: 'GEMINI_API_KEY maupun OPENROUTER_API_KEY belum dikonfigurasi di Supabase Edge Function Secrets.' }),
+        JSON.stringify({ success: false, error: 'GEMINI_API_KEY, NVIDIA_API_KEY, maupun OPENROUTER_API_KEY belum dikonfigurasi di Supabase Edge Function Secrets.' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -3894,8 +3944,7 @@ ${memoryText}`;
 
     for (let step = 0; step < 8; step++) {
       const geminiRes = await callLlmWithFallback(
-        geminiApiKey,
-        openRouterApiKey,
+        llmKeys,
         {
           systemInstruction: { parts: [{ text: systemInstruction }] },
           contents,
@@ -3934,8 +3983,7 @@ ${memoryText}`;
         if (finishReason === 'MAX_TOKENS' && finalReply) {
           try {
             const contRes = await callLlmWithFallback(
-              geminiApiKey,
-              openRouterApiKey,
+              llmKeys,
               {
                 systemInstruction: { parts: [{ text: systemInstruction }] },
                 contents: [
@@ -4040,8 +4088,7 @@ ${memoryText}`;
 
         for (let nStep = 0; nStep < 4; nStep++) {
           const nRes = await callLlmWithFallback(
-            geminiApiKey,
-            openRouterApiKey,
+            llmKeys,
             {
               systemInstruction: { parts: [{ text: systemInstruction }] },
               contents: numericCheckContents,
@@ -4158,7 +4205,7 @@ ${memoryText}`;
           ];
 
           for (let vStep = 0; vStep < 3; vStep++) {
-            const vRes = await callLlmWithFallback(geminiApiKey, openRouterApiKey, {
+            const vRes = await callLlmWithFallback(llmKeys, {
               systemInstruction: { parts: [{ text: systemInstruction }] },
               contents: verifyContents,
               tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
@@ -4228,7 +4275,7 @@ ${memoryText}`;
 
     if (isExplicitRememberCommand && !toolsUsed.includes('simpan_memori_operasional') && finalReply) {
       try {
-        const memFallbackRes = await callLlmWithFallback(geminiApiKey, openRouterApiKey, {
+        const memFallbackRes = await callLlmWithFallback(llmKeys, {
           systemInstruction: { parts: [{ text: systemInstruction }] },
           contents: [
             ...contents,
@@ -4280,8 +4327,7 @@ ${memoryText}`;
         const wantPdf = /\bpdf\b/i.test(trimmedMsg);
         const reqFmt = wantPdf && wantExcel ? 'both' : wantExcel ? 'xlsx' : 'pdf';
         const docFallbackRes = await callLlmWithFallback(
-          geminiApiKey,
-          openRouterApiKey,
+          llmKeys,
           {
             systemInstruction: { parts: [{ text: systemInstruction }] },
             contents: [
