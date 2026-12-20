@@ -15,20 +15,28 @@ const GEMINI_MODELS_SMART = ['gemini-3-flash-preview', 'gemini-3.5-flash-lite'];
 
 function selectModelRoute(message: string, idMatches: string[]): { models: string[]; temperature: number } {
   const msg = String(message || '').toLowerCase();
+  const hasAnalyticsOrChallenge =
+    /\b(rekor|tertinggi|terbanyak|terendah|puncak|peak|ranking|peringkat|top|rata-rata|tren|lama|durasi|lead time|rasio|persen|persentase|selisih|anomali|gak mungkin|ga mungkin|tidak mungkin|salah|keliru|yakin|cek ulang|koreksi|hitung ulang|sepanjang masa|pernah aktif|per bulan|per minggu|per hari|sql|query|analisa|analisis|evaluasi|bandingkan|banding)\b/i.test(msg);
   const hasStrategyOrCreative =
-    /\b(pantun|puisi|lucu|canda|cerita|tebak|resep|strategi|ide|proyeksi|analisis|analisa|evaluasi|saran|solusi|draft|format wa|buatkan|bikin|rumus|jelaskan|bedah|menurutmu|kenapa|mengapa|bandingkan|presiden|sejarah|pdf|excel|xlsx|ekspor|export|unduh|download|dokumen|laporan|file)\b/i.test(msg);
+    hasAnalyticsOrChallenge ||
+    /\b(pantun|puisi|lucu|canda|cerita|tebak|resep|strategi|ide|proyeksi|saran|solusi|draft|format wa|buatkan|bikin|rumus|jelaskan|bedah|menurutmu|kenapa|mengapa|presiden|sejarah|pdf|excel|xlsx|ekspor|export|unduh|download|dokumen|laporan|file)\b/i.test(msg);
   const hasOpsDataIntent =
     idMatches.length > 0 ||
+    hasAnalyticsOrChallenge ||
     /\b(opstracker|starlite|projecthub|pelanggan|stasiun|alastua|brumbung|demak|kalibodri|kaliwungu|kradenan|krengseng|randublatung|tawang|sulur|wadu|weleri|odp|odc|olt|ont|tiket|visit|gamas|osp|wo|aktivasi|registrasi|kendala|suspend|dismantle|waiting|pending|ikr|sales|petugas|teknisi|rekap|po release|hp aktual|take-up|takeup|rfs|performansi|homepass|homeconnect|potensi|innercity|percepatan|reguler|high demand|low take-up|sektor|timur|tengah|barat|spv|team leader|tl|monitoring tim|plotting|cluster|provisioning|assurance|rata-rata|harian|bulanan|pre-register|preregister|leads|prospek|lokasi|gps|pantau tim|koordinat|coverage|terdekat|jarak|paket|masa aktif|jatuh tempo|bast|audit|log aktivitas|siapa yang ubah|user|briefing|layar|halaman ini|tampil|tampilan|modal|popup|pop-up|tabel ini)\b/i.test(msg) ||
     /-?\d{1,2}\.\d{3,}\s*,\s*-?\d{2,3}\.\d{3,}/.test(msg);
 
+  // Analisa / rekor / sanggahan / cek ulang -> model pintar + suhu sangat ketat (anti-halusinasi)
+  if (hasAnalyticsOrChallenge && hasOpsDataIntent) {
+    return { models: GEMINI_MODELS_SMART, temperature: 0.1 };
+  }
   // Cek cepat ID / status / tiket / angka OpsTracker -> model lite biar respon instan
   if (!hasStrategyOrCreative && hasOpsDataIntent) {
     return { models: GEMINI_MODELS, temperature: 0.15 };
   }
-  // Strategi / analisa / draft OpsTracker -> model lebih pintar + suhu terjaga
+  // Strategi / draft / ekspor OpsTracker -> model pintar + suhu terjaga
   if (hasOpsDataIntent) {
-    return { models: GEMINI_MODELS_SMART, temperature: 0.25 };
+    return { models: GEMINI_MODELS_SMART, temperature: 0.2 };
   }
   // Obrolan bebas / kreatif (pantun, pertanyaan umum, dll.) -> model pintar + suhu lebih luwes
   return { models: GEMINI_MODELS_SMART, temperature: 0.6 };
@@ -77,6 +85,8 @@ function normalizeDateYmd(raw?: string | null): string {
   if (mYmd) return `${mYmd[1]}-${mYmd[2].padStart(2, '0')}-${mYmd[3].padStart(2, '0')}`;
   const mDmy = str.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})/);
   if (mDmy) return `${mDmy[3]}-${mDmy[2].padStart(2, '0')}-${mDmy[1].padStart(2, '0')}`;
+  const mDmy2 = str.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{2})(?:\D|$)/);
+  if (mDmy2) return `20${mDmy2[3]}-${mDmy2[2].padStart(2, '0')}-${mDmy2[1].padStart(2, '0')}`;
   return '';
 }
 
@@ -948,17 +958,13 @@ async function executeTool(
 
   if (name === 'rekap_operasional') {
     const todayWib = getTodayWibDate();
+    const isAllTime = Boolean(args.all_time);
     const startRaw = normalizeDateYmd(args.tanggal_mulai);
     const endRaw = normalizeDateYmd(args.tanggal_selesai);
     const singleDate = normalizeDateYmd(args.tanggal);
-    const startDate = startRaw || singleDate || todayWib;
-    const rawEndDate = endRaw || (startRaw ? todayWib : startDate);
+    const startDate = isAllTime ? '2020-01-01' : (startRaw || singleDate || todayWib);
+    const rawEndDate = isAllTime ? todayWib : (endRaw || (startRaw ? todayWib : startDate));
     const endDate = rawEndDate < startDate ? startDate : rawEndDate;
-    const effectiveEndForAvg = endDate > todayWib && startDate <= todayWib ? todayWib : endDate;
-    const daysCount = Math.max(
-      1,
-      Math.floor((new Date(`${effectiveEndForAvg}T00:00:00+07:00`).getTime() - new Date(`${startDate}T00:00:00+07:00`).getTime()) / 86_400_000) + 1
-    );
 
     const stasiunFilter = String(args.stasiun || '').trim().toLowerCase();
     const sektorFilter = String(args.sektor || '').trim().toLowerCase().replace(/^sektor\s+/, '');
@@ -984,8 +990,8 @@ async function executeTool(
     const statusCounts: Record<string, number> = {};
     const aktivasiPerTeknisi: Record<string, number> = {};
     const registrasiPerSales: Record<string, number> = {};
-    const perSektor: Record<string, { sektor: string; spv_site: string; stasiun_list: string[]; total_registrasi: number; total_aktivasi: number; aktif_kumulatif: number; aktivasi_hc_kumulatif: number; hari_beraktivasi: Set<string> }> = {};
-    const perStasiun: Record<string, { stasiun: string; sektor: string; total_registrasi: number; total_aktivasi: number; aktif_kumulatif: number }> = {};
+    const perSektor: Record<string, { sektor: string; spv_site: string; stasiun_list: string[]; total_registrasi: number; total_aktivasi: number; aktif_kumulatif: number; aktivasi_hc_kumulatif: number; hari_beraktivasi: Set<string>; dailyAct: Record<string, number> }> = {};
+    const perStasiun: Record<string, { stasiun: string; sektor: string; total_registrasi: number; total_aktivasi: number; aktif_kumulatif: number; dailyAct: Record<string, number> }> = {};
     const dailyMap: Record<string, { tanggal: string; registrasi: number; aktivasi: number }> = {};
 
     for (const sec of teamCfg.sectors) {
@@ -999,11 +1005,13 @@ async function executeTool(
         aktif_kumulatif: 0,
         aktivasi_hc_kumulatif: 0,
         hari_beraktivasi: new Set<string>(),
+        dailyAct: {},
       };
     }
 
     let regInPeriod = 0;
     let actInPeriod = 0;
+    let earliestActDate = '';
 
     for (const p of pelangganRows) {
       if (!matchScope(p.stasiun)) continue;
@@ -1022,10 +1030,11 @@ async function executeTool(
           aktif_kumulatif: 0,
           aktivasi_hc_kumulatif: 0,
           hari_beraktivasi: new Set<string>(),
+          dailyAct: {},
         };
       }
       if (!perStasiun[st]) {
-        perStasiun[st] = { stasiun: st, sektor: sek, total_registrasi: 0, total_aktivasi: 0, aktif_kumulatif: 0 };
+        perStasiun[st] = { stasiun: st, sektor: sek, total_registrasi: 0, total_aktivasi: 0, aktif_kumulatif: 0, dailyAct: {} };
       }
 
       if (g === 'AKTIF') {
@@ -1051,15 +1060,37 @@ async function executeTool(
       const actYmd = normalizeDateYmd(p.tgl_aktivasi);
       if ((g === 'AKTIF' || g === 'SUSPEND' || g === 'READY TO DISMANTLE' || g === 'DISMANTLED') && inDateRange(actYmd)) {
         actInPeriod++;
+        if (!earliestActDate || actYmd < earliestActDate) earliestActDate = actYmd;
         perSektor[sek].total_aktivasi++;
         perSektor[sek].hari_beraktivasi.add(actYmd);
+        perSektor[sek].dailyAct[actYmd] = (perSektor[sek].dailyAct[actYmd] || 0) + 1;
         perStasiun[st].total_aktivasi++;
+        perStasiun[st].dailyAct[actYmd] = (perStasiun[st].dailyAct[actYmd] || 0) + 1;
         if (!dailyMap[actYmd]) dailyMap[actYmd] = { tanggal: actYmd, registrasi: 0, aktivasi: 0 };
         dailyMap[actYmd].aktivasi++;
         const tek = String(p.petugas_aktivasi || p.petugas_ikr || 'Tidak tercatat').trim();
         aktivasiPerTeknisi[tek] = (aktivasiPerTeknisi[tek] || 0) + 1;
       }
     }
+
+    const effectiveStartDate = isAllTime && earliestActDate ? earliestActDate : startDate;
+    const effectiveEndForAvg = endDate > todayWib && effectiveStartDate <= todayWib ? todayWib : endDate;
+    const daysCount = Math.max(
+      1,
+      Math.floor((new Date(`${effectiveEndForAvg}T00:00:00+07:00`).getTime() - new Date(`${effectiveStartDate}T00:00:00+07:00`).getTime()) / 86_400_000) + 1
+    );
+
+    const findPeak = (dMap: Record<string, number>) => {
+      let maxVal = 0;
+      let maxDate = '-';
+      for (const [tgl, cnt] of Object.entries(dMap)) {
+        if (cnt > maxVal || (cnt === maxVal && tgl > maxDate)) {
+          maxVal = cnt;
+          maxDate = tgl;
+        }
+      }
+      return { rekor_aktivasi_1_hari: maxVal, tanggal_rekor_aktivasi: maxDate };
+    };
 
     const visitsInPeriod = visitRows.filter((v: any) => matchScope(v.stasiun) && inDateRange(normalizeDateYmd(v.timestamp)));
     const openVisits = visitRows.filter((v: any) => matchScope(v.stasiun) && !['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(String(v.status_visit || '').toUpperCase()));
@@ -1072,6 +1103,7 @@ async function executeTool(
       rata_rata_aktivasi_per_hari: Number((s.total_aktivasi / daysCount).toFixed(2)),
       rata_rata_hari_aktif_beroperasi: s.hari_beraktivasi.size > 0 ? Number((s.total_aktivasi / s.hari_beraktivasi.size).toFixed(2)) : 0,
       jumlah_hari_ada_aktivasi: s.hari_beraktivasi.size,
+      ...findPeak(s.dailyAct),
       total_registrasi: s.total_registrasi,
       rata_rata_registrasi_per_hari: Number((s.total_registrasi / daysCount).toFixed(2)),
       aktif_kumulatif: s.aktif_kumulatif,
@@ -1081,15 +1113,31 @@ async function executeTool(
     const rekapPerStasiun = Object.values(perStasiun)
       .sort((a, b) => b.total_aktivasi - a.total_aktivasi || b.aktif_kumulatif - a.aktif_kumulatif)
       .map((s) => ({
-        ...s,
+        stasiun: s.stasiun,
+        sektor: s.sektor,
+        total_registrasi: s.total_registrasi,
+        total_aktivasi: s.total_aktivasi,
+        aktif_kumulatif: s.aktif_kumulatif,
         rata_rata_aktivasi_per_hari: Number((s.total_aktivasi / daysCount).toFixed(2)),
+        rata_rata_per_minggu: Number(((s.total_aktivasi / daysCount) * 7).toFixed(2)),
+        rata_rata_per_bulan: Number(((s.total_aktivasi / daysCount) * 30).toFixed(2)),
+        ...findPeak(s.dailyAct),
       }));
 
     const trenHarian = Object.values(dailyMap).sort((a, b) => a.tanggal.localeCompare(b.tanggal));
+    let globalPeakAct = 0;
+    let globalPeakActDate = '-';
+    for (const d of trenHarian) {
+      if (d.aktivasi > globalPeakAct || (d.aktivasi === globalPeakAct && d.tanggal > globalPeakActDate)) {
+        globalPeakAct = d.aktivasi;
+        globalPeakActDate = d.tanggal;
+      }
+    }
 
     return {
-      periode: startDate === endDate ? startDate : `${startDate} s/d ${endDate}`,
-      tanggal_mulai: startDate,
+      periode: effectiveStartDate === endDate ? effectiveStartDate : `${effectiveStartDate} s/d ${endDate}`,
+      all_time: isAllTime,
+      tanggal_mulai: effectiveStartDate,
       tanggal_selesai: endDate,
       jumlah_hari_kalender: daysCount,
       filter_sektor: sektorFilter ? sektorFilter : 'Semua Sektor',
@@ -1099,6 +1147,8 @@ async function executeTool(
       rata_rata_registrasi_per_hari: Number((regInPeriod / daysCount).toFixed(2)),
       total_aktivasi_periode: actInPeriod,
       rata_rata_aktivasi_per_hari: Number((actInPeriod / daysCount).toFixed(2)),
+      rekor_aktivasi_1_hari_global: globalPeakAct,
+      tanggal_rekor_aktivasi_global: globalPeakActDate,
       rekap_per_sektor: rekapPerSektor,
       rekap_per_stasiun: rekapPerStasiun,
       ...(daysCount <= 35 ? { tren_harian: trenHarian } : {}),
@@ -2247,6 +2297,97 @@ async function executeTool(
     };
   }
 
+  if (name === 'analisa_sql_opstracker') {
+    const rawSql = String(args.sql || '').trim().replace(/;\s*$/, '');
+    if (!rawSql) {
+      return { success: false, error: 'Parameter sql wajib diisi dengan query SELECT PostgreSQL.' };
+    }
+    const upperSql = rawSql.toUpperCase();
+    if (!/^(SELECT|WITH)\s+/.test(upperSql)) {
+      return { success: false, error: 'Hanya query SELECT / WITH read-only yang diizinkan.' };
+    }
+    if (rawSql.includes(';') || rawSql.includes('--') || rawSql.includes('/*')) {
+      return { success: false, error: 'Multi-statement dan komentar SQL tidak diizinkan.' };
+    }
+    if (/\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|REVOKE|COPY|EXECUTE|CALL|DO|LOCK|VACUUM|ANALYZE|SET_CONFIG|PG_READ_FILE|PG_LS_DIR|DBLINK)\b/.test(upperSql)) {
+      return { success: false, error: 'Operasi modifikasi atau administratif tidak diizinkan.' };
+    }
+    if (/\b(PASSWORD|PASS|TOKEN|SECRET|API_KEY|HARGA_PAKET|TOTAL_TAGIHAN|GRAND_TOTAL|HARGA|OMZET|REVENUE|ARPU|KOMISI|COMMISSION|STARLITE_BILLING_SNAPSHOTS|USERS)\b/.test(upperSql)) {
+      return { success: false, error: 'Akses ke kolom password, tabel users, atau data keuangan tidak diizinkan.' };
+    }
+
+    // Validasi whitelist tabel OpsTracker (kecualikan nama CTE yang dideklarasikan di WITH)
+    const ALLOWED_TABLES = new Set([
+      'data_pelanggan',
+      'po_release',
+      'odp',
+      'log_visit',
+      'log_wo_dispatch',
+      'log_gamas',
+      'rekap_massal',
+      'list_petugas',
+      'petugas',
+      'pre_register_leads',
+      'teknisi_locations',
+      'activity_logs',
+      'starlite_station_counts',
+      'starlite_team_config',
+      'ai_knowledge_memory',
+    ]);
+    const cteNames = new Set<string>();
+    const cteRe = /\b(?:WITH|,)\s*([a-zA-Z_][a-zA-Z0-9_]*)\s+AS\s*\(/gi;
+    let cteMatch: RegExpExecArray | null;
+    while ((cteMatch = cteRe.exec(rawSql)) !== null) {
+      cteNames.add(cteMatch[1].toLowerCase());
+    }
+    const tblRe = /\b(?:FROM|JOIN)\s+(?:public\.)?"?([a-zA-Z_][a-zA-Z0-9_]*)"?/gi;
+    let tblMatch: RegExpExecArray | null;
+    while ((tblMatch = tblRe.exec(rawSql)) !== null) {
+      const tName = tblMatch[1].toLowerCase();
+      // Abaikan kata kunci SQL yang kadang muncul setelah FROM (mis. EXTRACT(DAY FROM ...), SUBSTRING(... FROM ...))
+      if (['tgl_aktivasi', 'tanggal_registrasi', 'tanggal_dismantle', 'created_at', 'updated_at', 'timestamp', 'recorded_at'].includes(tName)) {
+        continue;
+      }
+      if (!cteNames.has(tName) && !ALLOWED_TABLES.has(tName)) {
+        // Pastikan ini bukan argumen fungsi (mis. SUBSTRING(col FROM '...')) atau ekspresi bukan nama tabel
+        const beforeIdx = Math.max(0, tblMatch.index - 25);
+        const beforeSlice = rawSql.slice(beforeIdx, tblMatch.index).toUpperCase();
+        if (beforeSlice.includes('EXTRACT(') || beforeSlice.includes('SUBSTRING(') || beforeSlice.includes('TRIM(')) {
+          continue;
+        }
+        return {
+          success: false,
+          error: `Tabel "${tName}" tidak termasuk tabel operasional OpsTracker yang diizinkan.`,
+        };
+      }
+    }
+
+    const { data, error } = await opsDb.rpc('run_readonly_ops_query', { sql_query: rawSql });
+    if (error) {
+      return {
+        success: false,
+        error: `Query SQL gagal: ${error.message}. Perbaiki sintaks SQL PostgreSQL lalu jalankan ulang.`,
+      };
+    }
+
+    const rows = Array.isArray(data) ? data : [];
+    const hasNullGroupKey = rows.some((r: any) =>
+      r && typeof r === 'object' && Object.entries(r).some(([k, v]) => v === null && /(tgl|tanggal|date|bulan|month|stasiun|sektor)/i.test(k))
+    );
+    return {
+      success: true,
+      row_count: rows.length,
+      truncated: rows.length >= 200,
+      ...(hasNullGroupKey
+        ? {
+            peringatan_null:
+              'Ada baris dengan kolom tanggal/grup bernilai null (data tanpa tanggal / belum aktif). JANGAN pernah menganggap baris null sebagai rekor harian atau tanggal tertentu; abaikan atau filter dengan WHERE ops_parse_date(...) IS NOT NULL.',
+          }
+        : {}),
+      rows,
+    };
+  }
+
   return { error: `Tool "${name}" tidak dikenal.` };
 }
 
@@ -2267,16 +2408,35 @@ const TOOL_DECLARATIONS = [
   },
   {
     name: 'rekap_operasional',
-    description: 'Hitung rekap operasional harian, rentang tanggal, maupun bulanan (total & rata-rata aktivasi harian, registrasi baru, breakdown per Sektor Timur/Tengah/Barat dan per Stasiun, top teknisi, top sales, tiket visit open, petugas aktif). Gunakan tanggal_mulai + tanggal_selesai untuk menghitung rata-rata harian atau rekap periode.',
+    description: 'Hitung rekap operasional harian, rentang tanggal, bulanan, maupun sepanjang masa (all_time: true): total aktivasi & registrasi, rata-rata per hari/minggu/bulan, REKOR AKTIVASI TERTINGGI 1 HARI + TANGGAL REKORNYA per stasiun, per sektor, dan global, top teknisi, top sales, tiket visit open, dan petugas aktif.',
     parameters: {
       type: 'object',
       properties: {
-        tanggal: { type: 'string', description: 'Format YYYY-MM-DD untuk 1 tanggal spesifik (kosongkan jika pakai tanggal_mulai/tanggal_selesai atau untuk hari ini WIB)' },
+        all_time: { type: 'boolean', description: 'Set true jika user menanyakan rekor tertinggi sepanjang masa atau statistik seluruh periode historis' },
+        tanggal: { type: 'string', description: 'Format YYYY-MM-DD untuk 1 tanggal spesifik (kosongkan jika pakai all_time atau tanggal_mulai/tanggal_selesai)' },
         tanggal_mulai: { type: 'string', description: 'Format YYYY-MM-DD awal rentang periode (mis. 2026-12-01 untuk rekap bulan ini atau 7/30 hari terakhir)' },
         tanggal_selesai: { type: 'string', description: 'Format YYYY-MM-DD akhir rentang periode (default hari ini WIB jika tanggal_mulai diisi)' },
         sektor: { type: 'string', description: 'Opsional filter sektor: Timur, Tengah, atau Barat' },
         stasiun: { type: 'string', description: 'Opsional filter nama stasiun' },
       },
+    },
+  },
+  {
+    name: 'analisa_sql_opstracker',
+    description: 'Menjalankan query SQL PostgreSQL SELECT read-only langsung ke database operasional OpsTracker (maks 200 baris, timeout 5 detik). WAJIB dipakai untuk pertanyaan analitik kustom apa pun yang tidak tersedia langsung di tool lain: rekor puncak harian/mingguan/bulanan + tanggalnya, rata-rata lead time registrasi ke aktivasi, rasio kendala per sales/stasiun, tren per bulan/tahun, distribusi jam, churn/dismantle cepat, atau verifikasi ulang saat user menyanggah suatu angka. DILARANG mengakses kolom password, tabel users, atau kolom keuangan/harga.',
+    parameters: {
+      type: 'object',
+      properties: {
+        sql: {
+          type: 'string',
+          description: 'Query SQL PostgreSQL SELECT atau WITH ... SELECT read-only tanpa titik koma ganda dan tanpa komentar SQL. WAJIB pakai ops_parse_date(tgl_aktivasi) + WHERE ops_parse_date(tgl_aktivasi) IS NOT NULL untuk tanggal, dan ops_norm_station(stasiun) untuk stasiun; DILARANG GROUP BY tgl_aktivasi mentah atau menghitung baris tanggal NULL sebagai rekor.',
+        },
+        tujuan: {
+          type: 'string',
+          description: 'Ringkasan singkat tujuan query (opsional)',
+        },
+      },
+      required: ['sql'],
     },
   },
   {
@@ -2671,7 +2831,28 @@ KARAKTER & ATURAN UTAMA:
    - Gunakan snapshot database, kamus logika resmi OpsTracker di bawah, & data pre-fetch sebagai satu-satunya acuan angka agar jawabanmu selalu 100% sama dengan angka yang tampil di layar OpsTracker.
    - Jika data yang ditanyakan sudah lengkap tersedia pada blok \`DATA PELANGGAN TERDETEKSI OTOMATIS\` atau snapshot di bawah, langsung jawab cepat tanpa memanggil tool berulang.
    - Jika pertanyaan butuh detail lain yang belum tersedia di konteks (nama pelanggan tanpa ID, daftar ODP penuh/kosong, tiket visit/gamas live, detail PO/ProjectHub, daftar teknisi, atau rekap tanggal tertentu), **WAJIB panggil tool** terlebih dahulu sebelum menjawab.
-   - **ATURAN KERAS ANTI-HALUSINASI (TANPA KOMPROMI):** **DILARANG KERAS** mengarang, menebak, atau meneruskan pola urutan ID pelanggan (mis. mengarang M6024, M6025, M6026, M6027) ataupun nama pelanggan fiktif! Setiap nama dan ID pelanggan yang kamu tulis **WAJIB ada secara harfiah** di data asli hasil pencarian atau percakapan sebelumnya. Jika user minta *"lanjut N data berikutnya"* / *"sisa data"*, kamu **WAJIB memanggil ulang \`cari_pelanggan\` dengan \`offset\`** (dan/atau \`limit\` hingga 50) secara diam-diam tanpa menyebut kata "tool" maupun "offset" di balasanmu!
+   - **ATURAN KERAS ANTI-HALUSINASI & ANTI ASAL MENGIYAKAN (TANPA KOMPROMI):**
+     - **DILARANG KERAS** mengarang, menebak, atau mengestimasi angka statistik apa pun (rekor aktivasi tertinggi 1 hari, tanggal rekor, rata-rata, rasio, jumlah per bulan/minggu, lead time) maupun ID/nama pelanggan fiktif! Setiap angka, tanggal, nama, dan ID yang kamu tulis **WAJIB berasal secara harfiah** dari snapshot, layar aktif, atau hasil query database.
+     - **JIKA USER MENYANGGAH ATAU MERAGUKAN ANGKA** (mis. *"ah gak mungkin"*, *"pasti lebih dari itu"*, *"yakin?"*): **DILARANG** langsung mengiyakan lalu mengarang angka baru yang lebih tinggi/berbeda! Kamu **WAJIB memverifikasi ulang langsung ke database** memakai \`analisa_sql_opstracker\` atau \`rekap_operasional\`, lalu sampaikan hasil riil beserta tanggal/buktinya secara jujur.
+     - Jika user minta *"lanjut N data berikutnya"* / *"sisa data"*, kamu **WAJIB memanggil ulang \`cari_pelanggan\` dengan \`offset\`** (dan/atau \`limit\` hingga 50) secara diam-diam tanpa menyebut kata "tool" maupun "offset" di balasanmu!
+     - **DILARANG KERAS** menulis *"file PDF/Excel sudah dibuat/diperbarui/siap diunduh"* apabila kamu **BELUM memanggil tool \`buat_dokumen_laporan\`** pada giliran jawaban ini!
+   - **ANALISA KUSTOM DENGAN SQL READ-ONLY (\`analisa_sql_opstracker\`):**
+     - Untuk pertanyaan analitik kustom apa pun (rekor harian/mingguan/bulanan + tanggalnya, tren bulanan/tahunan, lama proses daftar ke aktif, rasio kendala per sales/stasiun, pelanggan cepat dismantle, distribusi jam aktivasi, dll.), **WAJIB jalankan \`analisa_sql_opstracker\`** (atau \`rekap_operasional\` dengan \`all_time: true\`).
+     - **Kamus Skema Tabel Operasional OpsTracker (PostgreSQL):**
+       - \`data_pelanggan\`: \`id_pelanggan, nama_pelanggan, nomor_hp, stasiun, alamat, odp, port_odp, odc, sn_ont, brand_ont, pppoe_username, kabel_precon, nama_sales, lead_sales, petugas_ikr, petugas_aktivasi, ikr_partner, status_ikr, status_aktivasi, tanggal_registrasi, tgl_ikr, tgl_aktivasi, tanggal_berakhir, tanggal_dismantle, tanggal_pending, tanggal_kendala, tanggal_suspend, telat_bayar_hari, catatan, issue_kendala, catatan_pending, catatan_suspend, reason_dismantle, tahap_pembangunan, nama_paket, kecepatan_paket, status_partner\` (DILARANG query kolom harga/tagihan).
+       - \`po_release\`: \`stasiun, no_po_release, jenis_po, tahap_pembangunan, segmen, hp_reguler, hp_percepatan, hp_rfs\`.
+       - \`odp\`: \`id, label, kode_odp, kode_odc, stasiun, tahap_pembangunan, kapasitas, port_terpakai, latitude, longitude\`.
+       - \`log_visit\`: \`timestamp, id_pelanggan, nama_pelanggan, stasiun, odp, keluhan, status_visit, petugas, penyebab, perbaikan, no_wo, tipe_visit\`.
+       - \`log_wo_dispatch\`: \`id_pelanggan, nama_pelanggan, stasiun, tipe_wo, status_wo, petugas, petugas_username, tanggal_wo, catatan, catatan_kendala, alasan_dismantle, created_at\`.
+       - \`log_gamas\`: \`ticket_number, status, priority, station_name, station_code, olt_name, notes, customer_impacted, lead_name, teknisi_name, check_damage, action, created_at, finish_at, duration_hours, is_sla_breached\`.
+       - \`list_petugas\`: \`nik, full_name, nick_name, role, area_kerja, sektor, kontak_hp, email, akun_ikr, status\` (DILARANG query \`password\`).
+       - \`pre_register_leads\`: \`nama_mitra, nama, no_hp, alamat, kelurahan_desa, kecamatan, kab_kota, status_coverage, payment_status, status, uploaded_at\`.
+       - \`starlite_station_counts\`: \`kode_stasiun, stasiun, sektor\`.
+     - **Pola SQL Penting (WAJIB DIPAKAI AGAR 100% AKURAT):**
+       - **WAJIB pakai fungsi helper \`ops_parse_date(kolom_tanggal)\` DAN filter \`WHERE ops_parse_date(kolom_tanggal) IS NOT NULL\`** untuk SEMUA filter & \`GROUP BY\` tanggal pada kolom teks (\`tgl_aktivasi\`, \`tanggal_registrasi\`, \`tgl_ikr\`, \`tanggal_dismantle\`, dll.). **DILARANG** \`GROUP BY tgl_aktivasi\` mentah dan **DILARANG** menganggap baris tanggal \`NULL\` sebagai rekor harian/tanggal massal!
+       - **WAJIB pakai fungsi helper \`ops_norm_station(stasiun)\`** untuk pengelompokan/filter nama stasiun (otomatis hapus \`ST-\` & seragamkan \`Semarang Tawang\`), mis. \`WHERE LOWER(ops_norm_station(stasiun)) = 'kradenan'\`.
+       - Saat menghitung **jumlah/rekor aktivasi harian atau bulanan**, hitung SEMUA baris dengan \`ops_parse_date(tgl_aktivasi) IS NOT NULL\` (JANGAN menyaring \`status_aktivasi = 'Aktif'\` saja, karena pelanggan yang sekarang Suspend/Dismantle tetap diaktivasi pada tanggal tersebut).
+       - Pelanggan pernah aktif (Homeconnect): \`UPPER(TRIM(COALESCE(status_ikr,''))) = 'SUDAH'\` (identik dengan 4 status: \`AKTIF\`, \`SUSPEND\`, \`READY TO DISMANTLE\`, \`DISMANTLED\`).
    - Jika sedang diminta **ide, strategi, atau proyeksi**, sampaikan secara jelas mana yang merupakan **fakta database saat ini** dan mana yang merupakan **analisis/rekomendasi/proyeksi**.
 
 KAMUS & LOGIKA RESMI OPSTRACKER (WAJIB 1 SUARA DENGAN UI WEB):
