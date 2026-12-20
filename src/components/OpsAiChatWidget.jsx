@@ -20,6 +20,7 @@ import {
   syncAiChatSessionMessages
 } from '../services/aiChatService';
 import { captureActiveScreenContext } from '../utils/screenContextReader';
+import { downloadAiPdfReport, downloadAiExcelReport } from '../utils/aiReportExporter';
 
 const DEFAULT_PROMPTS = [
   { label: 'Briefing hari ini', prompt: 'Buatkan briefing operasional OpsTracker hari ini per 3 sektor, gamas, visit open, dan BAST partner' },
@@ -285,6 +286,7 @@ function MarkdownMessage({ content }) {
 function AiDocumentCard({ docSpec }) {
   const [busyFormat, setBusyFormat] = useState('');
   const [doneFormat, setDoneFormat] = useState('');
+  const [exportErr, setExportErr] = useState('');
 
   const format = String(docSpec?.format || 'pdf').toLowerCase();
   const hasTable =
@@ -302,20 +304,21 @@ function AiDocumentCard({ docSpec }) {
     .filter(Boolean)
     .join(' · ');
 
-  const triggerDownload = async (targetFmt) => {
+  const triggerDownload = (targetFmt) => {
     if (busyFormat) return;
     setBusyFormat(targetFmt);
+    setExportErr('');
     try {
-      const mod = await import('../utils/aiReportExporter');
       if (targetFmt === 'xlsx') {
-        mod.downloadAiExcelReport(docSpec);
+        downloadAiExcelReport(docSpec);
       } else {
-        mod.downloadAiPdfReport(docSpec);
+        downloadAiPdfReport(docSpec);
       }
       setDoneFormat(targetFmt);
       setTimeout(() => setDoneFormat(''), 1800);
     } catch (err) {
       console.error('Gagal mengekspor dokumen AI:', err);
+      setExportErr(err?.message || 'Gagal membuat file. Coba refresh halaman lalu klik lagi.');
     } finally {
       setBusyFormat('');
     }
@@ -388,6 +391,10 @@ function AiDocumentCard({ docSpec }) {
           </button>
         )}
       </div>
+
+      {exportErr && (
+        <div className="mt-1.5 text-[10.5px] text-rose-600 font-medium">{exportErr}</div>
+      )}
     </div>
   );
 }
