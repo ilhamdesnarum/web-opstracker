@@ -12,6 +12,12 @@ const DEFAULT_STARLITE_TOKEN = 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJp
 const STARLITE_BASE = 'https://api-mitra.starliteindonesia.com/mitra';
 const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3-flash-preview'];
 const GEMINI_MODELS_SMART = ['gemini-3-flash-preview', 'gemini-3.5-flash-lite'];
+const OPENROUTER_MODELS_FREE = [
+  'nvidia/nemotron-3.5-lightning:free',
+  'z-ai/glm-5.3:free',
+  'nvidia/nemotron-3-ultra-550b-a55b:free',
+  'openrouter/free',
+];
 
 function selectModelRoute(message: string, idMatches: string[]): { models: string[]; temperature: number; mustVerifyDb: boolean } {
   const msg = String(message || '').toLowerCase();
@@ -3436,6 +3442,209 @@ async function callGeminiWithFallback(apiKey: string, payload: Record<string, an
   return { ok: false, model: GEMINI_MODELS[0], error: lastError || 'Gagal menghubungi Gemini API' };
 }
 
+function convertGeminiPayloadToOpenAi(payload: Record<string, any>) {
+  const messages: any[] = [];
+  const sysText = String(payload?.systemInstruction?.parts?.[0]?.text || '').trim();
+  if (sysText) {
+    messages.push({ role: 'system', content: sysText });
+  }
+
+  let pendingToolCallIds: string[] = [];
+  const rawContents = Array.isArray(payload?.contents) ? payload.contents : [];
+
+  for (let mIdx = 0; mIdx < rawContents.length; mIdx++) {
+    const c = rawContents[mIdx];
+    const parts = Array.isArray(c?.parts) ? c.parts : [];
+    if (c?.role === 'model') {
+      const textBuf: string[] = [];
+      const toolCalls: any[] = [];
+      const generatedIds: string[] = [];
+
+      parts.forEach((p: any, pIdx: number) => {
+        if (!p || p.thought) return;
+        if (typeof p.text === 'string' && p.text) {
+          textBuf.push(p.text);
+        } else if (p.functionCall) {
+          const tcId = String(p.functionCall.id || `call_${mIdx}_${pIdx}`);
+          generatedIds.push(tcId);
+          toolCalls.push({
+            id: tcId,
+            type: 'function',
+            function: {
+              name: String(p.functionCall.name || ''),
+              arguments: JSON.stringify(p.functionCall.args || {}),
+            },
+          });
+        }
+      });
+
+      pendingToolCallIds = generatedIds;
+      if (toolCalls.length > 0) {
+        messages.push({
+          role: 'assistant',
+          content: textBuf.length > 0 ? textBuf.join('\n') : null,
+          tool_calls: toolCalls,
+        });
+      } else if (textBuf.length > 0) {
+        messages.push({ role: 'assistant', content: textBuf.join('\n') });
+      }
+    } else {
+      const frParts = parts.filter((p: any) => p?.functionResponse);
+      if (frParts.length > 0) {
+        frParts.forEach((p: any, idx: number) => {
+          const fr = p.functionResponse;
+          const tcId = String(fr.id || pendingToolCallIds[idx] || `call_${mIdx}_${idx}`);
+          const resObj = fr.response?.result !== undefined ? fr.response.result : (fr.response ?? {});
+          messages.push({
+            role: 'tool',
+            tool_call_id: tcId,
+            content: typeof resObj === 'string' ? resObj : JSON.stringify(resObj),
+          });
+        });
+        pendingToolCallIds = [];
+      } else {
+        const textBuf = parts
+          .filter((p: any) => typeof p?.text === 'string' && p.text)
+          .map((p: any) => p.text);
+        if (textBuf.length > 0) {
+          messages.push({ role: 'user', content: textBuf.join('\n') });
+        }
+      }
+    }
+  }
+
+  const decls = payload?.tools?.[0]?.functionDeclarations;
+  const tools = Array.isArray(decls) && decls.length > 0
+    ? decls.map((d: any) => ({
+        type: 'function',
+        function: {
+          name: d.name,
+          description: d.description,
+          parameters: d.parameters || { type: 'object', properties: {} },
+        },
+      }))
+    : undefined;
+
+  let toolChoice: any = undefined;
+  const fcCfg = payload?.toolConfig?.functionCallingConfig;
+  if (fcCfg?.mode === 'ANY') {
+    const allowed = Array.isArray(fcCfg.allowedFunctionNames) ? fcCfg.allowedFunctionNames : [];
+    toolChoice = allowed.length === 1
+      ? { type: 'function', function: { name: allowed[0] } }
+      : 'required';
+  }
+
+  return {
+    messages,
+    ...(tools ? { tools } : {}),
+    ...(toolChoice ? { tool_choice: toolChoice } : {}),
+    temperature: payload?.generationConfig?.temperature ?? 0.2,
+    max_tokens: Math.min(Number(payload?.generationConfig?.maxOutputTokens) || 4096, 4096),
+  };
+}
+
+async function callOpenRouterWithFallback(
+  apiKey: string,
+  payload: Record<string, any>,
+  modelsOrder: string[] = OPENROUTER_MODELS_FREE
+) {
+  let lastError = '';
+  const openAiBodyBase = convertGeminiPayloadToOpenAi(payload);
+
+  for (const model of modelsOrder) {
+    try {
+      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+          'HTTP-Referer': 'https://desnarum-opstracker.web.app',
+          'X-Title': 'Desnarum OpsTracker AI',
+        },
+        body: JSON.stringify({ model, ...openAiBodyBase }),
+        signal: AbortSignal.timeout(45000),
+      });
+      const json = await res.json().catch(() => ({}));
+      const choice = json?.choices?.[0];
+      const msg = choice?.message;
+      if (res.ok && msg) {
+        const parts: any[] = [];
+        if (typeof msg.content === 'string' && msg.content.trim()) {
+          parts.push({ text: msg.content });
+        }
+        if (Array.isArray(msg.tool_calls)) {
+          for (const tc of msg.tool_calls) {
+            let parsedArgs: Record<string, any> = {};
+            try {
+              const rawArgs = tc?.function?.arguments;
+              parsedArgs = typeof rawArgs === 'string' ? JSON.parse(rawArgs || '{}') : (rawArgs || {});
+            } catch {
+              parsedArgs = {};
+            }
+            parts.push({
+              functionCall: {
+                id: tc.id || `or_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                name: String(tc?.function?.name || ''),
+                args: parsedArgs,
+              },
+            });
+          }
+        }
+        if (parts.length > 0) {
+          return {
+            ok: true,
+            model: `openrouter/${json.model || model}`,
+            json: {
+              candidates: [
+                {
+                  content: { role: 'model', parts },
+                  finishReason: choice?.finish_reason === 'length' ? 'MAX_TOKENS' : 'STOP',
+                },
+              ],
+            },
+          };
+        }
+      }
+      lastError = json?.error?.message || `HTTP ${res.status} (${model})`;
+    } catch (err: any) {
+      lastError = err?.message || `Network error (${model})`;
+    }
+  }
+  return { ok: false, model: modelsOrder[0], error: lastError || 'Gagal menghubungi OpenRouter API' };
+}
+
+async function callLlmWithFallback(
+  geminiApiKey: string,
+  openRouterApiKey: string,
+  payload: Record<string, any>,
+  modelsOrder: string[] = GEMINI_MODELS,
+  preferProvider = 'auto'
+) {
+  if (preferProvider === 'openrouter' && openRouterApiKey) {
+    const orRes = await callOpenRouterWithFallback(openRouterApiKey, payload);
+    if (orRes.ok) return orRes;
+    if (geminiApiKey) return await callGeminiWithFallback(geminiApiKey, payload, modelsOrder);
+    return orRes;
+  }
+
+  let geminiRes: any = { ok: false, model: modelsOrder[0], error: 'GEMINI_API_KEY kosong.' };
+  if (geminiApiKey) {
+    geminiRes = await callGeminiWithFallback(geminiApiKey, payload, modelsOrder);
+    if (geminiRes.ok) return geminiRes;
+  }
+
+  if (openRouterApiKey) {
+    const orRes = await callOpenRouterWithFallback(openRouterApiKey, payload);
+    if (orRes.ok) return orRes;
+    return {
+      ok: false,
+      model: orRes.model,
+      error: `Gemini (${geminiRes.error}) & OpenRouter (${orRes.error})`,
+    };
+  }
+  return geminiRes;
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -3443,9 +3652,10 @@ Deno.serve(async (req) => {
 
   try {
     const geminiApiKey = Deno.env.get('GEMINI_API_KEY') || '';
-    if (!geminiApiKey) {
+    const openRouterApiKey = Deno.env.get('OPENROUTER_API_KEY') || '';
+    if (!geminiApiKey && !openRouterApiKey) {
       return new Response(
-        JSON.stringify({ success: false, error: 'GEMINI_API_KEY belum dikonfigurasi di Supabase Edge Function Secrets.' }),
+        JSON.stringify({ success: false, error: 'GEMINI_API_KEY maupun OPENROUTER_API_KEY belum dikonfigurasi di Supabase Edge Function Secrets.' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -3474,6 +3684,7 @@ Deno.serve(async (req) => {
 
     const body = await req.json().catch(() => ({}));
     const message = String(body.message || '').trim();
+    const preferProvider = String(body.provider || 'auto').trim().toLowerCase();
     const history = Array.isArray(body.history) ? body.history : [];
     const userContext = {
       username: String(body.user?.username || '').trim(),
@@ -3682,8 +3893,9 @@ ${memoryText}`;
     let modelUsed = route.models[0];
 
     for (let step = 0; step < 8; step++) {
-      const geminiRes = await callGeminiWithFallback(
+      const geminiRes = await callLlmWithFallback(
         geminiApiKey,
+        openRouterApiKey,
         {
           systemInstruction: { parts: [{ text: systemInstruction }] },
           contents,
@@ -3693,7 +3905,8 @@ ${memoryText}`;
             maxOutputTokens: 8192,
           },
         },
-        route.models
+        route.models,
+        preferProvider
       );
 
       if (!geminiRes.ok) {
@@ -3720,8 +3933,9 @@ ${memoryText}`;
         // Pengaman jika respons masih terpotong (MAX_TOKENS): lanjutkan 1x secara mulus tanpa mengulang
         if (finishReason === 'MAX_TOKENS' && finalReply) {
           try {
-            const contRes = await callGeminiWithFallback(
+            const contRes = await callLlmWithFallback(
               geminiApiKey,
+              openRouterApiKey,
               {
                 systemInstruction: { parts: [{ text: systemInstruction }] },
                 contents: [
@@ -3737,7 +3951,8 @@ ${memoryText}`;
                   maxOutputTokens: 4096,
                 },
               },
-              route.models
+              route.models,
+              preferProvider
             );
             if (contRes.ok) {
               const contParts = Array.isArray(contRes.json?.candidates?.[0]?.content?.parts)
@@ -3824,8 +4039,9 @@ ${memoryText}`;
         ];
 
         for (let nStep = 0; nStep < 4; nStep++) {
-          const nRes = await callGeminiWithFallback(
+          const nRes = await callLlmWithFallback(
             geminiApiKey,
+            openRouterApiKey,
             {
               systemInstruction: { parts: [{ text: systemInstruction }] },
               contents: numericCheckContents,
@@ -3854,7 +4070,8 @@ ${memoryText}`;
                 maxOutputTokens: 8192,
               },
             },
-            GEMINI_MODELS_SMART
+            GEMINI_MODELS_SMART,
+            preferProvider
           );
           if (!nRes.ok) break;
 
@@ -3941,7 +4158,7 @@ ${memoryText}`;
           ];
 
           for (let vStep = 0; vStep < 3; vStep++) {
-            const vRes = await callGeminiWithFallback(geminiApiKey, {
+            const vRes = await callLlmWithFallback(geminiApiKey, openRouterApiKey, {
               systemInstruction: { parts: [{ text: systemInstruction }] },
               contents: verifyContents,
               tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
@@ -3949,7 +4166,7 @@ ${memoryText}`;
                 temperature: 0.0,
                 maxOutputTokens: 8192,
               },
-            });
+            }, GEMINI_MODELS, preferProvider);
             if (!vRes.ok) break;
 
             const vContent = vRes.json?.candidates?.[0]?.content;
@@ -4011,7 +4228,7 @@ ${memoryText}`;
 
     if (isExplicitRememberCommand && !toolsUsed.includes('simpan_memori_operasional') && finalReply) {
       try {
-        const memFallbackRes = await callGeminiWithFallback(geminiApiKey, {
+        const memFallbackRes = await callLlmWithFallback(geminiApiKey, openRouterApiKey, {
           systemInstruction: { parts: [{ text: systemInstruction }] },
           contents: [
             ...contents,
@@ -4034,7 +4251,7 @@ ${memoryText}`;
             temperature: 0.2,
             maxOutputTokens: 1024,
           },
-        });
+        }, GEMINI_MODELS, preferProvider);
 
         const fbParts = memFallbackRes.ok ? (memFallbackRes.json?.candidates?.[0]?.content?.parts || []) : [];
         const fbCall = fbParts.find((p: any) => p?.functionCall?.name === 'simpan_memori_operasional')?.functionCall;
@@ -4062,8 +4279,9 @@ ${memoryText}`;
         const wantExcel = /\b(excel|xlsx)\b/i.test(trimmedMsg);
         const wantPdf = /\bpdf\b/i.test(trimmedMsg);
         const reqFmt = wantPdf && wantExcel ? 'both' : wantExcel ? 'xlsx' : 'pdf';
-        const docFallbackRes = await callGeminiWithFallback(
+        const docFallbackRes = await callLlmWithFallback(
           geminiApiKey,
+          openRouterApiKey,
           {
             systemInstruction: { parts: [{ text: systemInstruction }] },
             contents: [
@@ -4088,7 +4306,8 @@ ${memoryText}`;
               maxOutputTokens: 4096,
             },
           },
-          GEMINI_MODELS_SMART
+          GEMINI_MODELS_SMART,
+          preferProvider
         );
 
         const fbDocParts = docFallbackRes.ok ? (docFallbackRes.json?.candidates?.[0]?.content?.parts || []) : [];
