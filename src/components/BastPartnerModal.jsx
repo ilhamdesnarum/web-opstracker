@@ -87,24 +87,30 @@ export default function BastPartnerModal({
   // Rekonsiliasi 2 Arah: BAST Web Partner vs Report Petugas Lapangan
   const comparison = useMemo(() => {
     const fieldMap = new Map();
+    const allActiveFieldMap = new Map();
     (pelangganData || []).forEach(p => {
       const pAkt = String(p.status_aktivasi || p.aktivasi || p.statusAktivasi || '').trim().toLowerCase();
       const isAktif = pAkt.includes('sudah') || pAkt === 'aktif';
-      const rawAkt = p.tglAktivasi || p.timestampAktivasi || (isAktif ? (p.tanggalRegistrasi || p.createdAt) : '');
-      const tAkt = standardizeDate(rawAkt);
+      if (!isAktif) return;
 
-      if (tAkt === selectedDate && isAktif) {
-        const id = String(p.idPelanggan || p.id_pelanggan || '').trim().toUpperCase();
-        if (id) {
-          fieldMap.set(id, {
-            ...p,
-            idPelanggan: id,
-            namaPelanggan: p.namaPelanggan || p.nama_pelanggan || p.nama || 'Tanpa Nama',
-            stasiun: p.stasiun || 'Tanpa Stasiun',
-            petugas: p.petugasAktivasi || p.petugas_aktivasi || p.petugasIkr || p.petugas_ikr || p.petugas || 'Petugas Lapangan',
-            jam: formatToWibTime(p.tglAktivasi || p.timestampAktivasi)
-          });
-        }
+      const rawAkt = p.tglAktivasi || p.tgl_aktivasi || p.timestampAktivasi || p.tglIkr || p.tgl_ikr || p.updatedAt || p.updated_at || p.tanggalRegistrasi || p.createdAt;
+      const tAkt = standardizeDate(rawAkt);
+      const id = String(p.idPelanggan || p.id_pelanggan || '').trim().toUpperCase();
+      if (!id) return;
+
+      const entry = {
+        ...p,
+        idPelanggan: id,
+        namaPelanggan: p.namaPelanggan || p.nama_pelanggan || p.nama || 'Tanpa Nama',
+        stasiun: p.stasiun || 'Tanpa Stasiun',
+        petugas: p.petugasAktivasi || p.petugas_aktivasi || p.petugasIkr || p.petugas_ikr || p.petugas || 'Petugas Lapangan',
+        jam: formatToWibTime(p.tglAktivasi || p.tgl_aktivasi || p.timestampAktivasi || p.tglIkr || p.tgl_ikr || p.updatedAt || p.updated_at),
+        tglAktivasiStd: tAkt,
+      };
+      allActiveFieldMap.set(id, entry);
+
+      if (tAkt === selectedDate) {
+        fieldMap.set(id, entry);
       }
     });
 
@@ -112,18 +118,21 @@ export default function BastPartnerModal({
     const bastMergedList = (bastData || []).map((b) => {
       const idUpper = String(b.idPelanggan || '').trim().toUpperCase();
       if (idUpper) bastIdSet.add(idUpper);
-      const fieldMatch = fieldMap.get(idUpper) || null;
+      const sameDayMatch = fieldMap.get(idUpper) || null;
+      const anyDayMatch = sameDayMatch || allActiveFieldMap.get(idUpper) || null;
       return {
         ...b,
         idPelanggan: idUpper,
-        namaPelanggan: b.namaPelanggan || (fieldMatch ? fieldMatch.namaPelanggan : 'Tanpa Nama'),
-        stasiun: b.stasiun || (fieldMatch ? fieldMatch.stasiun : 'Tanpa Stasiun'),
+        namaPelanggan: b.namaPelanggan || (anyDayMatch ? anyDayMatch.namaPelanggan : 'Tanpa Nama'),
+        stasiun: b.stasiun || (anyDayMatch ? anyDayMatch.stasiun : 'Tanpa Stasiun'),
         isBast: true,
-        isReported: Boolean(fieldMatch),
-        petugasLapangan: fieldMatch ? fieldMatch.petugas : null,
-        jamReportLapangan: fieldMatch ? fieldMatch.jam : null,
+        isReported: Boolean(anyDayMatch),
+        petugasLapangan: anyDayMatch ? anyDayMatch.petugas : null,
+        jamReportLapangan: sameDayMatch
+          ? sameDayMatch.jam
+          : (anyDayMatch ? `${anyDayMatch.tglAktivasiStd || '-'}` : null),
         jamBast: b.jam || '-',
-        category: fieldMatch ? 'MATCHED' : 'UNREPORTED'
+        category: anyDayMatch ? 'MATCHED' : 'UNREPORTED'
       };
     });
 

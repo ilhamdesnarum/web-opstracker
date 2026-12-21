@@ -2877,7 +2877,14 @@ export function DashboardView({
         isLoading={parentBastLoading || isBastLoading}
         isLive={isSelectedToday && partnerBastData.length > 0}
         lastSync={bastLastSync || parentBastLastSync}
-        onRefresh={(silent = false) => loadPartnerBast(true, silent)}
+        onRefresh={(silent = false) => {
+          loadPartnerBast(true, silent);
+          if (onRefreshSilent) {
+            onRefreshSilent();
+          } else if (!silent && onRefresh) {
+            onRefresh();
+          }
+        }}
         initialFilterStatus={bastInitialFilter}
       />
 
