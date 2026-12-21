@@ -12,7 +12,7 @@ import { supabase } from '../supabaseClient';
 import { getCachedData } from '../utils/cacheManager';
 import { toProperCase, cleanOdpStr, formatDateDisplay, standardizeDate, getWoDispatchBadgeProps, getWoActionProps, getWoDismantleInfo } from '../utils';
 import { getGlobalStatusStr, extractKendalaData, extractPendingData, extractDismantleData, extractSuspendData, getExpDateDisplay, buildCustomerWaLink } from '../utils/customerHelpers';
-import { syncDismantlingFast } from '../services/partnerDismantleService';
+import { syncDismantlingFast, syncBastDismantledFast } from '../services/partnerDismantleService';
 import { syncCanceledCustomersFast } from '../services/partnerCancelService';
 import { syncSuspendCustomersFast } from '../services/partnerSuspendService';
 import { fetchBroadcastData, getCustomerBroadcastSummary } from '../services/partnerBroadcastService';
@@ -62,6 +62,9 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
     if (!newFilter.includes('READY TO DISMANTLE')) {
       setDismantleWoFilter('ALL');
     }
+    if (!newFilter.includes('DISMANTLED')) {
+      setDismantledBastFilter('ALL');
+    }
     if (!newFilter.includes('KENDALA')) {
       setKendalaPartnerFilter('ALL');
     }
@@ -82,6 +85,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
   const [filterPaket, setFilterPaket] = useState('');
   const [filterStatus, setFilterStatus] = useState(initialStatusFilter ? [initialStatusFilter] : []);
   const [dismantleWoFilter, setDismantleWoFilter] = useState('ALL'); // 'ALL' | 'WITH_WO' | 'WITHOUT_WO'
+  const [dismantledBastFilter, setDismantledBastFilter] = useState('ALL'); // 'ALL' | 'BAST_DONE' | 'BAST_PENDING'
   const [kendalaPartnerFilter, setKendalaPartnerFilter] = useState('ALL'); // 'ALL' | 'CANCELED' | 'NOT_CANCELED'
   const [suspendFollowUpFilter, setSuspendFollowUpFilter] = useState('ALL'); // 'ALL' | 'FOLLOWED_UP' | 'NOT_FOLLOWED_UP'
   const [copiedSuspendId, setCopiedSuspendId] = useState(null);
@@ -391,6 +395,32 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
   const [cancelSyncTime, setCancelSyncTime] = useState(null);
   const lastCancelSyncRef = useRef(0);
 
+  const [isSyncingBastDismantled, setIsSyncingBastDismantled] = useState(false);
+  const [bastDismantledSyncTime, setBastDismantledSyncTime] = useState(null);
+
+  const triggerBastDismantledSync = async () => {
+    if (isSyncingBastDismantled) return;
+
+    try {
+      setIsSyncingBastDismantled(true);
+
+      const res = await syncBastDismantledFast({
+        pelangganList: pelangganData || []
+      });
+
+      if (res && res.success) {
+        if (Array.isArray(res.updates) && res.updates.length > 0 && onLocalPelangganUpdate) {
+          onLocalPelangganUpdate(res.updates);
+        }
+        setBastDismantledSyncTime(new Date());
+      }
+    } catch (err) {
+      console.warn('[MANUAL SYNC BAST DISMANTLED ERROR]:', err);
+    } finally {
+      setIsSyncingBastDismantled(false);
+    }
+  };
+
   const triggerCancelSync = async (force = false) => {
     const now = Date.now();
     if (!force && now - lastCancelSyncRef.current < 90000) {
@@ -638,6 +668,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
   const allCounts = useMemo(() => {
     const summary = { WAITING: 0, PENDING: 0, AKTIF: 0, SUSPEND: 0, 'READY TO DISMANTLE': 0, DISMANTLED: 0, KENDALA: 0 };
     const dismantle = { all: 0, withWo: 0, withoutWo: 0 };
+    const dismantledBast = { all: 0, bastDone: 0, bastPending: 0 };
     const kendala = { all: 0, canceled: 0, notCanceled: 0 };
     const suspend = { all: 0, followedUp: 0, notFollowedUp: 0 };
 
@@ -704,6 +735,14 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
         else dismantle.withoutWo++;
       }
 
+      // Sub-kategori BAST Dismantled (Sudah BAST vs Belum BAST di Web Partner Starlite)
+      if (finalStatus === 'DISMANTLED') {
+        dismantledBast.all++;
+        const spLow = String(item.statusPartner || '').toLowerCase();
+        if (spLow.includes('sudah diambil')) dismantledBast.bastDone++;
+        else dismantledBast.bastPending++;
+      }
+
       // Sub-kategori Kendala
       if (finalStatus === 'KENDALA') {
         kendala.all++;
@@ -722,11 +761,12 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
       }
     }
 
-    return { summary, dismantle, kendala, suspend };
+    return { summary, dismantle, dismantledBast, kendala, suspend };
   }, [indexedPelangganData, filterStation, filterSales, filterPaket, filterStartDate, filterEndDate, filterDateType]);
 
   const summaryCounts = allCounts.summary;
   const dismantleCounts = allCounts.dismantle;
+  const dismantledBastCounts = allCounts.dismantledBast;
   const kendalaCounts = allCounts.kendala;
   const suspendCounts = allCounts.suspend;
 
@@ -841,7 +881,16 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
             }
           }
         } else if (targetStatus === 'DISMANTLED') {
-          matchStatus = finalStatus === 'DISMANTLED';
+          if (finalStatus === 'DISMANTLED') {
+            const spLow = String(item.statusPartner || '').toLowerCase();
+            if (dismantledBastFilter === 'BAST_DONE') {
+              matchStatus = spLow.includes('sudah diambil');
+            } else if (dismantledBastFilter === 'BAST_PENDING') {
+              matchStatus = !spLow.includes('sudah diambil');
+            } else {
+              matchStatus = true;
+            }
+          }
         } else if (targetStatus === 'SUSPEND') {
           if (finalStatus === 'SUSPEND') {
             if (suspendFollowUpFilter === 'FOLLOWED_UP') {
@@ -1076,7 +1125,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
     }
 
     return filtered;
-  }, [indexedPelangganData, deferredSearchTerm, filterStation, filterSales, filterPaket, filterStatus, sortAgeOrder, sortPartnerWoOrder, dismantleWoFilter, kendalaPartnerFilter, suspendFollowUpFilter, suspendBroadcastFilter, dismantleBroadcastFilter, broadcastVersion, filterStartDate, filterEndDate, filterDateType]);
+  }, [indexedPelangganData, deferredSearchTerm, filterStation, filterSales, filterPaket, filterStatus, sortAgeOrder, sortPartnerWoOrder, dismantleWoFilter, dismantledBastFilter, kendalaPartnerFilter, suspendFollowUpFilter, suspendBroadcastFilter, dismantleBroadcastFilter, broadcastVersion, filterStartDate, filterEndDate, filterDateType]);
 
   const colorStyles = {
     amber: { active: 'bg-amber-600 border-amber-600 text-white', inactive: 'bg-white border-slate-200 text-slate-700 hover:border-amber-300 hover:bg-amber-50/70', iconActive: 'bg-white/20 text-white', iconInactive: 'bg-amber-100 text-amber-700' },
@@ -1936,6 +1985,89 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
               title="Sinkronkan ulang status batal dari Web Partner sekarang"
             >
               <Icon name="refresh-cw" size={13} className={isSyncingCancel ? 'animate-spin text-rose-700' : ''} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* FILTER CEPAT STATUS BAST DISMANTLED (SUDAH BAST VS BELUM BAST DI WEB PARTNER STARLITE) */}
+      {filterStatus && filterStatus.includes('DISMANTLED') && (
+        <div className="bg-gradient-to-r from-sky-500/10 via-blue-50 to-indigo-50 border border-blue-300/80 rounded-xl p-2.5 sm:p-3 mb-2.5 sm:mb-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 shadow-xs animate-fade shrink-0">
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+              <Icon name="check-square" size={14} className="text-white" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h4 className="text-xs sm:text-sm font-black text-slate-900 leading-tight">
+                  Status BAST Dismantled (Web Partner Starlite)
+                </h4>
+                {isSyncingBastDismantled ? (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-900 bg-blue-100/90 px-2 py-0.5 rounded-md border border-blue-300/80 animate-pulse">
+                    <Icon name="refresh-cw" size={10} className="animate-spin text-blue-700" />
+                    Sinkronisasi BAST Starlite...
+                  </span>
+                ) : bastDismantledSyncTime ? (
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-bold text-blue-900 bg-blue-100/90 px-2 py-0.5 rounded-md border border-blue-300/80">
+                    <span className="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
+                    Tersinkron ({bastDismantledSyncTime.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })})
+                  </span>
+                ) : null}
+              </div>
+              <p className="text-[10px] sm:text-xs text-slate-600 mt-0.5">
+                Memisahkan pelanggan yang sudah berstatus <span className="font-semibold text-blue-700">Perangkat Sudah Diambil</span> di Starlite dengan yang masih perlu di-BAST Dismantled.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 w-full sm:w-auto flex-wrap">
+            <button
+              type="button"
+              onClick={() => setDismantledBastFilter('ALL')}
+              className={`h-8 px-3 rounded-lg text-xs font-bold transition-all inline-flex items-center gap-1.5 cursor-pointer ${dismantledBastFilter === 'ALL'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'bg-white text-slate-700 border border-blue-200 hover:bg-blue-50'}`}
+            >
+              <span>Semua</span>
+              <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold leading-none ${dismantledBastFilter === 'ALL' ? 'bg-blue-700 text-white' : 'bg-slate-100 text-slate-600'}`}>
+                {dismantledBastCounts.all}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDismantledBastFilter('BAST_DONE')}
+              className={`h-8 px-3 rounded-lg text-xs font-bold transition-all inline-flex items-center gap-1.5 cursor-pointer ${dismantledBastFilter === 'BAST_DONE'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'bg-white text-blue-900 border border-blue-300 hover:bg-blue-100/50'}`}
+              title="Sudah berstatus Perangkat Sudah Diambil di Web Partner Starlite"
+            >
+              <span>Sudah BAST</span>
+              <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold leading-none ${dismantledBastFilter === 'BAST_DONE' ? 'bg-blue-700 text-white' : 'bg-blue-100 text-blue-800'}`}>
+                {dismantledBastCounts.bastDone}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDismantledBastFilter('BAST_PENDING')}
+              className={`h-8 px-3 rounded-lg text-xs font-bold transition-all inline-flex items-center gap-1.5 cursor-pointer ${dismantledBastFilter === 'BAST_PENDING'
+                ? 'bg-amber-600 text-white shadow-xs'
+                : 'bg-white text-amber-900 border border-amber-300 hover:bg-amber-50'}`}
+              title="Sudah Dismantled di OpsTracker tetapi belum Perangkat Sudah Diambil di Web Partner Starlite"
+            >
+              <span>Belum BAST</span>
+              <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold leading-none ${dismantledBastFilter === 'BAST_PENDING' ? 'bg-amber-700 text-white' : 'bg-amber-100 text-amber-800'}`}>
+                {dismantledBastCounts.bastPending}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={triggerBastDismantledSync}
+              disabled={isSyncingBastDismantled}
+              className="h-8 w-8 inline-flex items-center justify-center rounded-lg bg-white hover:bg-blue-100/80 text-blue-800 border border-blue-300 transition-all cursor-pointer disabled:opacity-50 shrink-0 shadow-2xs"
+              title={isSyncingBastDismantled ? 'Menyinkronkan BAST Dismantled...' : 'Sinkronkan status BAST Dismantled dari Web Partner Starlite'}
+            >
+              <Icon name="refresh-cw" size={13} className={isSyncingBastDismantled ? 'animate-spin text-blue-700' : ''} />
             </button>
           </div>
         </div>
@@ -3386,7 +3518,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                           const spLower = sp.toLowerCase();
                           const isDibatalkan = spLower === 'cancel' || spLower === 'dibatalkan';
                           const isPreActivationStage = displayStatusStr === 'WAITING' || displayStatusStr === 'PENDING' || displayStatusStr === 'KENDALA';
-                          const isWaitingStage = sp && !isDibatalkan && !spLower.includes('menunggu pembayaran') && !displayStatusStr.includes('AKTIF') && displayStatusStr !== 'DONE';
+                          const isWaitingStage = sp && !isDibatalkan && !spLower.includes('menunggu pembayaran') && !spLower.includes('belum bast') && !displayStatusStr.includes('AKTIF') && displayStatusStr !== 'DONE' && displayStatusStr !== 'DISMANTLED';
 
                           if (isDibatalkan) {
                             return (
@@ -3420,11 +3552,14 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                             );
                           }
 
-                          const isSedangDiambil = Boolean(getWoDismantleInfo(item)?.hasWo);
-                          const isSudahDiambil = displayStatusStr === 'DISMANTLED';
+                          const isSedangDiambil = Boolean(getWoDismantleInfo(item)?.hasWo) || spLower.includes('sedang diambil');
+                          const isSudahDiambil = displayStatusStr === 'DISMANTLED' && spLower.includes('sudah diambil');
+                          const isDismantleStage = displayStatusStr === 'DISMANTLED' && !isSudahDiambil && !isSedangDiambil && (spLower === 'dismantle' || spLower === 'ready-to-dismantle' || spLower.includes('belum bast'));
+                          const isIsolirStage = displayStatusStr === 'DISMANTLED' && !isSudahDiambil && !isSedangDiambil && (spLower === 'isolir' || spLower === 'suspend' || spLower === 'suspended');
+                          const isInactiveStage = displayStatusStr === 'DISMANTLED' && !isSudahDiambil && !isSedangDiambil && (spLower === 'tidak aktif' || spLower === 'inactive');
                           const isSuspendMenungguBayar = displayStatusStr === 'SUSPEND';
                           const hasPayRow = Boolean(item.pembayaranKe || (item.statusPembayaran && (displayStatusStr.includes('AKTIF') || displayStatusStr === 'DONE')) || (Number(item.telatBayarHari) > 0 && displayStatusStr !== 'SUSPEND'));
-                          if (!hasPayRow && !isWaitingStage && !isSedangDiambil && !isSudahDiambil && !isSuspendMenungguBayar) return null;
+                          if (!hasPayRow && !isWaitingStage && !isSedangDiambil && !isSudahDiambil && !isDismantleStage && !isIsolirStage && !isInactiveStage && !isSuspendMenungguBayar) return null;
                           return (
                             <div className="flex flex-col gap-0.5 mt-0.5">
                               {hasPayRow && (
@@ -3463,6 +3598,27 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                                 <div className="mt-1">
                                   <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold border bg-[#0070d2] text-white border-transparent">
                                     Perangkat Sudah Diambil
+                                  </span>
+                                </div>
+                              )}
+                              {isDismantleStage && (
+                                <div className="mt-1">
+                                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold border bg-[#e02424] text-white border-transparent">
+                                    Dismantle
+                                  </span>
+                                </div>
+                              )}
+                              {isIsolirStage && (
+                                <div className="mt-1">
+                                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold border bg-[#c2670a] text-white border-transparent">
+                                    Isolir
+                                  </span>
+                                </div>
+                              )}
+                              {isInactiveStage && (
+                                <div className="mt-1">
+                                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold border bg-slate-600 text-white border-transparent">
+                                    Tidak Aktif
                                   </span>
                                 </div>
                               )}

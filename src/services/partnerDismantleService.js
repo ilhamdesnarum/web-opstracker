@@ -333,3 +333,242 @@ export async function syncDismantlingFast({
     return { success: false, count: 0, updatedCount: 0, error: err.message };
   }
 }
+
+/**
+ * Sinkronisasi status BAST Dismantled (Perangkat Sudah Diambil vs Belum BAST) dari API Starlite
+ * (/mitra/customer/suspend?status=dismantled) untuk seluruh pelanggan berstatus lokal DISMANTLED.
+ * Hanya memperbarui kolom `status_partner`, tidak pernah mengubah `status_aktivasi`.
+ */
+export async function syncBastDismantledFast({
+  pelangganList = [],
+  onProgress = null,
+  token = null
+} = {}) {
+  const partnerBaseUrl = typeof window !== 'undefined' && window.location.hostname === 'localhost'
+    ? '/api-mitra/mitra'
+    : 'https://api-mitra.starliteindonesia.com/mitra';
+
+  const partnerToken = token || DEFAULT_PARTNER_TOKEN;
+  const headers = {
+    'Authorization': partnerToken.startsWith('Bearer ') ? partnerToken : `Bearer ${partnerToken}`,
+    'Accept': 'application/json'
+  };
+
+  const partnerDismantledIds = new Set();
+  const pageSize = 10; // API Starlite selalu mengembalikan maks 10 data per halaman
+  const maxTotalPages = 300;
+
+  try {
+    if (onProgress) onProgress('Memeriksa daftar Perangkat Sudah Diambil di Web Partner Starlite...');
+
+    const fetchDismantledPage = async (pageNum, attempt = 1) => {
+      const url = `${partnerBaseUrl}/customer/suspend?page=${pageNum}&page_size=${pageSize}&sort_order=DESC&status=dismantled`;
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 25000);
+        const res = await fetch(url, { headers, signal: controller.signal });
+        clearTimeout(timeoutId);
+        if (!res.ok) {
+          if (attempt < 3 && (res.status === 429 || res.status >= 500)) {
+            await new Promise(r => setTimeout(r, 400 * attempt));
+            return fetchDismantledPage(pageNum, attempt + 1);
+          }
+          console.warn(`[BAST DISMANTLED SYNC] hal ${pageNum} HTTP ${res.status}`);
+          return null;
+        }
+        return await res.json();
+      } catch (_err) {
+        if (attempt < 3) {
+          await new Promise(r => setTimeout(r, 400 * attempt));
+          return fetchDismantledPage(pageNum, attempt + 1);
+        }
+        return null;
+      }
+    };
+
+    const collectIds = (items = []) => {
+      for (const item of items) {
+        const rawId = item.customer_id && typeof item.customer_id === 'string'
+          ? item.customer_id
+          : (item.customer_id ? item.customer_id.customer_id : '');
+        const idPel = String(rawId || '').trim().toUpperCase();
+        if (idPel) partnerDismantledIds.add(idPel);
+      }
+    };
+
+    const firstJson = await fetchDismantledPage(1);
+    const firstItems = firstJson?.data || [];
+    if (firstItems.length === 0) {
+      throw new Error('Gagal membaca data Perangkat Sudah Diambil dari Starlite.');
+    }
+
+    collectIds(firstItems);
+
+    const totalCount = Number(firstJson?.count || 0);
+    const totalPages = totalCount > 0
+      ? Math.min(maxTotalPages, Math.ceil(totalCount / pageSize))
+      : maxTotalPages;
+
+    if (totalPages > 1) {
+      let nextPage = 2;
+      let donePages = 1;
+      const CONCURRENCY = 5; // Jaga agar tidak kena rate-limit Starlite
+
+      const worker = async () => {
+        while (true) {
+          const p = nextPage++;
+          if (p > totalPages) break;
+          const resJson = await fetchDismantledPage(p);
+          const items = resJson?.data || [];
+          if (items.length > 0) {
+            collectIds(items);
+          } else if (totalCount === 0) {
+            nextPage = totalPages + 1;
+            break;
+          }
+          donePages++;
+          if (onProgress && (donePages % 10 === 0 || donePages === totalPages)) {
+            onProgress(`Memeriksa BAST Starlite (${donePages}/${totalPages} halaman)...`);
+          }
+        }
+      };
+
+      await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()));
+    }
+
+    const localDismantled = (pelangganList || []).filter(p => {
+      const akt = String(p?.statusAktivasi || p?.status_aktivasi || p?.aktivasi || '').trim().toUpperCase();
+      return akt === 'DISMANTLED' || akt === 'DISMANTLE';
+    });
+
+    const mapStarliteStatusLabel = (rawStatus) => {
+      const s = String(rawStatus || '').trim().toLowerCase();
+      if (s === 'dismantled') return 'Perangkat Sudah Diambil';
+      if (s === 'dismantling') return 'Perangkat Sedang Diambil';
+      if (s === 'ready-to-dismantle' || s === 'dismantle') return 'Dismantle';
+      if (s === 'suspend' || s === 'suspended' || s === 'isolir') return 'Isolir';
+      if (s === 'inactive') return 'Tidak Aktif';
+      return rawStatus ? String(rawStatus).trim() : '';
+    };
+
+    const pendingLookupRows = localDismantled.filter(p => {
+      const rawId = String(p?.idPelanggan || p?.id_pelanggan || '').trim();
+      return rawId && !partnerDismantledIds.has(rawId.toUpperCase());
+    });
+
+    const pendingActualStatusMap = new Map();
+    if (pendingLookupRows.length > 0) {
+      if (onProgress) onProgress(`Mengecek status asli Starlite untuk ${pendingLookupRows.length} pelanggan Belum BAST...`);
+      let idx = 0;
+      const LOOKUP_CONCURRENCY = 5;
+      const lookupWorker = async () => {
+        while (true) {
+          const currentIdx = idx++;
+          if (currentIdx >= pendingLookupRows.length) break;
+          const rawId = String(pendingLookupRows[currentIdx]?.idPelanggan || pendingLookupRows[currentIdx]?.id_pelanggan || '').trim();
+          const upperId = rawId.toUpperCase();
+          try {
+            const url = `${partnerBaseUrl}/customer/suspend?page=1&page_size=10&search=${encodeURIComponent(rawId)}`;
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 15000);
+            const res = await fetch(url, { headers, signal: controller.signal });
+            clearTimeout(timeoutId);
+            if (res.ok) {
+              const json = await res.json();
+              const matched = (json?.data || []).find(item => {
+                const itemId = item.customer_id && typeof item.customer_id === 'string'
+                  ? item.customer_id
+                  : (item.customer_id ? item.customer_id.customer_id : '');
+                return String(itemId || '').trim().toUpperCase() === upperId;
+              });
+              if (matched?.status) {
+                const mappedLabel = mapStarliteStatusLabel(matched.status);
+                if (mappedLabel) pendingActualStatusMap.set(upperId, mappedLabel);
+              }
+            }
+          } catch (_e) {}
+        }
+      };
+      await Promise.all(Array.from({ length: LOOKUP_CONCURRENCY }, () => lookupWorker()));
+    }
+
+    let bastDoneCount = 0;
+    let bastPendingCount = 0;
+    const changedUpdates = [];
+
+    for (const p of localDismantled) {
+      const rawId = String(p?.idPelanggan || p?.id_pelanggan || '').trim();
+      if (!rawId) continue;
+      const upperId = rawId.toUpperCase();
+      const isBastDone = partnerDismantledIds.has(upperId);
+      const nextPartnerStatus = isBastDone
+        ? 'Perangkat Sudah Diambil'
+        : (pendingActualStatusMap.get(upperId) || 'Dismantle');
+      if (nextPartnerStatus === 'Perangkat Sudah Diambil') bastDoneCount++;
+      else bastPendingCount++;
+
+      const prevPartner = String(p?.statusPartner || p?.status_partner || '').trim();
+      if (prevPartner !== nextPartnerStatus) {
+        changedUpdates.push({
+          id_pelanggan: rawId,
+          status_partner: nextPartnerStatus
+        });
+      }
+    }
+
+    if (changedUpdates.length > 0) {
+      if (onProgress) onProgress(`Menyimpan status BAST untuk ${changedUpdates.length} pelanggan Dismantled...`);
+      const nowIso = new Date().toISOString();
+      const CHUNK_SIZE = 50;
+      for (let i = 0; i < changedUpdates.length; i += CHUNK_SIZE) {
+        const chunk = changedUpdates.slice(i, i + CHUNK_SIZE).map(u => ({
+          ...u,
+          updated_at: nowIso
+        }));
+        try {
+          await fetch(`${SUPABASE_URL}/rest/v1/data_pelanggan`, {
+            method: 'POST',
+            headers: {
+              'apikey': SUPABASE_KEY,
+              'Authorization': `Bearer ${SUPABASE_KEY}`,
+              'Content-Type': 'application/json',
+              'Prefer': 'resolution=merge-duplicates'
+            },
+            body: JSON.stringify(chunk)
+          });
+        } catch (err) {
+          console.warn('[BAST DISMANTLED SYNC] Gagal upsert batch:', err);
+        }
+      }
+
+      try {
+        logActivity({
+          module: 'Data Pelanggan',
+          action: 'SYNC_BAST_DISMANTLED',
+          description: `Sinkronisasi BAST Dismantled: ${bastDoneCount} Sudah BAST, ${bastPendingCount} Belum BAST (${changedUpdates.length} diperbarui)`,
+          metadata: {
+            totalStarliteDismantled: partnerDismantledIds.size,
+            bastDoneCount,
+            bastPendingCount,
+            updatedCount: changedUpdates.length
+          }
+        });
+      } catch (_logErr) {}
+    }
+
+    return {
+      success: true,
+      totalStarliteDismantled: partnerDismantledIds.size,
+      bastDoneCount,
+      bastPendingCount,
+      updatedCount: changedUpdates.length,
+      updates: changedUpdates.map(u => ({
+        idPelanggan: u.id_pelanggan,
+        statusPartner: u.status_partner
+      }))
+    };
+  } catch (err) {
+    console.error('[BAST DISMANTLED SYNC ERROR]:', err);
+    return { success: false, bastDoneCount: 0, bastPendingCount: 0, updatedCount: 0, error: err.message };
+  }
+}
