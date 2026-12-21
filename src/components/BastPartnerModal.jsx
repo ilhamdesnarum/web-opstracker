@@ -127,10 +127,11 @@ export default function BastPartnerModal({
         stasiun: b.stasiun || (anyDayMatch ? anyDayMatch.stasiun : 'Tanpa Stasiun'),
         isBast: true,
         isReported: Boolean(anyDayMatch),
+        isCrossDate: Boolean(!sameDayMatch && anyDayMatch),
         petugasLapangan: anyDayMatch ? anyDayMatch.petugas : null,
         jamReportLapangan: sameDayMatch
           ? sameDayMatch.jam
-          : (anyDayMatch ? `${anyDayMatch.tglAktivasiStd || '-'}` : null),
+          : (anyDayMatch ? `${anyDayMatch.tglAktivasiStd ? anyDayMatch.tglAktivasiStd.split('-').reverse().join('/') : '-'}${anyDayMatch.jam && anyDayMatch.jam !== '00:00' ? ' ' + anyDayMatch.jam : ''}` : null),
         jamBast: b.jam || '-',
         category: anyDayMatch ? 'MATCHED' : 'UNREPORTED'
       };
@@ -817,7 +818,9 @@ export default function BastPartnerModal({
                                 </div>
                                 {row.jamReportLapangan && (
                                   <span className="text-[9.5px] text-slate-400 ml-1 tabular-nums">
-                                    Lapor jam {row.jamReportLapangan}
+                                    {row.isCrossDate
+                                      ? `Aktivasi kendala kemarin (${row.jamReportLapangan})`
+                                      : `Lapor jam ${row.jamReportLapangan}`}
                                   </span>
                                 )}
                               </div>

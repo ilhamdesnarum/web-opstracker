@@ -540,11 +540,14 @@ export function DashboardView({
   // Komparasi BAST Partner vs Report Petugas
   const bastComparison = useMemo(() => {
     const reportedIdSet = new Set();
+    const allActiveIdSet = new Set();
     const reportedCustomers = [];
 
     for (let i = 0; i < indexedPelangganDashboard.length; i++) {
       const p = indexedPelangganDashboard[i];
-      if (p._tAkt === selectedDate && p._isAktif) {
+      if (!p._isAktif) continue;
+      if (p._idUpper) allActiveIdSet.add(p._idUpper);
+      if (p._tAkt === selectedDate) {
         if (p._idUpper) {
           reportedIdSet.add(p._idUpper);
           reportedCustomers.push(p.raw);
@@ -559,10 +562,15 @@ export function DashboardView({
     const bastIdSet = new Set(activeBastList.map(b => String(b.idPelanggan || '').trim().toUpperCase()));
 
     let unreportedList = [];
+    let crossDateList = [];
     if (activeBastList.length > 0) {
       unreportedList = activeBastList.filter(b => {
         const bId = String(b.idPelanggan || '').trim().toUpperCase();
-        return !reportedIdSet.has(bId);
+        return !allActiveIdSet.has(bId);
+      });
+      crossDateList = activeBastList.filter(b => {
+        const bId = String(b.idPelanggan || '').trim().toUpperCase();
+        return allActiveIdSet.has(bId) && !reportedIdSet.has(bId);
       });
     }
 
@@ -575,10 +583,12 @@ export function DashboardView({
     }
 
     const unreportedCount = unreportedList.length;
+    const crossDateCount = crossDateList.length;
     const unbastCount = unbastList.length;
     const hasDiscrepancy = activeBastList.length > 0
-      ? (unreportedCount > 0 || unbastCount > 0 || totalBast !== totalReported)
+      ? (unreportedCount > 0 || unbastCount > 0 || crossDateCount > 0 || totalBast !== totalReported)
       : (totalBast !== totalReported && totalBast > 0 && totalReported > 0);
+    const isCrossDateOnly = unreportedCount === 0 && unbastCount === 0 && crossDateCount > 0;
 
     const diff = Math.abs(totalBast - totalReported);
 
@@ -588,6 +598,8 @@ export function DashboardView({
       totalReported,
       unreportedList,
       unreportedCount,
+      crossDateCount,
+      isCrossDateOnly,
       unbastList,
       unbastCount,
       hasDiscrepancy,
@@ -1540,10 +1552,14 @@ export function DashboardView({
                           </span>
                         )}
                       </div>
-                      <span className={`text-[8.5px] sm:text-[9.5px] font-semibold mt-0.5 ${bastComparison.hasDiscrepancy ? 'text-amber-700' : 'text-emerald-600/90'
+                      <span className={`text-[8.5px] sm:text-[9.5px] font-semibold mt-0.5 ${bastComparison.hasDiscrepancy ? (bastComparison.isCrossDateOnly ? 'text-sky-700' : 'text-amber-700') : 'text-emerald-600/90'
                         }`}>
                         {bastComparison.hasDiscrepancy
-                          ? (bastComparison.unbastCount > 0 ? `${bastComparison.unbastCount} Blm BAST` : (bastComparison.unreportedCount > 0 ? `${bastComparison.unreportedCount} Belum Lapor` : 'Ada Selisih'))
+                          ? (bastComparison.unbastCount > 0
+                              ? `${bastComparison.unbastCount} Blm BAST`
+                              : (bastComparison.unreportedCount > 0
+                                  ? `${bastComparison.unreportedCount} Belum Lapor`
+                                  : (bastComparison.crossDateCount > 0 ? `${bastComparison.crossDateCount} Aktivasi kemarin` : 'Ada Selisih')))
                           : (isSelectedToday ? 'Web Partner' : 'Aktivasi')}
                       </span>
                     </div>
@@ -1646,7 +1662,11 @@ export function DashboardView({
                         <span className="font-black text-amber-950 underline decoration-amber-400 underline-offset-2">
                           {bastComparison.unbastCount > 0
                             ? `${bastComparison.unbastCount} Belum BAST`
-                            : (bastComparison.unreportedCount > 0 ? `${bastComparison.unreportedCount} Belum Lapor` : `${bastComparison.diff} Data Berbeda`)}
+                            : (bastComparison.unreportedCount > 0
+                                ? `${bastComparison.unreportedCount} Belum Lapor`
+                                : (bastComparison.crossDateCount > 0
+                                    ? `${bastComparison.crossDateCount} Aktivasi kendala kemarin`
+                                    : `${bastComparison.diff} Data Berbeda`))}
                         </span>{' '}
                         ({bastComparison.totalBast} BAST vs {bastComparison.totalReported} Report)
                       </span>
