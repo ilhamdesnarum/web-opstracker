@@ -7,6 +7,7 @@ import MassUpdateModal from './MassUpdateModal';
 import MassDeleteModal from './MassDeleteModal';
 import { CustomerCoverageModal, QuickScanCoverageModal } from './CoverageModals';
 import BroadcastDetailModal from './BroadcastDetailModal';
+import CancelStarliteWoModal from './CancelStarliteWoModal';
 import SearchableFilterDropdown from './SearchableFilterDropdown';
 import { supabase } from '../supabaseClient';
 import { getCachedData } from '../utils/cacheManager';
@@ -86,7 +87,8 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
   const [filterStatus, setFilterStatus] = useState(initialStatusFilter ? [initialStatusFilter] : []);
   const [dismantleWoFilter, setDismantleWoFilter] = useState('ALL'); // 'ALL' | 'WITH_WO' | 'WITHOUT_WO'
   const [dismantledBastFilter, setDismantledBastFilter] = useState('ALL'); // 'ALL' | 'BAST_DONE' | 'BAST_PENDING'
-  const [kendalaPartnerFilter, setKendalaPartnerFilter] = useState('ALL'); // 'ALL' | 'CANCELED' | 'NOT_CANCELED'
+  const [kendalaPartnerFilter, setKendalaPartnerFilter] = useState('ALL'); // 'ALL' | 'NEED_APK_CANCEL' | 'APK_CANCELED' | 'CANCELED' | 'NOT_CANCELED'
+  const [cancelWoTargets, setCancelWoTargets] = useState([]);
   const [suspendFollowUpFilter, setSuspendFollowUpFilter] = useState('ALL'); // 'ALL' | 'FOLLOWED_UP' | 'NOT_FOLLOWED_UP'
   const [copiedSuspendId, setCopiedSuspendId] = useState(null);
   const [copiedFieldKey, setCopiedFieldKey] = useState(null);
@@ -669,7 +671,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
     const summary = { WAITING: 0, PENDING: 0, AKTIF: 0, SUSPEND: 0, 'READY TO DISMANTLE': 0, DISMANTLED: 0, KENDALA: 0 };
     const dismantle = { all: 0, withWo: 0, withoutWo: 0 };
     const dismantledBast = { all: 0, bastDone: 0, bastPending: 0 };
-    const kendala = { all: 0, canceled: 0, notCanceled: 0 };
+    const kendala = { all: 0, needApkCancel: 0, apkCanceled: 0, canceled: 0, notCanceled: 0 };
     const suspend = { all: 0, followedUp: 0, notFollowedUp: 0 };
 
     if (!indexedPelangganData || indexedPelangganData.length === 0) {
@@ -747,8 +749,13 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
       if (finalStatus === 'KENDALA') {
         kendala.all++;
         const sp = String(item.statusPartner || '').toLowerCase();
-        if (sp === 'cancel' || sp === 'dibatalkan') kendala.canceled++;
-        else kendala.notCanceled++;
+        if (sp === 'cancel' || sp === 'dibatalkan') {
+          kendala.canceled++;
+        } else {
+          kendala.notCanceled++;
+          if (sp.includes('sudah cancel apk') || sp.includes('sudah cancel ikr kit')) kendala.apkCanceled++;
+          else if (sp.includes('penugasan ikr') || sp.includes('proses wo')) kendala.needApkCancel++;
+        }
       }
 
       // Sub-kategori Suspend
@@ -855,7 +862,13 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
           matchStatus = finalStatus === 'PENDING';
         } else if (targetStatus === 'KENDALA') {
           if (finalStatus === 'KENDALA') {
-            if (kendalaPartnerFilter === 'CANCELED') {
+            if (kendalaPartnerFilter === 'NEED_APK_CANCEL') {
+              const sp = String(item.statusPartner || '').toLowerCase();
+              matchStatus = sp.includes('penugasan ikr') || sp.includes('proses wo');
+            } else if (kendalaPartnerFilter === 'APK_CANCELED') {
+              const sp = String(item.statusPartner || '').toLowerCase();
+              matchStatus = sp.includes('sudah cancel apk') || sp.includes('sudah cancel ikr kit');
+            } else if (kendalaPartnerFilter === 'CANCELED') {
               const sp = String(item.statusPartner || '').toLowerCase();
               matchStatus = sp === 'cancel' || sp === 'dibatalkan';
             } else if (kendalaPartnerFilter === 'NOT_CANCELED') {
@@ -1911,82 +1924,129 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
 
       {/* FILTER CEPAT HELPDESK UNTUK WO KENDALA (BATAL / CANCEL) */}
       {filterStatus && filterStatus.includes('KENDALA') && (
-        <div className="bg-gradient-to-r from-rose-500/10 via-rose-50 to-pink-50 border border-rose-300/80 rounded-xl p-2.5 sm:p-3 mb-2.5 sm:mb-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 shadow-xs animate-fade shrink-0">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-rose-500 text-white flex items-center justify-center shrink-0 shadow-xs">
-              <Icon name="x-circle" size={14} className="text-white" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <h4 className="text-xs sm:text-sm font-black text-rose-900 leading-tight">
-                  Status Partner : Pelanggan Dibatalkan (Cancel)
-                </h4>
-                {isSyncingCancel ? (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-900 bg-rose-100/90 px-2 py-0.5 rounded-md border border-rose-300/80 animate-pulse">
-                    <Icon name="refresh-cw" size={10} className="animate-spin text-rose-700" />
-                    Sinkronisasi Status Batal...
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 text-[10px] font-bold text-rose-900 bg-rose-100/90 px-2 py-0.5 rounded-md border border-rose-300/80">
-                    <span className="w-1.5 h-1.5 rounded-full bg-rose-600"></span>
-                    Tersinkron: {kendalaCounts.canceled} Dibatalkan
-                  </span>
-                )}
+        <div className="bg-gradient-to-r from-rose-500/10 via-rose-50 to-pink-50 border border-rose-300/80 rounded-xl p-2.5 sm:p-3 mb-2.5 sm:mb-4 flex flex-col gap-2.5 shadow-xs animate-fade shrink-0">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-rose-500 text-white flex items-center justify-center shrink-0 shadow-xs">
+                <Icon name="x-circle" size={14} className="text-white" />
               </div>
-              <p className="text-[10px] sm:text-xs text-rose-800/80 mt-0.5">
-                Monitoring WO kendala yang sudah dibatalkan (cancel) atau masih belum dibatalkan di Web Partner Starlite.
-              </p>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h4 className="text-xs sm:text-sm font-black text-rose-900 leading-tight">
+                    Status Partner : Pelanggan Dibatalkan (Cancel)
+                  </h4>
+                  {isSyncingCancel ? (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-900 bg-rose-100/90 px-2 py-0.5 rounded-md border border-rose-300/80 animate-pulse">
+                      <Icon name="refresh-cw" size={10} className="animate-spin text-rose-700" />
+                      Sinkronisasi Status Batal...
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 text-[10px] font-bold text-rose-900 bg-rose-100/90 px-2 py-0.5 rounded-md border border-rose-300/80">
+                      <span className="w-1.5 h-1.5 rounded-full bg-rose-600"></span>
+                      Tersinkron: {kendalaCounts.canceled} Dibatalkan
+                    </span>
+                  )}
+                </div>
+                <p className="text-[10px] sm:text-xs text-rose-800/80 mt-0.5">
+                  Monitoring WO kendala yang sudah dibatalkan (cancel) atau masih belum dibatalkan di Web Partner Starlite.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 w-full sm:w-auto flex-wrap">
+              <button
+                type="button"
+                onClick={() => setKendalaPartnerFilter('ALL')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${kendalaPartnerFilter === 'ALL'
+                  ? 'bg-rose-600 text-white shadow-xs'
+                  : 'bg-white text-slate-700 border border-rose-200 hover:bg-rose-50'}`}
+              >
+                Semua ({kendalaCounts.all})
+              </button>
+              <button
+                type="button"
+                onClick={() => setKendalaPartnerFilter('CANCELED')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${kendalaPartnerFilter === 'CANCELED'
+                  ? 'bg-rose-600 text-white shadow-xs'
+                  : 'bg-white text-rose-900 border border-rose-300 hover:bg-rose-100/50'}`}
+                title="Pelanggan dengan status cancel di Web Partner"
+              >
+                <span>Sudah Dibatalkan</span>
+                <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold ${kendalaPartnerFilter === 'CANCELED' ? 'bg-rose-700 text-white' : 'bg-rose-100 text-rose-800'}`}>
+                  {kendalaCounts.canceled}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setKendalaPartnerFilter('NOT_CANCELED')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${(kendalaPartnerFilter === 'NOT_CANCELED' || kendalaPartnerFilter === 'NEED_APK_CANCEL' || kendalaPartnerFilter === 'APK_CANCELED')
+                  ? 'bg-rose-600 text-white shadow-xs'
+                  : 'bg-white text-slate-700 border border-rose-200 hover:bg-rose-50'}`}
+                title="Pelanggan yang belum berstatus cancel di Web Partner"
+              >
+                <span>Belum Dibatalkan</span>
+                <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono ml-1 ${(kendalaPartnerFilter === 'NOT_CANCELED' || kendalaPartnerFilter === 'NEED_APK_CANCEL' || kendalaPartnerFilter === 'APK_CANCELED') ? 'bg-rose-700 text-white' : 'bg-slate-100 text-slate-600'}`}>
+                  {kendalaCounts.notCanceled}
+                </span>
+              </button>
+
+              {/* Tombol sinkron cepat status cancel */}
+              <button
+                type="button"
+                onClick={() => triggerCancelSync(true)}
+                disabled={isSyncingCancel}
+                className="p-1.5 rounded-lg bg-white hover:bg-rose-100/80 text-rose-800 border border-rose-300 transition-all cursor-pointer disabled:opacity-50 shrink-0 shadow-2xs"
+                title="Sinkronkan ulang status batal dari Web Partner sekarang"
+              >
+                <Icon name="refresh-cw" size={13} className={isSyncingCancel ? 'animate-spin text-rose-700' : ''} />
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 w-full sm:w-auto flex-wrap">
-            <button
-              type="button"
-              onClick={() => setKendalaPartnerFilter('ALL')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${kendalaPartnerFilter === 'ALL'
-                ? 'bg-rose-600 text-white shadow-xs'
-                : 'bg-white text-slate-700 border border-rose-200 hover:bg-rose-50'}`}
-            >
-              Semua ({kendalaCounts.all})
-            </button>
-            <button
-              type="button"
-              onClick={() => setKendalaPartnerFilter('CANCELED')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${kendalaPartnerFilter === 'CANCELED'
-                ? 'bg-rose-600 text-white shadow-xs'
-                : 'bg-white text-rose-900 border border-rose-300 hover:bg-rose-100/50'}`}
-              title="Pelanggan dengan status cancel di Web Partner"
-            >
-              <span>Sudah Dibatalkan</span>
-              <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold ${kendalaPartnerFilter === 'CANCELED' ? 'bg-rose-700 text-white' : 'bg-rose-100 text-rose-800'}`}>
-                {kendalaCounts.canceled}
+          {(kendalaPartnerFilter === 'NOT_CANCELED' || kendalaPartnerFilter === 'NEED_APK_CANCEL' || kendalaPartnerFilter === 'APK_CANCELED') && (
+            <div className="pt-2 border-t border-rose-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2 animate-fade">
+              <span className="text-[11px] font-semibold text-rose-900/80">
+                Sub-filter Belum Dibatalkan (Eskalasi & Cancel IKR Kit):
               </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setKendalaPartnerFilter('NOT_CANCELED')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${kendalaPartnerFilter === 'NOT_CANCELED'
-                ? 'bg-rose-600 text-white shadow-xs'
-                : 'bg-white text-slate-700 border border-rose-200 hover:bg-rose-50'}`}
-              title="Pelanggan yang belum berstatus cancel di Web Partner"
-            >
-              <span>Belum Dibatalkan</span>
-              <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono ml-1 ${kendalaPartnerFilter === 'NOT_CANCELED' ? 'bg-rose-700 text-white' : 'bg-slate-100 text-slate-600'}`}>
-                {kendalaCounts.notCanceled}
-              </span>
-            </button>
-
-            {/* Tombol sinkron cepat status cancel */}
-            <button
-              type="button"
-              onClick={() => triggerCancelSync(true)}
-              disabled={isSyncingCancel}
-              className="p-1.5 rounded-lg bg-white hover:bg-rose-100/80 text-rose-800 border border-rose-300 transition-all cursor-pointer disabled:opacity-50 shrink-0 shadow-2xs"
-              title="Sinkronkan ulang status batal dari Web Partner sekarang"
-            >
-              <Icon name="refresh-cw" size={13} className={isSyncingCancel ? 'animate-spin text-rose-700' : ''} />
-            </button>
-          </div>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setKendalaPartnerFilter('NOT_CANCELED')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${kendalaPartnerFilter === 'NOT_CANCELED'
+                    ? 'bg-slate-800 text-white shadow-xs'
+                    : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'}`}
+                >
+                  Semua Belum Dibatalkan ({kendalaCounts.notCanceled})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setKendalaPartnerFilter('NEED_APK_CANCEL')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 cursor-pointer ${kendalaPartnerFilter === 'NEED_APK_CANCEL'
+                    ? 'bg-violet-600 text-white shadow-xs'
+                    : 'bg-white text-violet-900 border border-violet-300 hover:bg-violet-50'}`}
+                  title="WO sudah masuk Penugasan/Proses IKR dan siap di-cancel via IKR Kit"
+                >
+                  <span>Belum Cancel IKR Kit</span>
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold ${kendalaPartnerFilter === 'NEED_APK_CANCEL' ? 'bg-violet-700 text-white' : 'bg-violet-100 text-violet-800'}`}>
+                    {kendalaCounts.needApkCancel}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setKendalaPartnerFilter('APK_CANCELED')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 cursor-pointer ${kendalaPartnerFilter === 'APK_CANCELED'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'bg-white text-indigo-900 border border-indigo-300 hover:bg-indigo-50'}`}
+                  title="Sudah dicancel di IKR Kit, siap eskalasi cancel final ke Dashboard Mitra"
+                >
+                  <span>Sudah Cancel IKR Kit</span>
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold ${kendalaPartnerFilter === 'APK_CANCELED' ? 'bg-indigo-700 text-white' : 'bg-indigo-100 text-indigo-800'}`}>
+                    {kendalaCounts.apkCanceled}
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -2167,6 +2227,23 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                   <Icon name="zap" size={14} className="sm:w-4 sm:h-4 w-3.5 h-3.5 fill-current" />
                   <span className="hidden sm:inline">Scan Coverage</span>
                   <span className="sm:hidden">Scan</span> ({selectedIds.length})
+                </button>
+              )}
+
+              {/* TOMBOL CANCEL WO APK IKR (HANYA SAAT FILTER KENDALA AKTIF) */}
+              {filterStatus && filterStatus.includes('KENDALA') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targets = filteredData.filter(item => selectedIds.includes(item.idPelanggan));
+                    if (targets.length > 0) setCancelWoTargets(targets);
+                  }}
+                  className="flex items-center justify-center gap-1.5 sm:gap-2 bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-700 hover:to-rose-800 text-white px-2.5 sm:px-4 py-1.5 sm:py-2.5 rounded-md sm:rounded-lg text-xs sm:text-sm font-bold shadow-sm shadow-rose-500/20 transition-all cursor-pointer animate-fade"
+                  title="Batalkan WO terpilih langsung di APK Starlite IKR"
+                >
+                  <Icon name="x-circle" size={14} className="sm:w-4 sm:h-4 w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Cancel WO IKR</span>
+                  <span className="sm:hidden">Cancel WO</span> ({selectedIds.length})
                 </button>
               )}
             </div>
@@ -3518,13 +3595,23 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                           const spLower = sp.toLowerCase();
                           const isDibatalkan = spLower === 'cancel' || spLower === 'dibatalkan';
                           const isPreActivationStage = displayStatusStr === 'WAITING' || displayStatusStr === 'PENDING' || displayStatusStr === 'KENDALA';
-                          const isWaitingStage = sp && !isDibatalkan && !spLower.includes('menunggu pembayaran') && !spLower.includes('belum bast') && !displayStatusStr.includes('AKTIF') && displayStatusStr !== 'DONE' && displayStatusStr !== 'DISMANTLED';
+                          const isWaitingStage = sp && !isDibatalkan && !spLower.includes('menunggu pembayaran') && !spLower.includes('belum bast') && !spLower.includes('sudah cancel apk') && !spLower.includes('sudah cancel ikr kit') && !displayStatusStr.includes('AKTIF') && displayStatusStr !== 'DONE' && displayStatusStr !== 'DISMANTLED';
 
                           if (isDibatalkan) {
                             return (
                               <div className="mt-1">
                                 <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold border bg-[#e02424] text-white border-transparent">
                                   Dibatalkan
+                                </span>
+                              </div>
+                            );
+                          }
+
+                          if (spLower.includes('sudah cancel apk') || spLower.includes('sudah cancel ikr kit')) {
+                            return (
+                              <div className="mt-1">
+                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold border bg-indigo-600 text-white border-transparent" title="Sudah dicancel di IKR Kit, siap eskalasi pembatalan final di Dashboard Mitra">
+                                  Sudah Cancel IKR Kit
                                 </span>
                               </div>
                             );
@@ -3851,6 +3938,21 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                             </button>
                           );
                         })()}
+                        {displayStatusStr === 'KENDALA' && (() => {
+                          const spLowRow = String(item.statusPartner || '').toLowerCase();
+                          if (!spLowRow.includes('penugasan ikr') && !spLowRow.includes('proses wo')) return null;
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => setCancelWoTargets([item])}
+                              className="p-1.5 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                              title="Batalkan WO di APK Starlite IKR"
+                              aria-label={`Batalkan WO IKR ${item.namaPelanggan || item.idPelanggan}`}
+                            >
+                              <Icon name="x-circle" size={15} />
+                            </button>
+                          );
+                        })()}
                         <button type="button" onClick={() => setActionModal({ type: 'edit', data: item })} className="p-1.5 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="Edit Data" aria-label={`Edit data ${item.namaPelanggan || item.idPelanggan}`}><Icon name="edit" size={15} /></button>
                         <button type="button" onClick={() => setActionModal({ type: 'detail', data: item })} className="p-1.5 bg-slate-100 text-slate-600 hover:bg-slate-200 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="Detail Profil" aria-label={`Detail profil ${item.namaPelanggan || item.idPelanggan}`}><Icon name="chevron-right" size={15} /></button>
                       </div>
@@ -3988,6 +4090,31 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
             data={selectedBroadcastItem}
           />
         )}
+
+        {/* --- RENDER MODAL CANCEL WO APK STARLITE IKR --- */}
+        <CancelStarliteWoModal
+          isOpen={cancelWoTargets.length > 0}
+          customers={cancelWoTargets}
+          onClose={() => {
+            setCancelWoTargets([]);
+          }}
+          onSuccess={(updatedIds) => {
+            if (Array.isArray(updatedIds) && updatedIds.length > 0 && onLocalPelangganUpdate) {
+              const idSet = new Set(updatedIds.map(id => String(id).toUpperCase().trim()));
+              const updatedRows = (pelangganData || [])
+                .filter(p => idSet.has(String(p.idPelanggan || p.id_pelanggan || '').toUpperCase().trim()))
+                .map(p => ({
+                  ...p,
+                  idPelanggan: p.idPelanggan || p.id_pelanggan,
+                  statusPartner: 'Sudah Cancel IKR Kit',
+                }));
+              if (updatedRows.length > 0) {
+                onLocalPelangganUpdate(updatedRows);
+              }
+            }
+            setSelectedIds([]);
+          }}
+        />
 
         {/* MODAL AKSI (PASTIKAN SEMUA KABEL TERSAMBUNG DI SINI) */}
 

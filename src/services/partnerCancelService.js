@@ -6,8 +6,85 @@
 // - Memperbarui status_partner: 'cancel' pada data_pelanggan di Supabase
 // =========================================================================
 
-import { supabase } from '../supabaseClient.js';
+import { supabase, SUPABASE_URL, SUPABASE_KEY } from '../supabaseClient.js';
 import { logActivity } from './activityLogService.js';
+
+export const IKR_CANCEL_REASONS = [
+  { group: 'Coverage/KML/Infrastruktur', label: 'Coverage/KML/Infrastruktur - Tidak Tercover ODP' },
+  { group: 'Coverage/KML/Infrastruktur', label: 'Coverage/KML/Infrastruktur - Jarak Rumah Ke ODP Terlalu Jauh' },
+  { group: 'Coverage/KML/Infrastruktur', label: 'Coverage/KML/Infrastruktur - ODP Full' },
+  { group: 'Coverage/KML/Infrastruktur', label: 'Coverage/KML/Infrastruktur - Diluar Area Operasional' },
+  { group: 'Salah Input', label: 'Salah Input - Double Data/Duplikat' },
+  { group: 'Salah Input', label: 'Salah Input - Salah Input Alamat/Area/Longlat' },
+  { group: 'Pelanggan Batal', label: 'Pelanggan Batal - Pelanggan Membatalkan Pemasangan' },
+  { group: 'Pelanggan Batal', label: 'Pelanggan Batal - Tidak Merespon / Tidak Bisa Dihubungi' },
+];
+
+/**
+ * Eksekusi pembatalan WO IKR langsung ke APK Starlite IKR (https://ikr.starliteindonesia.com)
+ * melalui Supabase Edge Function `cancel-starlite-wo` (On-Demand per stasiun).
+ */
+export async function cancelStarliteWoBatch({
+  items = [],
+  notes = '',
+  dryRun = false,
+} = {}) {
+  const cleanItems = (items || [])
+    .map(it => ({
+      idPelanggan: String(it.idPelanggan || it.id_pelanggan || '').trim().toUpperCase(),
+      stasiun: String(it.stasiun || '').trim(),
+      notes: it.notes ? String(it.notes).trim() : undefined,
+    }))
+    .filter(it => it.idPelanggan);
+
+  if (cleanItems.length === 0) {
+    return { success: false, error: 'Tidak ada pelanggan yang dipilih.', results: [] };
+  }
+
+  const endpoint = `${SUPABASE_URL}/functions/v1/cancel-starlite-wo`;
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'apikey': SUPABASE_KEY,
+      'Authorization': `Bearer ${SUPABASE_KEY}`,
+    },
+    body: JSON.stringify({
+      items: cleanItems,
+      notes: String(notes || '').trim(),
+      dryRun: Boolean(dryRun),
+    }),
+  });
+
+  let data = null;
+  try {
+    data = await res.json();
+  } catch (_e) {
+    data = null;
+  }
+
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || data?.message || `Gagal membatalkan WO (HTTP ${res.status})`);
+  }
+
+  if (!dryRun && Array.isArray(data.updatedIds) && data.updatedIds.length > 0) {
+    try {
+      logActivity({
+        module: 'Data Pelanggan',
+        action: 'CANCEL_STARLITE_WO_APK',
+        description: `Cancel WO APK Starlite IKR: ${data.successCount} berhasil, ${data.failedCount} gagal (${String(notes || '').trim()})`,
+        metadata: {
+          successCount: data.successCount,
+          failedCount: data.failedCount,
+          updatedIds: data.updatedIds,
+          notes: String(notes || '').trim(),
+        },
+      });
+    } catch (_logErr) {}
+  }
+
+  return data;
+}
 
 const DEFAULT_PARTNER_TOKEN = "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjA2ODA4N2Q5LTQ3MjItNDMxMi05OTAzLTg0YzJhYTViYmU0NiIsIm5hbWUiOiJBREkgUFJBU0VUWU8iLCJwaG9uZV9udW1iZXIiOiI2MjgxMjM0NTY5NSIsImVtYWlsIjoic3VwcG9ydEByYW5ldC5pZCIsInBhcnRuZXJfbWFzdGVyX2lkIjpbImZjN2E0YTFkLWY2ZDMtNGQxNi05MDBkLTFhYTk3MTU0OGFkMSJdLCJwYXJ0bmVyX25hbWUiOlsiREVTTkFSVU0gSkFZQSBBS0FTSEEiXSwibGFzdF9wYXNzd29yZF91cGRhdGUiOm51bGwsImlhdCI6MTc4NTkzNjM1NCwiZXhwIjoxODE3NDcyMzU0fQ.AIeceSlBn_Xe4CRtLZ8IIUqWwn2T3fZOjc-Ybq_gKsM";
 
