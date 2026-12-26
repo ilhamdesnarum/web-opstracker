@@ -468,7 +468,7 @@ export function DashboardView({
     for (let i = 0; i < indexedPelangganDashboard.length; i++) {
       const row = indexedPelangganDashboard[i];
       if (row._tAkt === selectedDate && row._isAktif) aktivasi++;
-      if (row._tIkr === selectedDate) ikr++;
+      if (row._tIkr === selectedDate && row._isIkr) ikr++;
     }
 
     return { aktivasi, ikr };
@@ -1254,7 +1254,7 @@ export function DashboardView({
           }
         } else if (petugasMode === 'ikr') {
           const pIkr = row.raw.petugasIkr;
-          if (pIkr && row._tIkr === selectedDate) {
+          if (pIkr && row._tIkr === selectedDate && row._isIkr) {
             if (!map[pIkr]) map[pIkr] = { nama: pIkr, stasiun: stasiun, ikr: 0 };
             map[pIkr].ikr += 1;
           }
