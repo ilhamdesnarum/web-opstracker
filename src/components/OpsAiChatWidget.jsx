@@ -751,10 +751,10 @@ export default function OpsAiChatWidget({ currentUser = null, activeTab = '', pa
         <div
           role="dialog"
           aria-label="OpsTracker AI Live Chat"
-          className={`mb-3 bg-white border border-slate-200 rounded-2xl shadow-2xl flex flex-col overflow-hidden transition-all duration-200 ${
+          className={`fixed inset-0 w-screen h-[100dvh] mb-0 bg-white border-0 rounded-none shadow-2xl flex flex-col overflow-hidden transition-all duration-200 z-[9995] sm:static sm:mb-3 sm:border sm:border-slate-200 sm:rounded-2xl ${
             isExpanded
-              ? 'w-[92vw] sm:w-[680px] h-[82vh]'
-              : 'w-[calc(100vw-24px)] sm:w-[440px] h-[560px] max-h-[calc(100vh-100px)]'
+              ? 'sm:w-[680px] sm:h-[82vh]'
+              : 'sm:w-[440px] sm:h-[560px] sm:max-h-[calc(100vh-100px)]'
           }`}
         >
           {/* HEADER RINGKAS */}
@@ -939,7 +939,7 @@ export default function OpsAiChatWidget({ currentUser = null, activeTab = '', pa
       <button
         type="button"
         onClick={() => setIsOpen(prev => !prev)}
-        className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-full bg-[#1B3A8A] hover:bg-[#2554C7] text-white border border-[#172F73] shadow-lg shadow-slate-900/15 active:scale-95 transition-all cursor-pointer"
+        className={`${isOpen ? 'hidden sm:inline-flex' : 'inline-flex'} items-center gap-1.5 px-3 py-2.5 sm:px-3.5 rounded-full bg-[#1B3A8A] hover:bg-[#2554C7] text-white border border-[#172F73] shadow-lg shadow-slate-900/15 active:scale-95 transition-all cursor-pointer`}
         title="Buka Live Chat"
       >
         {isOpen ? <X size={16} /> : <MessageSquare size={16} />}

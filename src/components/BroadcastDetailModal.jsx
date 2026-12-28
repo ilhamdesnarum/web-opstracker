@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import ReactDOM from 'react-dom';
+import MobileBottomSheet from './MobileBottomSheet';
 import Icon from './Icon';
 import { BROADCAST_OUTCOMES } from '../services/partnerBroadcastService';
 
@@ -41,9 +41,7 @@ export default function BroadcastDetailModal({ isOpen, onClose, data }) {
     };
   }, [isOpen, onClose]);
 
-  if (!isOpen || !data) return null;
-
-  const { customer, broadcast } = data;
+  const { customer, broadcast } = data || {};
   const idPel = customer?.idPelanggan || customer?.id_pelanggan || '-';
   const namaPel = customer?.namaPelanggan || customer?.nama_pelanggan || broadcast?.name || 'Pelanggan';
   const rawPhone = customer?.nomorHp || customer?.telepon || broadcast?.phone || '';
@@ -56,19 +54,15 @@ export default function BroadcastDetailModal({ isOpen, onClose, data }) {
   const rooms = broadcast?.rooms || [];
   const latestFormattedDate = formatBroadcastDateTime(broadcast?.latestAt);
 
-  return ReactDOM.createPortal(
-    <div className="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-5">
-      {/* BACKDROP SOLID (BEBAS EFEK BLUR / ANTI-SLOP) */}
-      <div 
-        className="fixed inset-0 bg-slate-950/75 transition-opacity" 
-        onClick={onClose} 
-      />
-
-      {/* MODAL CARD (LEGA, RAPI & ELEGAN) */}
-      <div 
-        className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden relative z-10"
-        onClick={(e) => e.stopPropagation()}
-      >
+  return (
+    <MobileBottomSheet
+      isOpen={Boolean(isOpen && data)}
+      onClose={onClose}
+      maxWidthClass="max-w-4xl"
+      desktopMaxHeightClass="sm:max-h-[92vh]"
+      borderClass="border-slate-200"
+      zIndexClass="z-[10000]"
+    >
         {/* MODAL HEADER */}
         <div className="p-4 sm:p-6 border-b border-slate-200 bg-slate-50 flex items-start justify-between shrink-0">
           <div className="flex items-start gap-3.5">
@@ -289,8 +283,6 @@ export default function BroadcastDetailModal({ isOpen, onClose, data }) {
             </button>
           </div>
         </div>
-      </div>
-    </div>,
-    document.body
+    </MobileBottomSheet>
   );
 }

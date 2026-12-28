@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom';
 import { standardizeDate } from '../utils.js';
 import { formatToWibTime } from '../services/partnerBastService.js';
 import Icon from './Icon';
+import MobileBottomSheet from './MobileBottomSheet';
 
 function extractJam(str) {
   return formatToWibTime(str);
@@ -212,37 +213,30 @@ export default function BastPartnerModal({
     });
   }, [comparison.allReconciledList, selectedStation, filterStatus, searchTerm]);
 
-  if (!isOpen) return null;
-
-  return ReactDOM.createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2.5 sm:p-4 md:p-6 overflow-hidden">
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-slate-950/70 transition-opacity animate-fade"
-        onClick={onClose}
-      />
-
-      {/* Modal Card */}
-      <div
-        className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-5xl h-[92vh] sm:h-[88vh] max-h-[820px] flex flex-col overflow-hidden relative z-10 animate-modal"
-        onClick={(e) => e.stopPropagation()}
-      >
+  return (
+    <MobileBottomSheet
+      isOpen={isOpen}
+      onClose={onClose}
+      maxWidthClass="max-w-5xl"
+      desktopMaxHeightClass="sm:h-[88vh] sm:max-h-[820px]"
+    >
         {/* Header Modal */}
         <div className="px-4 py-3 sm:px-6 sm:py-4 border-b border-slate-100 flex items-center justify-between gap-3 bg-gradient-to-r from-slate-50 via-white to-emerald-50/30 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-md shadow-emerald-500/20 shrink-0 font-black text-xs sm:text-sm tracking-tight">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-md shadow-emerald-500/20 shrink-0 font-black text-[11px] sm:text-sm tracking-tight">
               BAST
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-sm sm:text-base lg:text-lg font-bold text-slate-800 leading-tight">
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                <h2 className="text-xs sm:text-base lg:text-lg font-bold text-slate-800 leading-tight">
                   BAST Aktivasi Web Partner
                 </h2>
                 {isLive ? (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/80 whitespace-nowrap">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                    <span>Portal Mitra Real-Time</span>
-                    <span className="text-emerald-600/80 font-semibold">• Auto-Sync 60d</span>
+                    <span className="sm:hidden">Live</span>
+                    <span className="hidden sm:inline">Portal Mitra Real-Time</span>
+                    <span className="hidden sm:inline text-emerald-600/80 font-semibold">• Auto-Sync 60d</span>
                     {lastSync && (
                       <span className="text-emerald-700 font-medium tabular-nums">
                         • {new Date(lastSync).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
@@ -250,24 +244,24 @@ export default function BastPartnerModal({
                     )}
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
                     Histori DB
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-slate-500 mt-0.5 truncate">
-                Rekonsiliasi BAST Web Partner vs Report Petugas pada <span className="font-semibold text-slate-700">{formattedDate || selectedDate}</span>
+              <p className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5 truncate">
+                Rekonsiliasi BAST vs Report pada <span className="font-semibold text-slate-700">{formattedDate || selectedDate}</span>
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {onRefresh && (
               <button
                 type="button"
                 onClick={() => onRefresh(false)}
                 disabled={isLoading}
-                className={`inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 rounded-xl border text-xs font-bold transition-all shadow-2xs cursor-pointer active:scale-95 disabled:cursor-wait ${isLoading
+                className={`inline-flex items-center justify-center gap-1.5 sm:gap-2 w-8 h-8 sm:w-auto sm:h-auto sm:px-3.5 sm:py-1.5 rounded-xl border text-xs font-bold transition-all shadow-2xs cursor-pointer active:scale-95 disabled:cursor-wait ${isLoading
                     ? 'bg-emerald-50 text-emerald-700 border-emerald-300 ring-2 ring-emerald-500/20'
                     : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700 hover:border-emerald-300 hover:text-emerald-700'
                   }`}
@@ -276,11 +270,11 @@ export default function BastPartnerModal({
                 <Icon
                   name="refresh-cw"
                   size={13}
-                  className={`${isLoading ? 'animate-spin text-emerald-600' : 'text-slate-400'}`}
+                  className={`${isLoading ? 'animate-spin text-emerald-600' : 'text-slate-500 sm:text-slate-400'}`}
                 />
-                <span>{isLoading ? 'Menarik Data...' : 'Refresh'}</span>
+                <span className="hidden sm:inline">{isLoading ? 'Menarik Data...' : 'Refresh'}</span>
                 {isLoading && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping"></span>
+                  <span className="hidden sm:inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping"></span>
                 )}
               </button>
             )}
@@ -296,14 +290,14 @@ export default function BastPartnerModal({
           </div>
         </div>
 
-        {/* Summary Metric Cards */}
-        <div className="p-3 sm:p-5 bg-slate-50/70 border-b border-slate-100 shrink-0">
-          <div className="grid grid-cols-3 gap-2 sm:gap-3">
+        {/* Summary Metric Cards (Desktop) */}
+        <div className="hidden sm:block p-5 bg-slate-50/70 border-b border-slate-100 shrink-0">
+          <div className="grid grid-cols-3 gap-1.5 sm:gap-3">
             {/* Card 1: BAST Partner */}
             <button
               type="button"
               onClick={() => setFilterStatus('ALL_BAST')}
-              className={`text-left bg-white p-2.5 sm:p-4 rounded-xl border shadow-xs flex items-center justify-between gap-2 cursor-pointer transition-all active:scale-[0.98] ${
+              className={`text-left bg-white p-2 sm:p-4 rounded-xl border shadow-xs flex items-center justify-between gap-2 cursor-pointer transition-all active:scale-[0.98] ${
                 filterStatus === 'ALL_BAST'
                   ? 'border-emerald-400 ring-2 ring-emerald-500/20 bg-emerald-50/20'
                   : 'border-emerald-100 hover:border-emerald-300 hover:bg-emerald-50/20'
@@ -315,13 +309,13 @@ export default function BastPartnerModal({
                   BAST Partner
                 </span>
                 <div className="flex items-baseline gap-1 sm:gap-1.5">
-                  <span className="text-lg sm:text-2xl font-black text-emerald-950 font-mono tabular-nums">
+                  <span className="text-base sm:text-2xl font-black text-emerald-950 font-mono tabular-nums">
                     {comparison.totalBast}
                   </span>
                   <span className="text-[9px] sm:text-xs text-slate-400 font-medium hidden sm:inline">Pelanggan</span>
                 </div>
               </div>
-              <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+              <div className="hidden sm:flex w-9 h-9 rounded-lg bg-emerald-50 border border-emerald-100 text-emerald-600 items-center justify-center shrink-0">
                 <Icon name="check" size={16} strokeWidth={2.5} />
               </div>
             </button>
@@ -330,7 +324,7 @@ export default function BastPartnerModal({
             <button
               type="button"
               onClick={() => setFilterStatus('MATCHED')}
-              className={`text-left bg-white p-2.5 sm:p-4 rounded-xl border shadow-xs flex items-center justify-between gap-2 cursor-pointer transition-all active:scale-[0.98] ${
+              className={`text-left bg-white p-2 sm:p-4 rounded-xl border shadow-xs flex items-center justify-between gap-2 cursor-pointer transition-all active:scale-[0.98] ${
                 filterStatus === 'MATCHED'
                   ? 'border-blue-400 ring-2 ring-blue-500/20 bg-blue-50/20'
                   : 'border-blue-100 hover:border-blue-300 hover:bg-blue-50/20'
@@ -339,16 +333,16 @@ export default function BastPartnerModal({
             >
               <div className="min-w-0">
                 <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-blue-600 block mb-0.5 truncate">
-                  Report Petugas
+                  Report
                 </span>
                 <div className="flex items-baseline gap-1 sm:gap-1.5">
-                  <span className="text-lg sm:text-2xl font-black text-blue-950 font-mono tabular-nums">
+                  <span className="text-base sm:text-2xl font-black text-blue-950 font-mono tabular-nums">
                     {comparison.fieldTotal}
                   </span>
                   <span className="text-[9px] sm:text-xs text-slate-400 font-medium hidden sm:inline">Aktivasi</span>
                 </div>
               </div>
-              <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+              <div className="hidden sm:flex w-9 h-9 rounded-lg bg-blue-50 border border-blue-100 text-blue-600 items-center justify-center shrink-0">
                 <Icon name="clipboard-check" size={16} strokeWidth={2} />
               </div>
             </button>
@@ -361,7 +355,7 @@ export default function BastPartnerModal({
                 else if (comparison.unreportedCount > 0) setFilterStatus('UNREPORTED');
                 else setFilterStatus('ALL');
               }}
-              className={`text-left p-2.5 sm:p-4 rounded-xl border shadow-xs flex items-center justify-between gap-2 cursor-pointer transition-all active:scale-[0.98] ${comparison.unbastCount === 0 && comparison.unreportedCount === 0
+              className={`text-left p-2 sm:p-4 rounded-xl border shadow-xs flex items-center justify-between gap-2 cursor-pointer transition-all active:scale-[0.98] ${comparison.unbastCount === 0 && comparison.unreportedCount === 0
                   ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900 hover:border-emerald-300'
                   : comparison.unbastCount > 0 && comparison.unreportedCount === 0
                     ? 'bg-amber-50/80 border-amber-200/90 text-amber-950 hover:border-amber-300'
@@ -374,7 +368,7 @@ export default function BastPartnerModal({
                   Status
                 </span>
                 <div className="flex items-baseline gap-1 sm:gap-1.5">
-                  <span className="text-lg sm:text-2xl font-black font-mono tabular-nums">
+                  <span className="text-base sm:text-2xl font-black font-mono tabular-nums">
                     {comparison.unbastCount === 0 && comparison.unreportedCount === 0
                       ? '0'
                       : comparison.unbastCount > 0 && comparison.unreportedCount === 0
@@ -383,7 +377,7 @@ export default function BastPartnerModal({
                           ? comparison.unreportedCount
                           : comparison.unbastCount + comparison.unreportedCount}
                   </span>
-                  <span className="text-[9px] sm:text-xs font-semibold truncate">
+                  <span className="text-[9.5px] sm:text-xs font-semibold truncate">
                     {comparison.unbastCount === 0 && comparison.unreportedCount === 0
                       ? 'Sinkron'
                       : comparison.unbastCount > 0 && comparison.unreportedCount === 0
@@ -394,7 +388,7 @@ export default function BastPartnerModal({
                   </span>
                 </div>
               </div>
-              <div className={`w-7 h-7 sm:w-9 sm:h-9 rounded-lg border flex items-center justify-center shrink-0 ${
+              <div className={`hidden sm:flex w-9 h-9 rounded-lg border items-center justify-center shrink-0 ${
                 comparison.unbastCount === 0 && comparison.unreportedCount === 0
                   ? 'bg-emerald-100/80 border-emerald-200 text-emerald-700'
                   : comparison.unbastCount > 0 && comparison.unreportedCount === 0
@@ -476,13 +470,13 @@ export default function BastPartnerModal({
         </div>
 
         {/* Filter and Search Bar */}
-        <div className="p-3 sm:px-6 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2.5 bg-white shrink-0">
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <div className="px-3 py-2.5 sm:px-6 sm:py-3 border-b border-slate-100 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-2 sm:gap-2.5 bg-white shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5 sm:pb-0">
             {/* Filter Pill: Semua */}
             <button
               type="button"
               onClick={() => setFilterStatus('ALL')}
-              className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-all cursor-pointer ${filterStatus === 'ALL'
+              className={`px-2.5 sm:px-3 py-1 rounded-full text-[10.5px] sm:text-xs font-bold transition-all cursor-pointer shrink-0 whitespace-nowrap ${filterStatus === 'ALL'
                   ? 'bg-slate-800 text-white shadow-xs'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
@@ -494,42 +488,42 @@ export default function BastPartnerModal({
             <button
               type="button"
               onClick={() => setFilterStatus('MATCHED')}
-              className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-all cursor-pointer ${filterStatus === 'MATCHED'
+              className={`px-2.5 sm:px-3 py-1 rounded-full text-[10.5px] sm:text-xs font-bold transition-all cursor-pointer shrink-0 whitespace-nowrap ${filterStatus === 'MATCHED'
                   ? 'bg-emerald-600 text-white shadow-xs'
                   : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/60'
                 }`}
             >
-              Sudah Sinkron ({comparison.reportedCount})
+              Sinkron ({comparison.reportedCount})
             </button>
 
             {/* Filter Pill: Belum BAST Partner (Highlight saat ada data) */}
             <button
               type="button"
               onClick={() => setFilterStatus('UNBAST')}
-              className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 ${filterStatus === 'UNBAST'
+              className={`px-2.5 sm:px-3 py-1 rounded-full text-[10.5px] sm:text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1 shrink-0 whitespace-nowrap ${filterStatus === 'UNBAST'
                   ? 'bg-amber-600 text-white shadow-xs ring-2 ring-amber-400/30'
                   : comparison.unbastCount > 0
                     ? 'bg-amber-100/90 text-amber-900 border border-amber-300 hover:bg-amber-200/70'
                     : 'bg-slate-100 text-slate-400 border border-slate-200/60'
                 }`}
             >
-              {comparison.unbastCount > 0 && <Icon name="clock" size={12} strokeWidth={2.25} />}
-              <span>Belum BAST ({comparison.unbastCount})</span>
+              {comparison.unbastCount > 0 && <Icon name="clock" size={11} strokeWidth={2.25} />}
+              <span>Blm BAST ({comparison.unbastCount})</span>
             </button>
 
             {/* Filter Pill: Belum Lapor Lapangan */}
             <button
               type="button"
               onClick={() => setFilterStatus('UNREPORTED')}
-              className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 ${filterStatus === 'UNREPORTED'
+              className={`px-2.5 sm:px-3 py-1 rounded-full text-[10.5px] sm:text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1 shrink-0 whitespace-nowrap ${filterStatus === 'UNREPORTED'
                   ? 'bg-rose-600 text-white shadow-xs ring-2 ring-rose-400/30'
                   : comparison.unreportedCount > 0
                     ? 'bg-rose-100/90 text-rose-900 border border-rose-300 hover:bg-rose-200/70'
                     : 'bg-slate-100 text-slate-400 border border-slate-200/60'
                 }`}
             >
-              {comparison.unreportedCount > 0 && <Icon name="alert-triangle" size={12} strokeWidth={2.25} />}
-              <span>Belum Lapor ({comparison.unreportedCount})</span>
+              {comparison.unreportedCount > 0 && <Icon name="alert-triangle" size={11} strokeWidth={2.25} />}
+              <span>Blm Lapor ({comparison.unreportedCount})</span>
             </button>
           </div>
 
@@ -630,8 +624,8 @@ export default function BastPartnerModal({
             </div>
           ) : (
             <>
-              {/* TAMPILAN MOBILE: KARTU LIST */}
-              <div className="sm:hidden space-y-2.5">
+              {/* TAMPILAN MOBILE: KARTU LIST COMPACT */}
+              <div className="sm:hidden space-y-1.5">
                 {filteredRows.map((row, idx) => {
                   const isUnbast = row.category === 'UNBAST';
                   const isUnreported = row.category === 'UNREPORTED';
@@ -639,7 +633,7 @@ export default function BastPartnerModal({
                   return (
                     <div
                       key={row.idPelanggan || idx}
-                      className={`p-3 rounded-xl border shadow-xs space-y-2 ${isUnbast
+                      className={`p-2.5 rounded-xl border shadow-xs space-y-1.5 ${isUnbast
                           ? 'bg-amber-50/50 border-amber-200'
                           : isUnreported
                             ? 'bg-rose-50/40 border-rose-200'
@@ -647,15 +641,20 @@ export default function BastPartnerModal({
                         }`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold font-mono ${isUnbast
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <h4 className="text-xs font-bold text-slate-800 truncate leading-tight">
+                              {row.namaPelanggan}
+                            </h4>
+                            <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold font-mono shrink-0 ${isUnbast
                                 ? 'bg-amber-100 border border-amber-300 text-amber-900'
-                                : 'bg-slate-100 border border-slate-200 text-slate-800'
+                                : 'bg-slate-100 border border-slate-200 text-slate-700'
                               }`}>
                               {row.idPelanggan}
                             </span>
-                            <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-blue-50 text-blue-700 border border-blue-100">
+                          </div>
+                          <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                            <span className="text-[8.5px] uppercase font-bold text-slate-400">
                               {row.stasiun}
                             </span>
                             {isUnbast && (
@@ -669,12 +668,9 @@ export default function BastPartnerModal({
                               </span>
                             )}
                           </div>
-                          <h4 className="text-xs font-bold text-slate-800 mt-1 truncate">
-                            {row.namaPelanggan}
-                          </h4>
                         </div>
                         <div className="text-right shrink-0">
-                          <span className="text-[10px] font-mono text-slate-500 font-bold block">
+                          <span className="text-[10px] font-mono text-slate-600 font-bold block leading-tight">
                             {isUnbast ? (row.jamReportLapangan || row.jam || '-') : (row.jamBast || row.jam || '-')}
                           </span>
                           <span className="text-[8px] text-slate-400">
@@ -683,7 +679,7 @@ export default function BastPartnerModal({
                         </div>
                       </div>
 
-                      <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[10px]">
+                      <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between text-[10px] gap-2">
                         {isUnbast ? (
                           <div className="flex items-center justify-between w-full">
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 font-bold border border-amber-300">
@@ -854,8 +850,6 @@ export default function BastPartnerModal({
             Tutup
           </button>
         </div>
-      </div>
-    </div>,
-    document.body
+    </MobileBottomSheet>
   );
 }

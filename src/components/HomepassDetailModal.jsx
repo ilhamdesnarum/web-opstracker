@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import ReactDOM from 'react-dom';
+import MobileBottomSheet from './MobileBottomSheet';
 import { 
   X, 
   Search, 
@@ -245,8 +245,6 @@ export const HomepassDetailModal = ({
     );
   }, [filteredPoRows]);
 
-  if (!isOpen) return null;
-
   const totalHpGlobal = Number(totals.hpTerbangun || 0);
   const totalHpRegGlobal = Number(totals.hpReguler || 0);
   const totalHpPercGlobal = Number(totals.hpPercepatan || 0);
@@ -254,33 +252,31 @@ export const HomepassDetailModal = ({
   const rfsRatioGlobal = totalHpGlobal > 0 ? ((totalRfs / totalHpGlobal) * 100).toFixed(2) : "0.00";
   const rfsPendingGlobal = Math.max(0, totalHpGlobal - totalRfs);
 
-  return ReactDOM.createPortal(
-    <div className="fixed inset-0 z-[10000] flex items-center justify-center p-2.5 sm:p-5">
-      {/* Backdrop */}
-      <div 
-        className="absolute inset-0 bg-slate-950/70 animate-fade" 
-        onClick={onClose} 
-      />
-
-      {/* Modal Container */}
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-6xl relative z-10 flex flex-col max-h-[90vh] overflow-hidden border border-slate-200">
-        
+  return (
+    <MobileBottomSheet
+      isOpen={isOpen}
+      onClose={onClose}
+      maxWidthClass="max-w-6xl"
+      desktopMaxHeightClass="sm:max-h-[90vh]"
+      borderClass="border-slate-200"
+      zIndexClass="z-[10000]"
+    >
         {/* Header */}
-        <div className="p-4 sm:p-5 border-b border-slate-100 bg-slate-50/80 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shrink-0">
-              <Layers size={20} />
+        <div className="px-4 py-3 sm:p-5 border-b border-slate-100 bg-slate-50/80 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shrink-0">
+              <Layers size={18} />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base sm:text-lg font-bold text-slate-800 tracking-tight truncate">
-                  Rincian Sumber Kapasitas Homepass & RFS
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                <h2 className="text-sm sm:text-lg font-bold text-slate-800 tracking-tight truncate">
+                  Rincian Kapasitas Homepass & RFS
                 </h2>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-100 text-blue-800 border border-blue-200">
-                  {dynamicStationData.length} Stasiun • {detailPoData.length} PO Release
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-100 text-blue-800 border border-blue-200 whitespace-nowrap">
+                  {dynamicStationData.length} Stasiun • {detailPoData.length} PO
                 </span>
               </div>
-              <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 truncate">
+              <p className="hidden sm:block text-xs text-slate-500 mt-0.5 truncate">
                 Audit sebaran alokasi Homepass (HP) dan kesiapan Ready For Service (RFS) dari setiap Stasiun dan PO Release.
               </p>
             </div>
@@ -295,8 +291,10 @@ export const HomepassDetailModal = ({
           </button>
         </div>
 
+        {/* Scrollable Body di Mobile, Split Fixed+Scroll di Desktop */}
+        <div className="flex-1 min-h-0 overflow-y-auto sm:overflow-hidden sm:flex sm:flex-col custom-scrollbar">
         {/* Global Summary KPI Banner */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 sm:p-5 bg-white border-b border-slate-100 shrink-0">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 p-3 sm:p-5 bg-white border-b border-slate-100 shrink-0">
           {/* Card 1: Total Homepass */}
           <div className="p-3.5 rounded-xl border border-slate-200/80 bg-slate-50/60 flex flex-col justify-between">
             <div className="flex items-center justify-between mb-1">
@@ -393,38 +391,38 @@ export const HomepassDetailModal = ({
         </div>
 
         {/* Toolbar & Filters */}
-        <div className="p-3 sm:p-4 bg-slate-50/50 border-b border-slate-100 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 shrink-0">
+        <div className="p-3 sm:p-4 bg-slate-50/50 border-b border-slate-100 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2.5 sm:gap-3 shrink-0">
           
           {/* Tab Selection */}
-          <div className="flex items-center bg-slate-200/70 p-1 rounded-xl self-start">
+          <div className="grid grid-cols-2 sm:inline-flex items-center bg-slate-200/70 p-1 rounded-xl w-full sm:w-auto">
             <button
               onClick={() => setActiveTab('station')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
+              className={`flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
                 activeTab === 'station'
                   ? 'bg-white text-blue-700 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <Building2 size={13} />
-              Rincian Per Stasiun ({stationRows.length})
+              <span>Per Stasiun ({stationRows.length})</span>
             </button>
             <button
               onClick={() => setActiveTab('po')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
+              className={`flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
                 activeTab === 'po'
                   ? 'bg-white text-blue-700 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <FileText size={13} />
-              Rincian Per PO Release ({detailPoData.length})
+              <span>Per PO Release ({detailPoData.length})</span>
             </button>
           </div>
 
           {/* Search & Select Controls */}
-          <div className="flex flex-wrap items-center gap-2 flex-1 justify-end">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 flex-1 sm:justify-end">
             {/* Search Input */}
-            <div className="relative flex-1 max-w-xs min-w-[180px]">
+            <div className="relative w-full sm:flex-1 sm:max-w-xs sm:min-w-[180px]">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
               <input
                 type="text"
@@ -435,50 +433,116 @@ export const HomepassDetailModal = ({
               />
             </div>
 
-            {/* Filter Segmen */}
-            <select
-              value={segmentFilter}
-              onChange={(e) => setSegmentFilter(e.target.value)}
-              className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 outline-none cursor-pointer focus:border-blue-500"
-            >
-              <option value="ALL">Semua Segmen</option>
-              <option value="REGULER">Hanya Reguler</option>
-              <option value="PERCEPATAN">Hanya Percepatan</option>
-              <option value="INNERCITY">Hanya Innercity</option>
-            </select>
-
-            {/* Filter RFS */}
-            <select
-              value={rfsFilter}
-              onChange={(e) => setRfsFilter(e.target.value)}
-              className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 outline-none cursor-pointer focus:border-blue-500"
-            >
-              <option value="ALL">Semua RFS</option>
-              <option value="HAS_RFS">Sudah RFS (&gt;0)</option>
-              <option value="NO_RFS">Belum RFS (0)</option>
-            </select>
-
-            {/* Filter Stasiun jika tab PO */}
-            {activeTab === 'po' && (
+            <div className={`grid gap-2 sm:flex sm:items-center ${activeTab === 'po' ? 'grid-cols-2' : 'grid-cols-2'}`}>
+              {/* Filter Segmen */}
               <select
-                value={selectedStationName}
-                onChange={(e) => setSelectedStationName(e.target.value)}
-                className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 outline-none cursor-pointer focus:border-blue-500 max-w-[150px] truncate"
+                value={segmentFilter}
+                onChange={(e) => setSegmentFilter(e.target.value)}
+                className="w-full sm:w-auto px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 outline-none cursor-pointer focus:border-blue-500"
               >
-                <option value="ALL">Semua Stasiun</option>
-                {dynamicStationData.map((st, sIdx) => (
-                  <option key={sIdx} value={st.stasiun}>{toProperCase(st.stasiun)}</option>
-                ))}
+                <option value="ALL">Semua Segmen</option>
+                <option value="REGULER">Hanya Reguler</option>
+                <option value="PERCEPATAN">Hanya Percepatan</option>
+                <option value="INNERCITY">Hanya Innercity</option>
               </select>
-            )}
+
+              {/* Filter RFS */}
+              <select
+                value={rfsFilter}
+                onChange={(e) => setRfsFilter(e.target.value)}
+                className="w-full sm:w-auto px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 outline-none cursor-pointer focus:border-blue-500"
+              >
+                <option value="ALL">Semua RFS</option>
+                <option value="HAS_RFS">Sudah RFS (&gt;0)</option>
+                <option value="NO_RFS">Belum RFS (0)</option>
+              </select>
+
+              {/* Filter Stasiun jika tab PO */}
+              {activeTab === 'po' && (
+                <select
+                  value={selectedStationName}
+                  onChange={(e) => setSelectedStationName(e.target.value)}
+                  className="col-span-2 sm:col-span-1 w-full sm:w-auto px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 outline-none cursor-pointer focus:border-blue-500 sm:max-w-[150px] truncate"
+                >
+                  <option value="ALL">Semua Stasiun</option>
+                  {dynamicStationData.map((st, sIdx) => (
+                    <option key={sIdx} value={st.stasiun}>{toProperCase(st.stasiun)}</option>
+                  ))}
+                </select>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Table Content */}
-        <div className="overflow-y-auto flex-1 min-h-[300px] bg-white custom-scrollbar">
+        {/* Table Content (Card List di Mobile, Tabel di Desktop) */}
+        <div className="sm:overflow-y-auto sm:flex-1 sm:min-h-[300px] bg-white custom-scrollbar">
           {activeTab === 'station' ? (
             /* TAB 1: RINCIAN PER STASIUN */
-            <div className="relative">
+            <>
+            {/* Mobile Cards */}
+            <div className="sm:hidden p-3 space-y-2.5">
+              {filteredStationRows.length === 0 ? (
+                <div className="py-10 text-center text-slate-400">
+                  <Building2 size={32} className="opacity-30 mx-auto mb-2" />
+                  <p className="text-xs font-semibold text-slate-600">Tidak ada stasiun yang cocok dengan filter</p>
+                </div>
+              ) : (
+                filteredStationRows.map((row, idx) => (
+                  <div key={idx} className="p-3 rounded-xl border border-slate-200/80 bg-white shadow-2xs space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-[10px] font-bold text-slate-400 w-4 shrink-0">#{idx + 1}</span>
+                        <span className="font-extrabold text-slate-800 text-xs truncate">{toProperCase(row.stasiun)}</span>
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600 whitespace-nowrap shrink-0">
+                          {row.poCount} PO
+                        </span>
+                      </div>
+                      <button
+                        onClick={() => {
+                          setSelectedStationName(row.stasiun);
+                          setActiveTab('po');
+                        }}
+                        className="text-[10px] font-bold text-blue-600 bg-blue-50 px-2 py-1 rounded-lg inline-flex items-center gap-0.5 shrink-0 cursor-pointer"
+                      >
+                        <span>Rincian PO</span>
+                        <ChevronRight size={11} />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-1.5 text-[10px] pt-1.5 border-t border-slate-100">
+                      <div className="bg-blue-50/50 rounded-lg px-2 py-1">
+                        <span className="block text-[9px] text-slate-500">Reguler</span>
+                        <strong className="text-blue-700 font-bold">{row.hpReg.toLocaleString('id-ID')}</strong>
+                      </div>
+                      <div className="bg-purple-50/50 rounded-lg px-2 py-1">
+                        <span className="block text-[9px] text-slate-500">Percepatan</span>
+                        <strong className="text-purple-700 font-bold">{row.hpPerc.toLocaleString('id-ID')}</strong>
+                      </div>
+                      <div className="bg-amber-50/50 rounded-lg px-2 py-1">
+                        <span className="block text-[9px] text-slate-500">Innercity</span>
+                        <strong className="text-amber-700 font-bold">{row.hpInner > 0 ? row.hpInner.toLocaleString('id-ID') : '-'}</strong>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 text-[10px] pt-1">
+                      <div className="flex items-center gap-2.5 flex-wrap">
+                        <span className="text-slate-600">Total: <strong className="text-slate-900">{row.totalHp.toLocaleString('id-ID')}</strong></span>
+                        <span className="text-emerald-700">RFS: <strong>{row.rfs.toLocaleString('id-ID')}</strong></span>
+                        {row.phAktual > 0 && (
+                          <span className="text-indigo-700">PH: <strong>{row.phAktual.toLocaleString('id-ID')}</strong></span>
+                        )}
+                      </div>
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-extrabold shrink-0">
+                        {row.rfsRatio.toFixed(0)}% RFS
+                      </span>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden sm:block relative overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="bg-slate-50 sticky top-0 z-10 text-[10px] uppercase font-bold text-slate-500 border-b border-slate-200 select-none">
                   <tr>
@@ -619,9 +683,60 @@ export const HomepassDetailModal = ({
                 )}
               </table>
             </div>
+            </>
           ) : (
             /* TAB 2: RINCIAN PER PO RELEASE */
-            <div className="relative">
+            <>
+            {/* Mobile Cards */}
+            <div className="sm:hidden p-3 space-y-2.5">
+              {filteredPoRows.length === 0 ? (
+                <div className="py-10 text-center text-slate-400">
+                  <FileText size={32} className="opacity-30 mx-auto mb-2" />
+                  <p className="text-xs font-semibold text-slate-600">Tidak ada PO Release yang cocok dengan filter</p>
+                </div>
+              ) : (
+                filteredPoRows.map((po, idx) => (
+                  <div key={idx} className="p-3 rounded-xl border border-slate-200/80 bg-white shadow-2xs space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-mono font-bold text-slate-800 text-[11px]">{po.noPoRelease || po.no_po_release || '-'}</span>
+                          <span className="text-[10px] font-bold text-slate-500">• {toProperCase(po.stasiun || '-')}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                          <span className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded border inline-block ${
+                            po.isInner
+                              ? 'bg-amber-50 text-amber-700 border-amber-200/60'
+                              : po.isPerc
+                                ? 'bg-purple-50 text-purple-700 border-purple-200/60'
+                                : 'bg-blue-50 text-blue-700 border-blue-200/60'
+                          }`}>
+                            {po.tahap}
+                          </span>
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                            {po.jenisPo || po.jenis_po || 'Direct'}
+                          </span>
+                        </div>
+                      </div>
+                      <span className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold shrink-0 ${po.rfs > 0 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'}`}>
+                        {po.rfs > 0 ? 'RFS' : 'Proses'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 text-[10px] pt-1.5 border-t border-slate-100 flex-wrap">
+                      <span className="text-slate-600">Total: <strong className="text-slate-900">{po.totalHp.toLocaleString('id-ID')} HP</strong></span>
+                      <span className="text-emerald-700">RFS: <strong>{po.rfs.toLocaleString('id-ID')}</strong></span>
+                      {po.phAktual > 0 && (
+                        <span className="text-indigo-700">PH: <strong>{po.phAktual.toLocaleString('id-ID')}</strong></span>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden sm:block relative overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="bg-slate-50 sticky top-0 z-10 text-[10px] uppercase font-bold text-slate-500 border-b border-slate-200 select-none">
                   <tr>
@@ -763,12 +878,14 @@ export const HomepassDetailModal = ({
                 )}
               </table>
             </div>
+        </>
           )}
+        </div>
         </div>
 
         {/* Modal Footer */}
         <div className="p-3 sm:p-4 bg-slate-50 border-t border-slate-200/80 flex items-center justify-between text-xs text-slate-500 shrink-0 flex-wrap gap-2">
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="hidden sm:flex items-center gap-2 flex-wrap">
             <span className="flex items-center gap-1.5 font-bold text-slate-700">
               <span className="w-2 h-2 rounded-full bg-blue-600"></span>
               Reguler: {totalHpRegGlobal.toLocaleString('id-ID')} HP
@@ -796,14 +913,11 @@ export const HomepassDetailModal = ({
 
           <button
             onClick={onClose}
-            className="px-4 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold transition-all cursor-pointer"
+            className="w-full sm:w-auto px-5 py-2.5 sm:py-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 sm:bg-slate-200 sm:hover:bg-slate-300 text-white sm:text-slate-800 font-bold transition-all cursor-pointer"
           >
             Tutup
           </button>
         </div>
-
-      </div>
-    </div>,
-    document.body
+    </MobileBottomSheet>
   );
 };

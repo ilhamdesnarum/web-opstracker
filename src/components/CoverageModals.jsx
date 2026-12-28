@@ -3,6 +3,7 @@ import { cleanOdpStr } from '../utils';
 import { getGlobalStatusStr } from '../utils/customerHelpers';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import ReactDOM from 'react-dom';
+import MobileBottomSheet from './MobileBottomSheet';
 import Icon from './Icon';
 import { toProperCase } from '../utils/customerHelpers.js';
 
@@ -293,15 +294,19 @@ function CustomerCoverageModal({ customer, odpData = [], onSelectOdp, onClose })
     }
   };
 
-  return ReactDOM.createPortal(
-    <div className="fixed inset-0 z-[100000] flex items-center justify-center p-2 sm:p-4 md:p-6 animate-fade">
+  return (
+    <MobileBottomSheet
+      isOpen={true}
+      onClose={onClose}
+      maxWidthClass="max-w-6xl"
+      desktopMaxHeightClass="sm:h-[92vh] sm:max-h-[92vh]"
+      borderClass="border-slate-100"
+      zIndexClass="z-[100000]"
+    >
       <style>{`
         .animated-polyline { animation: dash-animation 1s linear infinite; }
         @keyframes dash-animation { to { stroke-dashoffset: -20; } }
       `}</style>
-      <div className="absolute inset-0 bg-slate-950/70" onClick={onClose}></div>
-
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-6xl h-[92vh] max-h-[92vh] relative z-10 animate-modal flex flex-col overflow-hidden border border-slate-100">
         {/* Header */}
         <div className="p-3.5 sm:p-5 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -626,9 +631,7 @@ function CustomerCoverageModal({ customer, odpData = [], onSelectOdp, onClose })
             Tutup & Kembali ke Detail Pelanggan
           </button>
         </div>
-      </div>
-    </div>,
-    document.body
+    </MobileBottomSheet>
   );
 }
 
@@ -992,17 +995,16 @@ function QuickScanCoverageModal({
     }, 50);
   };
 
-  return ReactDOM.createPortal(
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/70 animate-fade">
-      {/* Toast Alert */}
-      {toastMsg && (
-        <div className="fixed top-6 left-1/2 -translate-x-1/2 z-[110] bg-slate-900 text-white text-xs sm:text-sm font-bold px-4 py-2.5 rounded-full shadow-2xl flex items-center gap-2 border border-slate-700 animate-dropdown">
-          <Icon name="check" size={15} className="text-emerald-400" />
-          <span>{toastMsg}</span>
-        </div>
-      )}
-
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-6xl xl:max-w-7xl max-h-[94vh] flex flex-col relative z-10 animate-modal overflow-hidden border border-slate-100">
+  return (
+    <>
+    <MobileBottomSheet
+      isOpen={true}
+      onClose={onClose}
+      maxWidthClass="max-w-6xl xl:max-w-7xl"
+      desktopMaxHeightClass="sm:max-h-[94vh]"
+      borderClass="border-slate-100"
+      zIndexClass="z-[80]"
+    >
         {/* HEADER MODAL */}
         <div className="p-4 sm:p-5 border-b border-slate-100 bg-slate-50/80 flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -1491,7 +1493,16 @@ function QuickScanCoverageModal({
             </button>
           </div>
         </div>
-      </div>
+    </MobileBottomSheet>
+
+      {/* Toast Alert */}
+      {toastMsg && ReactDOM.createPortal(
+        <div className="fixed top-6 left-1/2 -translate-x-1/2 z-[110] bg-slate-900 text-white text-xs sm:text-sm font-bold px-4 py-2.5 rounded-full shadow-2xl flex items-center gap-2 border border-slate-700 animate-dropdown">
+          <Icon name="check" size={15} className="text-emerald-400" />
+          <span>{toastMsg}</span>
+        </div>,
+        document.body
+      )}
 
       {/* POPUP PETA DETAIL (DI ATAS QUICK SCAN MODAL) */}
       {selectedCustomerForMap && (
@@ -1501,8 +1512,7 @@ function QuickScanCoverageModal({
           onClose={() => setSelectedCustomerForMap(null)}
         />
       )}
-    </div>,
-    document.body
+    </>
   );
 }
 

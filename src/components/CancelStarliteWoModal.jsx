@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import ReactDOM from 'react-dom';
+import MobileBottomSheet from './MobileBottomSheet';
 import Icon from './Icon';
 import { IKR_CANCEL_REASONS, cancelStarliteWoBatch } from '../services/partnerCancelService';
 
@@ -34,8 +34,6 @@ export default function CancelStarliteWoModal({
     };
   }, [isOpen, customers]);
 
-  if (!isOpen) return null;
-
   const finalNotes = customNote.trim()
     ? `${selectedReason} (${customNote.trim()})`
     : selectedReason;
@@ -69,13 +67,15 @@ export default function CancelStarliteWoModal({
     }
   };
 
-  return ReactDOM.createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4">
-      <div
-        className="absolute inset-0 bg-slate-900/70 animate-fade"
-        onClick={() => !isSubmitting && onClose(Boolean(resultData?.updatedIds?.length))}
-      />
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl relative z-10 animate-modal overflow-hidden flex flex-col max-h-[90vh]">
+  return (
+    <MobileBottomSheet
+      isOpen={isOpen}
+      onClose={() => !isSubmitting && onClose(Boolean(resultData?.updatedIds?.length))}
+      maxWidthClass="max-w-xl"
+      desktopMaxHeightClass="sm:max-h-[90vh]"
+      mobileHeightClass="h-auto max-h-[88dvh]"
+      borderClass="border-slate-200"
+    >
         {/* Header */}
         <div className="px-5 py-4 bg-gradient-to-r from-rose-600 to-rose-700 text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
@@ -254,9 +254,7 @@ export default function CancelStarliteWoModal({
             </div>
           )}
         </div>
-      </div>
-    </div>,
-    document.body
+    </MobileBottomSheet>
   );
 }
 

@@ -22,7 +22,7 @@ export function StatCard({ title, value, icon, bg, iconColor, subtext, infoToolt
       )}
 
       {/* Tampilan Mobile (< lg) Persis mobile.jsx */}
-      <div className="lg:hidden">
+      <div className="lg:hidden h-full flex flex-col justify-between">
         <div className="flex justify-between items-start mb-2.5">
           <h3 className="text-[8px] font-bold text-slate-400 uppercase tracking-widest leading-tight line-clamp-2 pr-1">{title}</h3>
         </div>

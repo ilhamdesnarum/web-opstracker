@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import ReactDOM from 'react-dom';
+import MobileBottomSheet from './MobileBottomSheet';
 import { 
   X, 
   Search, 
@@ -74,19 +74,15 @@ export const CustomerStatusDrilldownModal = ({
     setTimeout(() => setCopiedId(null), 1500);
   };
 
-  if (!isOpen) return null;
-
-  return ReactDOM.createPortal(
-    <div className="fixed inset-0 z-[10000] flex items-center justify-center p-2.5 sm:p-6">
-      {/* Backdrop */}
-      <div 
-        className="absolute inset-0 bg-slate-950/70 animate-fade" 
-        onClick={onClose} 
-      />
-
-      {/* Modal Card */}
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-7xl xl:max-w-[85vw] relative z-10 flex flex-col max-h-[85vh] sm:max-h-[90vh] overflow-hidden border border-slate-200">
-        
+  return (
+    <MobileBottomSheet
+      isOpen={isOpen}
+      onClose={onClose}
+      maxWidthClass="max-w-7xl xl:max-w-[85vw]"
+      desktopMaxHeightClass="sm:max-h-[90vh]"
+      borderClass="border-slate-200"
+      zIndexClass="z-[10000]"
+    >
         {/* Header */}
         <div className="flex items-center justify-between p-4 sm:p-5 border-b border-slate-100 bg-slate-50/70 shrink-0">
           <div className="flex items-center gap-3">
@@ -227,9 +223,6 @@ export const CustomerStatusDrilldownModal = ({
             Tutup
           </button>
         </div>
-
-      </div>
-    </div>,
-    document.body
+    </MobileBottomSheet>
   );
 };

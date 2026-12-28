@@ -400,24 +400,24 @@ export default function GangguanAnalytics({ visitData = [] }) {
           <div>
             <h3 className="text-sm sm:text-base font-black text-slate-800 tracking-tight flex items-center gap-1.5 flex-wrap">
               <span className="mr-0.5">Analisa & Grafik Tren Gangguan</span>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+              <span className="hidden sm:inline-flex text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
                 Tahun {selectedYear}
               </span>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-50 text-violet-700 border border-violet-200/80">
+              <span className="hidden sm:inline-flex text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-50 text-violet-700 border border-violet-200/80">
                 {totalProaktifTahunIni} Proaktif
               </span>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200/80">
+              <span className="hidden sm:inline-flex text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200/80">
                 {totalWoTahunIni} Open WO
               </span>
             </h3>
-            <p className="text-[11px] text-slate-500 font-medium mt-0.5">
+            <p className="hidden sm:block text-[11px] text-slate-500 font-medium mt-0.5">
               Evaluasi tren frekuensi tiket visit per bulan dan komparasi jenis kerusakan
             </p>
           </div>
         </div>
 
         {/* YEAR PICKER */}
-        <div className="flex items-center bg-slate-50 p-1 rounded-xl border border-slate-200 shadow-2xs">
+        <div className="flex items-center justify-between sm:justify-start w-full sm:w-auto bg-slate-50 p-1 rounded-xl border border-slate-200 shadow-2xs">
           <button
             onClick={() => setSelectedYear(prev => prev - 1)}
             className="p-1.5 hover:bg-white text-slate-600 rounded-lg transition-all shadow-2xs active:scale-95"
@@ -439,8 +439,8 @@ export default function GangguanAnalytics({ visitData = [] }) {
       </div>
 
       {/* QUICK HIGHLIGHT STRIP */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 sm:p-5 bg-slate-50/50 border-b border-slate-100">
-        <div className="bg-white p-3 rounded-xl border border-slate-200/80 shadow-2xs flex items-center gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3 p-3 sm:p-5 bg-slate-50/50 border-b border-slate-100">
+        <div className="col-span-2 sm:col-span-1 bg-white p-2.5 sm:p-3 rounded-xl border border-slate-200/80 shadow-2xs flex items-center gap-2.5 sm:gap-3">
           <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
             <Icon name="ticket" size={16} />
           </div>
@@ -449,36 +449,36 @@ export default function GangguanAnalytics({ visitData = [] }) {
               {selectedStation === 'ALL' ? `Total Tiket ${selectedYear}` : `Total Tiket (${selectedStation})`}
             </p>
             <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-              <span className="text-base font-black text-slate-800 leading-tight mr-0.5">{totalKeluhanTahunIni} Tiket</span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-50 text-violet-700 border border-violet-200/80 leading-tight">
+              <span className="text-sm sm:text-base font-black text-slate-800 leading-tight mr-0.5 tabular-nums">{totalKeluhanTahunIni} Tiket</span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-50 text-violet-700 border border-violet-200/80 leading-tight tabular-nums">
                 {totalProaktifTahunIni} Proaktif
               </span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200/80 leading-tight">
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200/80 leading-tight tabular-nums">
                 {totalWoTahunIni} Open WO
               </span>
             </div>
           </div>
         </div>
 
-        <div className="bg-white p-3 rounded-xl border border-slate-200/80 shadow-2xs flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
-            <Icon name="alert-circle" size={16} />
+        <div className="bg-white p-2.5 sm:p-3 rounded-xl border border-slate-200/80 shadow-2xs flex items-center gap-2 sm:gap-3 min-w-0">
+          <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+            <Icon name="alert-circle" size={15} />
           </div>
-          <div className="min-w-0 truncate">
-            <p className="text-[10px] uppercase font-bold text-slate-400">Stasiun Tiket Terbanyak</p>
-            <p className="text-base font-black text-slate-800 leading-tight truncate">
+          <div className="min-w-0 flex-1">
+            <p className="text-[9.5px] sm:text-[10px] uppercase font-bold text-slate-400 truncate">Terbanyak</p>
+            <p className="text-xs sm:text-base font-black text-slate-800 leading-tight truncate tabular-nums">
               {stationInsights.highest ? `${stationInsights.highest.name} (${stationInsights.highest.count})` : '-'}
             </p>
           </div>
         </div>
 
-        <div className="bg-white p-3 rounded-xl border border-slate-200/80 shadow-2xs flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-            <Icon name="shield-check" size={16} />
+        <div className="bg-white p-2.5 sm:p-3 rounded-xl border border-slate-200/80 shadow-2xs flex items-center gap-2 sm:gap-3 min-w-0">
+          <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+            <Icon name="shield-check" size={15} />
           </div>
-          <div className="min-w-0 truncate">
-            <p className="text-[10px] uppercase font-bold text-slate-400">Stasiun Paling Stabil</p>
-            <p className="text-base font-black text-slate-800 leading-tight truncate">
+          <div className="min-w-0 flex-1">
+            <p className="text-[9.5px] sm:text-[10px] uppercase font-bold text-slate-400 truncate">Paling Stabil</p>
+            <p className="text-xs sm:text-base font-black text-slate-800 leading-tight truncate tabular-nums">
               {stationInsights.lowest ? `${stationInsights.lowest.name} (${stationInsights.lowest.count})` : '-'}
             </p>
           </div>
@@ -504,13 +504,13 @@ export default function GangguanAnalytics({ visitData = [] }) {
             </div>
 
             {/* CONTROLS: DROPDOWN STASIUN + TOGGLE BATANG / GARIS */}
-            <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center justify-between gap-2 w-full sm:w-auto">
               {/* DROPDOWN FILTER STASIUN */}
-              <div className="relative">
+              <div className="relative flex-1 sm:flex-initial min-w-0">
                 <select
                   value={selectedStation}
                   onChange={(e) => setSelectedStation(e.target.value)}
-                  className="text-[11px] font-bold text-slate-700 bg-white border border-slate-200 rounded-lg pl-2.5 pr-7 py-1.5 hover:border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 shadow-2xs cursor-pointer appearance-none"
+                  className="w-full text-[11px] font-bold text-slate-700 bg-white border border-slate-200 rounded-lg pl-2.5 pr-7 py-1.5 hover:border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 shadow-2xs cursor-pointer appearance-none truncate"
                 >
                   <option value="ALL">Semua Stasiun ({totalTiketTahunSemua})</option>
                   {stationStats.map(st => (
@@ -599,12 +599,13 @@ export default function GangguanAnalytics({ visitData = [] }) {
               {chartType === 'bar' ? (
                 <BarChart
                   data={monthlyData}
-                  margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
+                  margin={{ top: 10, right: 8, left: -24, bottom: 0 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                   <XAxis
                     dataKey="name"
-                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    interval={0}
+                    tick={{ fontSize: 10, fill: '#64748b' }}
                     tickLine={false}
                     axisLine={{ stroke: '#e2e8f0' }}
                   />
@@ -661,12 +662,13 @@ export default function GangguanAnalytics({ visitData = [] }) {
               ) : (
                 <LineChart
                   data={selectedStation === 'ALL' ? multiLineData : monthlyData}
-                  margin={{ top: 10, right: 15, left: -20, bottom: 0 }}
+                  margin={{ top: 10, right: 8, left: -24, bottom: 0 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                   <XAxis
                     dataKey="name"
-                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    interval={0}
+                    tick={{ fontSize: 10, fill: '#64748b' }}
                     tickLine={false}
                     axisLine={{ stroke: '#e2e8f0' }}
                   />
@@ -835,7 +837,7 @@ export default function GangguanAnalytics({ visitData = [] }) {
                 </div>
 
                 {/* LIST LEGEND DENGAN PERSENTASE */}
-                <div className="space-y-1.5 overflow-y-auto max-h-40 custom-scrollbar pr-1 mt-1">
+                <div className="space-y-1.5 sm:overflow-y-auto sm:max-h-40 custom-scrollbar pr-1 mt-1">
                   {activeLegendItems.map((item, idx) => {
                     const pct = totalKeluhanTahunIni > 0 ? ((item.value / totalKeluhanTahunIni) * 100).toFixed(1) : 0;
                     return (

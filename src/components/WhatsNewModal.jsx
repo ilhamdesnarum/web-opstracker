@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import ReactDOM from 'react-dom';
+import MobileBottomSheet from './MobileBottomSheet';
 import Icon from './Icon';
 
 export default function WhatsNewModal({ onClose, onTryFeature }) {
@@ -16,9 +16,16 @@ export default function WhatsNewModal({ onClose, onTryFeature }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose, dontShowAgain]);
 
-  return ReactDOM.createPortal(
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 animate-fade">
-      <div className="bg-white rounded-2xl shadow-2xl shadow-slate-950/40 w-full max-w-[490px] flex flex-col relative z-10 animate-modal overflow-hidden border-0 outline-none">
+  return (
+    <MobileBottomSheet
+      isOpen={true}
+      onClose={() => onClose(dontShowAgain)}
+      maxWidthClass="max-w-[490px]"
+      desktopMaxHeightClass="sm:max-h-[90vh]"
+      mobileHeightClass="h-auto max-h-[90dvh]"
+      borderClass="border-0"
+      zIndexClass="z-[100]"
+    >
         {/* HEADER MODAL COMPACT */}
         <div className="relative px-4 py-3 sm:px-5 sm:py-3.5 bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 text-white overflow-hidden shrink-0">
           <div className="absolute -top-10 -right-10 w-36 h-36 rounded-full bg-white/10 blur-xl pointer-events-none"></div>
@@ -160,9 +167,7 @@ export default function WhatsNewModal({ onClose, onTryFeature }) {
             </button>
           </div>
         </div>
-      </div>
-    </div>,
-    document.body
+    </MobileBottomSheet>
   );
 }
 

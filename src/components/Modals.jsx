@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import MobileBottomSheet from './MobileBottomSheet';
 import { 
   X, 
   Save, 
@@ -39,9 +40,14 @@ export const ActionModal = ({ type, data, onClose, onLocalPelangganUpdate, petug
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4">
-      <div className="absolute inset-0 bg-slate-950/70 animate-fade" onClick={() => onClose(false)}></div>
-      <div className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl w-full max-w-2xl relative z-10 animate-modal overflow-hidden flex flex-col max-h-[90dvh]">
+    <MobileBottomSheet
+      isOpen={true}
+      onClose={() => onClose(false)}
+      maxWidthClass="max-w-2xl"
+      desktopMaxHeightClass="sm:max-h-[90dvh]"
+      borderClass="border-slate-200"
+      zIndexClass="z-[100]"
+    >
         {/* Modal Header */}
         <div className="p-4 sm:p-6 border-b flex justify-between items-center bg-slate-50">
           <h2 className="text-base sm:text-xl font-black text-slate-800 flex items-center">
@@ -88,23 +94,28 @@ export const ActionModal = ({ type, data, onClose, onLocalPelangganUpdate, petug
             Simpan Perubahan
           </button>
         </div>
-      </div>
-    </div>
+    </MobileBottomSheet>
   );
 };
 
 export const MassUpdateModal = ({ selectedData, onClose, onLocalPelangganUpdate }) => {
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4">
-      <div className="absolute inset-0 bg-slate-950/70 animate-fade" onClick={() => onClose(false)}></div>
-      <div className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl w-full max-w-lg relative z-10 p-4 sm:p-6">
+    <MobileBottomSheet
+      isOpen={true}
+      onClose={() => onClose(false)}
+      maxWidthClass="max-w-lg"
+      mobileHeightClass="h-auto max-h-[85dvh]"
+      borderClass="border-slate-200"
+      zIndexClass="z-[100]"
+    >
+      <div className="p-4 sm:p-6">
         <h2 className="text-lg sm:text-xl font-black mb-2 sm:mb-4">Update Massal ({selectedData.length} Data)</h2>
         <p className="text-xs sm:text-sm text-slate-500 mb-4 sm:mb-6">Fitur ini memungkinkan Anda mengubah status banyak pelanggan sekaligus.</p>
         <div className="flex justify-end gap-2">
            <button onClick={() => onClose(false)} className="px-4 py-2 text-xs sm:text-sm font-bold text-slate-500">Batal</button>
-           <button className="px-4 py-2 bg-blue-600 text-white text-xs sm:text-sm font-bold rounded-lg">Terapkan</button>
+           <button onClick={() => onClose(false)} className="px-4 py-2 bg-blue-600 text-white text-xs sm:text-sm font-bold rounded-lg">Terapkan</button>
         </div>
       </div>
-    </div>
+    </MobileBottomSheet>
   );
 };

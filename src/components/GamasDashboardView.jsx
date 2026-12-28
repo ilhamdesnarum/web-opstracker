@@ -14,6 +14,7 @@ import { logActivity } from '../services/activityLogService';
 import { getCachedData } from '../utils/cacheManager';
 
 import Icon from './Icon';
+import MobileBottomSheet from './MobileBottomSheet';
 
 // Topologi Rantai Stasiun (Module-level constant agar tidak di-recreate tiap render)
 const STATION_CHAIN = [
@@ -629,36 +630,41 @@ export default function GamasDashboardView({ onGamasUpdate }) {
       {/* ────────────────────────────────────────────────────────── */}
       {/* 1. HEADER & LIVE SYNC CONTROLS */}
       {/* ────────────────────────────────────────────────────────── */}
-      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center shrink-0">
-              <Icon name="activity" size={20} />
+      <div className="bg-white rounded-2xl p-3.5 sm:p-5 border border-slate-200/80 flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-4">
+        <div className="flex items-center justify-between gap-2.5 min-w-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center shrink-0">
+              <Icon name="activity" size={18} />
             </div>
-            <div>
-              <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2 flex-wrap">
-                Monitoring Gangguan Massal (OSP)
-                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-blue-50 text-blue-700 border border-blue-200/80">
+            <div className="min-w-0">
+              <h1 className="text-sm sm:text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2 flex-wrap">
+                <span className="truncate">Monitoring Gangguan Massal (OSP)</span>
+                <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-blue-50 text-blue-700 border border-blue-200/80">
                   <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse"></span>
                   Partner API Live
                 </span>
               </h1>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
                 Sistem pemantauan tiket gangguan jaringan massal (OSP) Starlite &amp; pelacakan SLA 12 Jam
               </p>
             </div>
           </div>
+
+          <span className="sm:hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200/80 shrink-0">
+            <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse"></span>
+            Live
+          </span>
         </div>
 
         {/* Action Controls */}
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <div className="flex items-center gap-2 bg-slate-50 border border-slate-200/80 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 tabular-nums">
-            <span className={`w-2 h-2 rounded-full ${totalActiveFieldGamas > 0 ? 'bg-rose-500 animate-pulse' : 'bg-emerald-500'}`}></span>
-            <span>
+        <div className="flex items-center justify-between sm:justify-end gap-2 w-full md:w-auto pt-2.5 md:pt-0 border-t md:border-t-0 border-slate-100">
+          <div className="flex items-center gap-1.5 sm:gap-2 bg-slate-50 border border-slate-200/80 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold text-slate-600 tabular-nums min-w-0">
+            <span className={`w-2 h-2 rounded-full shrink-0 ${totalActiveFieldGamas > 0 ? 'bg-rose-500 animate-pulse' : 'bg-emerald-500'}`}></span>
+            <span className="truncate">
               {totalActiveFieldGamas > 0
-                ? `${totalActiveFieldGamas} Gangguan Membutuhkan Tindakan`
+                ? `${totalActiveFieldGamas} Gangguan Aktif`
                 : totalWaitingValidation > 0
-                  ? `Semua Stasiun Normal (${totalWaitingValidation} Menunggu Validasi)`
+                  ? `Normal (${totalWaitingValidation} Validasi)`
                   : 'Semua Stasiun Normal'}
             </span>
           </div>
@@ -672,10 +678,10 @@ export default function GamasDashboardView({ onGamasUpdate }) {
           <button
             onClick={() => loadTickets(true)}
             disabled={isRefreshing}
-            className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white rounded-xl text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+            className="flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white rounded-xl text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer shrink-0"
           >
             <Icon name="refresh-cw" size={14} className={isRefreshing ? "animate-spin" : ""} />
-            {isRefreshing ? 'Sinkronisasi...' : 'Sinkronkan'}
+            <span>{isRefreshing ? 'Sync...' : 'Sinkronkan'}</span>
           </button>
         </div>
       </div>
@@ -696,7 +702,7 @@ export default function GamasDashboardView({ onGamasUpdate }) {
       {/* ────────────────────────────────────────────────────────── */}
       {/* 2. TOP METRIC STAT CARDS */}
       {/* ────────────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div className="grid grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3">
         {STATUS_CONFIGS.map((sc) => {
           const count = statusCounts[sc.key] || 0;
           const isSelected = statusFilter === sc.key;
@@ -717,15 +723,15 @@ export default function GamasDashboardView({ onGamasUpdate }) {
                 setStatusFilter(isSelected ? 'Open' : sc.key);
                 setCurrentPage(1);
               }}
-              className={`p-3.5 rounded-2xl border transition-colors cursor-pointer bg-white ${isSelected ? colorClasses.activeRing : `${colorClasses.border} hover:border-slate-300`}`}
+              className={`p-2.5 sm:p-3.5 rounded-xl sm:rounded-2xl border transition-colors cursor-pointer bg-white ${isSelected ? colorClasses.activeRing : `${colorClasses.border} hover:border-slate-300`}`}
             >
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="text-2xl font-bold text-slate-900 tracking-tight tabular-nums">{count}</span>
-                <div className={`w-8 h-8 rounded-xl ${colorClasses.bg} ${colorClasses.text} flex items-center justify-center`}>
-                  <Icon name={sc.icon} size={15} />
+              <div className="flex items-center justify-between mb-1 sm:mb-1.5">
+                <span className="text-lg sm:text-2xl font-bold text-slate-900 tracking-tight tabular-nums">{count}</span>
+                <div className={`w-6 h-6 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl ${colorClasses.bg} ${colorClasses.text} flex items-center justify-center shrink-0`}>
+                  <Icon name={sc.icon} size={13} />
                 </div>
               </div>
-              <h3 className="text-[11.5px] font-semibold text-slate-500 truncate leading-tight">
+              <h3 className="text-[10px] sm:text-[11.5px] font-semibold text-slate-500 truncate leading-tight" title={sc.label}>
                 {sc.label}
               </h3>
             </div>
@@ -736,43 +742,43 @@ export default function GamasDashboardView({ onGamasUpdate }) {
       {/* ────────────────────────────────────────────────────────── */}
       {/* 3. PETA JARINGAN STASIUN (LIVE TOPOLOGY CHAIN) */}
       {/* ────────────────────────────────────────────────────────── */}
-      <div className="bg-white rounded-2xl p-5 border border-slate-200/80">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
-            <div className="p-1.5 bg-blue-50 text-blue-600 rounded-lg">
+      <div className="bg-white rounded-2xl p-3.5 sm:p-5 border border-slate-200/80">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2 sm:mb-4">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="p-1.5 bg-blue-50 text-blue-600 rounded-lg shrink-0">
               <Icon name="network" size={16} />
             </div>
-            <div>
-              <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                Peta Jaringan Stasiun (Live OSP Topology)
-                <span className="text-[10px] font-semibold text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full">
+            <div className="min-w-0">
+              <h2 className="text-xs sm:text-sm font-bold text-slate-800 flex items-center gap-2 flex-wrap">
+                <span>Peta Jaringan Stasiun (Live OSP Topology)</span>
+                <span className="hidden sm:inline-block text-[10px] font-semibold text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full">
                   Klik stasiun untuk filter tiket
                 </span>
               </h2>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 text-xs font-bold">
-            <span className="flex items-center gap-1.5 text-emerald-600">
-              <span className="w-2 h-2 rounded-full bg-emerald-500"></span> Normal
+          <div className="flex items-center gap-3 text-[11px] sm:text-xs font-bold shrink-0">
+            <span className="flex items-center gap-1.5 text-emerald-600 whitespace-nowrap">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span> Normal
             </span>
-            <span className="flex items-center gap-1.5 text-rose-600">
-              <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span> Terdampak Gamas
+            <span className="flex items-center gap-1.5 text-rose-600 whitespace-nowrap">
+              <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0"></span> Terdampak Gamas
             </span>
             {selectedStationNode && (
               <button
                 onClick={() => setSelectedStationNode(null)}
-                className="text-[11px] px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-md transition-colors"
+                className="text-[11px] px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-md transition-colors shrink-0"
               >
-                Reset Stasiun ✕
+                Reset ✕
               </button>
             )}
           </div>
         </div>
 
         {/* Horizontal Chain Container */}
-        <div className="overflow-x-auto pt-2 pb-2 scrollbar-thin">
-          <div className="flex items-center gap-2 min-w-[980px] justify-between pt-5 pb-3 px-2">
+        <div className="overflow-x-auto no-scrollbar pt-1 pb-1">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-[880px] sm:min-w-[980px] justify-between pt-3 sm:pt-5 pb-1 sm:pb-3 px-1 sm:px-2">
             {STATION_CHAIN.map((st, index) => {
               const stat = stationTopologyMap[st.name.toLowerCase()] || { active: 0, total: 0, activeTickets: [] };
               const isAffected = stat.active > 0;
@@ -838,9 +844,9 @@ export default function GamasDashboardView({ onGamasUpdate }) {
       {/* ────────────────────────────────────────────────────────── */}
       {/* 4. FILTER TABS & SEARCH BAR (SESUAI GAMBAR 2 DARI MITRA) */}
       {/* ────────────────────────────────────────────────────────── */}
-      <div className="bg-white rounded-2xl p-5 border border-slate-200/80 space-y-4">
+      <div className="bg-white rounded-2xl p-3.5 sm:p-5 border border-slate-200/80 space-y-3 sm:space-y-4">
         {/* Status Pills Filter */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-none">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
           {/* Default Pill: Tiket Open (Belum Selesai / Close) */}
           <button
             onClick={() => { setStatusFilter('Open'); setCurrentPage(1); }}
@@ -878,9 +884,9 @@ export default function GamasDashboardView({ onGamasUpdate }) {
         </div>
 
         {/* Search & Select Filters */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-2 border-t border-slate-100">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 pt-2 border-t border-slate-100">
           {/* Search Box */}
-          <div className="relative lg:col-span-2">
+          <div className="relative col-span-2">
             <Icon name="search" size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
@@ -928,18 +934,9 @@ export default function GamasDashboardView({ onGamasUpdate }) {
             </select>
           </div>
 
-          {/* Export CSV & Reset */}
-          <div className="flex items-center gap-2">
-            <button
-              onClick={handleExportCsv}
-              className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors"
-              title="Ekspor data ke CSV"
-            >
-              <Icon name="download" size={13} />
-              <span>Ekspor CSV</span>
-            </button>
-
-            {(statusFilter !== 'Open' || stationFilter || selectedStationNode || oltBrandFilter || searchQuery || slaFilter) && (
+          {/* Reset Filter (hanya muncul jika ada filter aktif) */}
+          {(statusFilter !== 'Open' || stationFilter || selectedStationNode || oltBrandFilter || searchQuery || slaFilter) && (
+            <div className="col-span-2 lg:col-span-4 flex justify-end">
               <button
                 onClick={() => {
                   setStatusFilter('Open');
@@ -950,13 +947,13 @@ export default function GamasDashboardView({ onGamasUpdate }) {
                   setSearchQuery('');
                   setCurrentPage(1);
                 }}
-                className="py-2 px-3 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded-xl text-xs font-bold transition-colors"
+                className="py-1.5 px-3 bg-rose-50 text-rose-600 hover:bg-rose-100 border border-rose-200/80 rounded-xl text-xs font-bold transition-colors cursor-pointer"
                 title="Reset Semua Filter ke Tampilan Default (Tiket Open)"
               >
-                Reset
+                Reset Filter
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
 
         {/* Active Filter Indicator */}
@@ -975,10 +972,149 @@ export default function GamasDashboardView({ onGamasUpdate }) {
       </div>
 
       {/* ────────────────────────────────────────────────────────── */}
-      {/* 5. DATA TABLE */}
+      {/* 5. DATA TABLE (DESKTOP) & CARD LIST (MOBILE) */}
       {/* ────────────────────────────────────────────────────────── */}
       <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Mobile Card List (< sm) */}
+        <div className="sm:hidden p-2.5 space-y-2.5 bg-slate-50/50">
+          {isLoading ? (
+            <div className="py-12 text-center text-slate-400 bg-white rounded-xl border border-slate-200/80">
+              <div className="flex flex-col items-center justify-center gap-3">
+                <div className="w-7 h-7 border-3 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+                <span className="font-semibold text-xs">Menghubungkan ke Starlite Partner API...</span>
+              </div>
+            </div>
+          ) : paginatedTickets.length === 0 ? (
+            <div className="py-12 px-4 text-center text-slate-400 bg-white rounded-xl border border-slate-200/80">
+              <div className="flex flex-col items-center justify-center gap-2">
+                <Icon name={statusFilter === 'Open' ? "check-circle-2" : "inbox"} size={32} className={statusFilter === 'Open' ? "text-emerald-400" : "text-slate-300"} />
+                <span className="font-semibold text-xs text-slate-700">
+                  {statusFilter === 'Open' ? 'Tidak ada tiket gangguan massal aktif (Open)' : 'Tidak ada tiket ditemukan'}
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  {statusFilter === 'Open'
+                    ? 'Klik tab "Semua" untuk melihat riwayat tiket.'
+                    : 'Coba sesuaikan pencarian atau filter status.'}
+                </span>
+              </div>
+            </div>
+          ) : (
+            paginatedTickets.map((t) => (
+              <div key={t.id} className="bg-white rounded-xl border border-slate-200/80 p-3 shadow-2xs space-y-2.5">
+                {/* Baris Atas: Nomor Tiket + Status */}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono font-bold text-slate-900 text-xs tabular-nums truncate">
+                        {t.ticketNumber}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyTicket(t.ticketNumber)}
+                        className="text-slate-400 hover:text-blue-600 transition-colors cursor-pointer shrink-0"
+                        title="Salin nomor tiket"
+                      >
+                        <Icon name={copiedTicketId === t.ticketNumber ? "check" : "copy"} size={12} className={copiedTicketId === t.ticketNumber ? "text-emerald-500" : ""} />
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap mt-1 text-[11px]">
+                      <span className="font-bold text-slate-800">{t.stationName}</span>
+                      <span className="text-slate-300">·</span>
+                      <span className="font-semibold text-indigo-700">{t.oltBrand}</span>
+                      <span className="font-medium text-slate-600">{t.oltName}</span>
+                    </div>
+                    {t.ipOlt && t.ipOlt !== '-' && (
+                      <div className="text-[10px] font-mono text-slate-400 mt-0.5 tabular-nums">
+                        IP: {t.ipOlt}
+                      </div>
+                    )}
+                  </div>
+                  <div className="shrink-0">
+                    {renderStatusBadge(t.status)}
+                  </div>
+                </div>
+
+                {/* Catatan & Dampak Pelanggan */}
+                {(t.notes || t.customerImpacted > 0) && (
+                  <div className="bg-slate-50 border border-slate-100 rounded-xl px-2.5 py-2 space-y-1.5">
+                    {t.notes && (
+                      <p className="text-[11px] font-medium text-slate-700 leading-snug break-words line-clamp-3">
+                        {t.notes}
+                      </p>
+                    )}
+                    {t.customerImpacted > 0 && (
+                      <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold tabular-nums bg-rose-50 text-rose-700 border border-rose-200/80">
+                        <Icon name="users" size={10} />
+                        <span>{t.customerImpacted} Pelanggan Terdampak</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Info IKR & SLA */}
+                <div className="flex items-center justify-between gap-2 text-[10.5px] pt-0.5">
+                  <div className="flex items-center gap-1.5 min-w-0 truncate">
+                    <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9.5px] font-semibold border shrink-0 ${t.penugasanColor}`}>
+                      {t.penugasanBadge}
+                    </span>
+                    <span className="font-semibold text-slate-700 truncate">
+                      {t.teknisiName && t.teknisiName !== '-' ? t.teknisiName : t.leadName}
+                    </span>
+                  </div>
+                  <span className={`inline-flex items-center gap-1 font-bold tabular-nums shrink-0 ${t.isSlaBreached ? 'text-rose-600' : 'text-emerald-600'}`}>
+                    <Icon name="clock" size={10} />
+                    <span>{t.durationText}</span>
+                  </span>
+                </div>
+
+                {/* Baris Bawah: Waktu & Tombol Aksi */}
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                  <span className="text-[10px] text-slate-400 font-medium tabular-nums truncate">
+                    {t.startTimeFormatted}
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {t.latitude && t.longitude && (
+                      <a
+                        href={`https://maps.google.com/?q=${t.latitude},${t.longitude}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-white hover:bg-emerald-50 text-emerald-700 border border-slate-200 rounded-lg text-[10.5px] font-semibold"
+                      >
+                        <Icon name="map-pin" size={11} />
+                        <span>Peta</span>
+                      </a>
+                    )}
+                    {!t._isClosed && (
+                      <button
+                        type="button"
+                        onClick={() => openReassignModal(t)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10.5px] font-semibold border cursor-pointer ${
+                          t.teknisiName && t.teknisiName !== '-'
+                            ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                            : 'bg-blue-600 text-white border-blue-600'
+                        }`}
+                      >
+                        <Icon name="user-check" size={11} />
+                        <span>{t.teknisiName && t.teknisiName !== '-' ? 'Alihkan' : 'Tugaskan'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => { setSelectedTicket(t); setModalActiveTab('summary'); }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 bg-white hover:bg-blue-50 text-blue-600 border border-slate-200 rounded-lg text-[10.5px] font-semibold cursor-pointer"
+                    >
+                      <Icon name="eye" size={11} />
+                      <span>Detail</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop Table (>= sm) */}
+        <div className="hidden sm:block overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50/80 text-[11.5px] font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-200/80">
@@ -1174,60 +1310,62 @@ export default function GamasDashboardView({ onGamasUpdate }) {
         </div>
 
         {/* Table Footer with Pagination */}
-        <div className="py-3 px-4 bg-slate-50/70 border-t border-slate-200/80 flex flex-wrap items-center justify-start gap-2 sm:gap-3 text-xs text-slate-500 font-medium tabular-nums">
-          <span>
-            <strong className="text-slate-700">{filteredTickets.length > 0 ? (currentPage - 1) * pageSize + 1 : 0}-{Math.min(currentPage * pageSize, filteredTickets.length)}</strong> dari <strong className="text-slate-700">{filteredTickets.length}</strong> tiket
+        <div className="py-3 px-3 sm:px-4 bg-slate-50/70 border-t border-slate-200/80 flex items-center justify-between gap-2 text-xs text-slate-500 font-medium tabular-nums">
+          <span className="text-[11px] sm:text-xs whitespace-nowrap">
+            <strong className="text-slate-700">{filteredTickets.length > 0 ? (currentPage - 1) * pageSize + 1 : 0}-{Math.min(currentPage * pageSize, filteredTickets.length)}</strong> dari <strong className="text-slate-700">{filteredTickets.length}</strong> <span className="hidden sm:inline">tiket</span>
           </span>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1 sm:gap-1.5">
             <button
               onClick={() => setCurrentPage(p => Math.max(p - 1, 1))}
               disabled={currentPage === 1}
-              className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-100 disabled:opacity-40 font-semibold transition-colors cursor-pointer"
+              className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-100 disabled:opacity-40 font-semibold transition-colors cursor-pointer text-[11px] sm:text-xs"
             >
-              Sebelumnya
+              Prev
             </button>
-            <span className="px-3 py-1 font-semibold text-slate-700">
-              Halaman {currentPage} dari {totalPages}
+            <span className="px-2 sm:px-3 py-1 font-semibold text-slate-700 text-[11px] sm:text-xs whitespace-nowrap">
+              {currentPage} / {totalPages}
             </span>
             <button
               onClick={() => setCurrentPage(p => Math.min(p + 1, totalPages))}
               disabled={currentPage === totalPages}
-              className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-100 disabled:opacity-40 font-semibold transition-colors cursor-pointer"
+              className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-100 disabled:opacity-40 font-semibold transition-colors cursor-pointer text-[11px] sm:text-xs"
             >
-              Selanjutnya
+              Next
             </button>
           </div>
         </div>
       </div>
 
       {/* ────────────────────────────────────────────────────────── */}
-      {/* 6. MODAL DETAIL TIKET OSP (PORTAL DI DOCUMENT.BODY) */}
+      {/* 6. MODAL DETAIL TIKET OSP */}
       {/* ────────────────────────────────────────────────────────── */}
-      {selectedTicket && typeof document !== 'undefined' && ReactDOM.createPortal(
-        <div className="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-5 md:p-6 overflow-hidden">
-          {/* Full-Page Backdrop Blur Menyeluruh (Meliputi Sidebar & Header) */}
-          <div
-            className="fixed inset-0 bg-slate-950/75 transition-opacity animate-fade"
-            onClick={() => setSelectedTicket(null)}
-          />
-
-          {/* Modal Card - Tinggi Konsisten (Fixed Height) agar tidak berubah/lompat saat pindah tab */}
-          <div className="relative z-10 bg-white rounded-3xl max-w-3xl w-full h-[620px] max-h-[90vh] flex flex-col shadow-2xl border border-slate-100 overflow-hidden animate-scale-up">
+      <MobileBottomSheet
+        isOpen={!!selectedTicket}
+        onClose={() => setSelectedTicket(null)}
+        maxWidthClass="max-w-3xl"
+        desktopMaxHeightClass="sm:h-[620px] sm:max-h-[90vh]"
+        borderClass="border border-slate-100"
+        zIndexClass="z-[10000]"
+      >
+        {selectedTicket && (
+          <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
             {/* Modal Header */}
-            <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50 shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-md shadow-blue-500/20">
-                  <Icon name="file-text" size={20} />
+            <div className="px-4 py-3 sm:p-5 border-b border-slate-100 flex items-start sm:items-center justify-between gap-2 bg-slate-50/50 shrink-0">
+              <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-md shadow-blue-500/20 shrink-0">
+                  <Icon name="file-text" size={18} />
                 </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-black text-base text-slate-800 font-mono tracking-tight">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="font-black text-sm sm:text-base text-slate-800 font-mono tracking-tight truncate">
                       {selectedTicket.ticketNumber}
                     </h3>
-                    {renderStatusBadge(selectedTicket.status)}
+                    <div className="shrink-0 whitespace-nowrap">
+                      {renderStatusBadge(selectedTicket.status)}
+                    </div>
                   </div>
-                  <p className="text-xs text-slate-500 font-medium">
+                  <p className="text-[11px] sm:text-xs text-slate-500 font-medium truncate mt-0.5">
                     Stasiun {selectedTicket.stationName} • {selectedTicket.oltName}
                   </p>
                 </div>
@@ -1235,24 +1373,24 @@ export default function GamasDashboardView({ onGamasUpdate }) {
 
               <button
                 onClick={() => setSelectedTicket(null)}
-                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-400 hover:text-slate-700 flex items-center justify-center transition-colors"
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-400 hover:text-slate-700 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
               >
                 ✕
               </button>
             </div>
 
             {/* Modal Tabs */}
-            <div className="flex items-center border-b border-slate-100 px-5 gap-4 text-xs font-bold bg-white shrink-0">
+            <div className="flex items-center border-b border-slate-100 px-3.5 sm:px-5 gap-3 sm:gap-5 text-[11px] sm:text-xs font-bold bg-white shrink-0 overflow-x-auto no-scrollbar whitespace-nowrap">
               <button
                 onClick={() => setModalActiveTab('summary')}
-                className={`py-3 border-b-2 transition-colors ${modalActiveTab === 'summary' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-400 hover:text-slate-700'
+                className={`py-2.5 sm:py-3 border-b-2 transition-colors shrink-0 cursor-pointer ${modalActiveTab === 'summary' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-400 hover:text-slate-700'
                   }`}
               >
                 Ringkasan Tiket
               </button>
               <button
                 onClick={() => setModalActiveTab('visit')}
-                className={`py-3 border-b-2 transition-colors flex items-center gap-1.5 ${modalActiveTab === 'visit' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-400 hover:text-slate-700'
+                className={`py-2.5 sm:py-3 border-b-2 transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer ${modalActiveTab === 'visit' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-400 hover:text-slate-700'
                   }`}
               >
                 <span>Hasil Visit Lapangan</span>
@@ -1262,14 +1400,14 @@ export default function GamasDashboardView({ onGamasUpdate }) {
               </button>
               <button
                 onClick={() => setModalActiveTab('photos')}
-                className={`py-3 border-b-2 transition-colors ${modalActiveTab === 'photos' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-400 hover:text-slate-700'
+                className={`py-2.5 sm:py-3 border-b-2 transition-colors shrink-0 cursor-pointer ${modalActiveTab === 'photos' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-400 hover:text-slate-700'
                   }`}
               >
                 Foto Dokumentasi
               </button>
               <button
                 onClick={() => setModalActiveTab('timeline')}
-                className={`py-3 border-b-2 transition-colors ${modalActiveTab === 'timeline' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-400 hover:text-slate-700'
+                className={`py-2.5 sm:py-3 border-b-2 transition-colors shrink-0 cursor-pointer ${modalActiveTab === 'timeline' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-400 hover:text-slate-700'
                   }`}
               >
                 Riwayat Log ({selectedTicket.logs.length})
@@ -1277,7 +1415,7 @@ export default function GamasDashboardView({ onGamasUpdate }) {
             </div>
 
             {/* Modal Body */}
-            <div className="p-6 overflow-y-auto space-y-5 text-xs flex-1 scrollbar-thin">
+            <div className="p-4 sm:p-6 overflow-y-auto space-y-4 sm:space-y-5 text-xs flex-1 min-h-0 scrollbar-thin">
               {/* TAB 1: SUMMARY */}
               {modalActiveTab === 'summary' && (
                 <div className="space-y-4">
@@ -1378,9 +1516,9 @@ export default function GamasDashboardView({ onGamasUpdate }) {
                         Petugas & Penugasan IKR
                       </h4>
                       <div className="space-y-1.5">
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">Mitra IKR:</span>
-                          <span className="font-bold text-slate-700 text-right truncate max-w-[160px]" title={selectedTicket.partnerName}>
+                        <div className="flex justify-between gap-3">
+                          <span className="text-slate-400 shrink-0">Mitra IKR:</span>
+                          <span className="font-bold text-slate-700 text-right break-words">
                             {selectedTicket.partnerName}
                           </span>
                         </div>
@@ -1658,16 +1796,16 @@ export default function GamasDashboardView({ onGamasUpdate }) {
             </div>
 
             {/* Modal Footer */}
-            <div className="p-4 border-t border-slate-100 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10.5px] font-semibold bg-white border border-slate-200 text-slate-600 shadow-2xs">
+            <div className="px-4 py-3 sm:p-4 border-t border-slate-100 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center justify-between sm:justify-start gap-2">
+                <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10.5px] font-semibold bg-white border border-slate-200 text-slate-600 shadow-2xs">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
                   Terhubung ke Partner API Starlite
                 </span>
                 <button
                   type="button"
                   onClick={() => handleCopyTicket(selectedTicket.id)}
-                  className="text-[10.5px] font-medium text-slate-400 hover:text-slate-700 hover:bg-slate-100 px-2 py-1 rounded-md transition-colors flex items-center gap-1"
+                  className="text-[10.5px] font-medium text-slate-500 hover:text-slate-700 hover:bg-slate-100 px-2 py-1 rounded-md transition-colors flex items-center gap-1 cursor-pointer"
                   title={`ID Tiket: ${selectedTicket.id}`}
                 >
                   <Icon name={copiedTicketId === selectedTicket.id ? "check" : "copy"} size={11} className={copiedTicketId === selectedTicket.id ? "text-emerald-500" : ""} />
@@ -1675,7 +1813,7 @@ export default function GamasDashboardView({ onGamasUpdate }) {
                 </button>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 w-full sm:w-auto">
                 {!selectedTicket._isClosed && (
                   <>
                     <button
@@ -1684,15 +1822,15 @@ export default function GamasDashboardView({ onGamasUpdate }) {
                         setCancelError('');
                         setCancelTarget(selectedTicket);
                       }}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 rounded-xl font-bold text-xs transition-colors cursor-pointer"
+                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 rounded-xl font-bold text-xs transition-colors cursor-pointer whitespace-nowrap"
                     >
                       <Icon name="x-circle" size={13} />
-                      <span>Batalkan Tiket</span>
+                      <span>Batalkan</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => openReassignModal(selectedTicket)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs transition-colors shadow-sm cursor-pointer"
+                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs transition-colors shadow-sm cursor-pointer whitespace-nowrap"
                     >
                       <Icon name="user-check" size={13} />
                       <span>{selectedTicket.teknisiName && selectedTicket.teknisiName !== '-' ? 'Alihkan IKR' : 'Tugaskan IKR'}</span>
@@ -1701,16 +1839,15 @@ export default function GamasDashboardView({ onGamasUpdate }) {
                 )}
                 <button
                   onClick={() => setSelectedTicket(null)}
-                  className="px-5 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl font-bold text-xs transition-colors shadow-sm cursor-pointer"
+                  className="flex-1 sm:flex-none px-4 sm:px-5 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl font-bold text-xs transition-colors shadow-sm cursor-pointer"
                 >
                   Tutup
                 </button>
               </div>
             </div>
           </div>
-        </div>,
-        document.body
-      )}
+        )}
+      </MobileBottomSheet>
 
       {/* Toast Feedback */}
       {actionToast && ReactDOM.createPortal(
@@ -1735,15 +1872,16 @@ export default function GamasDashboardView({ onGamasUpdate }) {
       )}
 
       {/* Modal Tugaskan / Alihkan Penugasan IKR */}
-      {reassignTarget && ReactDOM.createPortal(
-        <div
-          className="fixed inset-0 z-[100010] flex items-center justify-center bg-slate-950/75 p-4"
-          onClick={() => !reassignSubmitting && setReassignTarget(null)}
-        >
-          <div
-            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <MobileBottomSheet
+        isOpen={!!reassignTarget}
+        onClose={() => !reassignSubmitting && setReassignTarget(null)}
+        maxWidthClass="max-w-lg"
+        desktopMaxHeightClass="sm:max-h-[90vh]"
+        borderClass="border border-slate-200"
+        zIndexClass="z-[100010]"
+      >
+        {reassignTarget && (
+          <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
             {/* Header */}
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
               <div className="flex items-center gap-2.5">
@@ -1892,20 +2030,20 @@ export default function GamasDashboardView({ onGamasUpdate }) {
               </button>
             </div>
           </div>
-        </div>,
-        document.body
-      )}
+        )}
+      </MobileBottomSheet>
 
       {/* Modal Konfirmasi Batalkan Tiket OSP */}
-      {cancelTarget && ReactDOM.createPortal(
-        <div
-          className="fixed inset-0 z-[100015] flex items-center justify-center bg-slate-950/75 p-4"
-          onClick={() => !cancelSubmitting && setCancelTarget(null)}
-        >
-          <div
-            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <MobileBottomSheet
+        isOpen={!!cancelTarget}
+        onClose={() => !cancelSubmitting && setCancelTarget(null)}
+        maxWidthClass="max-w-md"
+        desktopMaxHeightClass="sm:max-h-[90vh]"
+        borderClass="border border-slate-200"
+        zIndexClass="z-[100015]"
+      >
+        {cancelTarget && (
+          <div className="flex flex-col">
             <div className="p-5 space-y-3">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600 shrink-0">
@@ -1947,9 +2085,8 @@ export default function GamasDashboardView({ onGamasUpdate }) {
               </button>
             </div>
           </div>
-        </div>,
-        document.body
-      )}
+        )}
+      </MobileBottomSheet>
     </div>
   );
 }

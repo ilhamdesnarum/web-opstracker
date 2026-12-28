@@ -4,6 +4,7 @@ import { getCachedData, setCachedData } from '../utils/cacheManager';
 import { parseSupabasePetugasDocument } from '../utils/supabaseParsers';
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import ReactDOM from 'react-dom';
+import MobileBottomSheet from './MobileBottomSheet';
 import { supabase } from '../supabaseClient';
 import { logActivity } from '../services/activityLogService';
 import Icon from './Icon';
@@ -2399,10 +2400,13 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
   };
 
   const modalContent = (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2.5 sm:p-6">
-      <div className="absolute inset-0 bg-slate-900/60 animate-fade" onClick={() => !isSaving && onClose(false)}></div>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl relative z-10 animate-modal flex flex-col max-h-[85vh] sm:max-h-[90vh] overflow-hidden">
-
+    <MobileBottomSheet
+      isOpen={true}
+      onClose={() => !isSaving && onClose(false)}
+      maxWidthClass="max-w-2xl"
+      desktopMaxHeightClass="sm:max-h-[90vh]"
+      borderClass="border-slate-200"
+    >
         {isSaving && (
           <div className="absolute inset-0 bg-white/95 z-[999] flex flex-col items-center justify-center animate-fade">
             <div className="w-14 h-14 border-4 border-blue-100 border-t-blue-600 rounded-full animate-spin mb-4 shadow-md"></div>
@@ -2611,7 +2615,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                       type="button"
                       onClick={() => loadBastDetail(true)}
                       disabled={bastLoading}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <Icon name="refresh-cw" size={12} className={bastLoading ? 'animate-spin text-blue-600' : ''} />
                       <span>Muat Ulang</span>
@@ -2825,7 +2829,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                   )}
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-3">
+                <div className="grid grid-cols-2 gap-x-4 sm:gap-x-6 gap-y-3">
                 {renderEditableDetailRow({ label: "Stasiun", fieldKey: "stasiun", options: stationOptionsList })}
                 {renderEditableDetailRow({ label: "ID Pelanggan", fieldKey: "idPelanggan" })}
                 {renderEditableDetailRow({ label: "Nama Sales", fieldKey: "namaSales" })}
@@ -2850,7 +2854,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                   </>
                 ) : null}
 
-                <div className="md:col-span-2 border-b-2 border-slate-100 mt-2 mb-1"></div>
+                <div className="col-span-2 border-b-2 border-slate-100 mt-2 mb-1"></div>
                 {renderEditableDetailRow({ label: "Status IKR", fieldKey: "ikr", options: statusOptions })}
                 {renderEditableDetailRow({ label: "Tanggal IKR", fieldKey: "tglIkr", valueOverride: formatDateStr(internalData.tglIkr) })}
                 {renderEditableDetailRow({ label: "Status Aktivasi", fieldKey: "aktivasi", options: statusOptions })}
@@ -2866,7 +2870,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                     {(internalData.telatBayarHari !== null && internalData.telatBayarHari !== undefined) && renderEditableDetailRow({ label: "Telat Bayar", fieldKey: "telatBayarHari", valueOverride: `${internalData.telatBayarHari} Hari` })}
                   </>
                 )}
-                <div className="md:col-span-2 border-b-2 border-slate-100 mt-2 mb-1"></div>
+                <div className="col-span-2 border-b-2 border-slate-100 mt-2 mb-1"></div>
                 {renderEditableDetailRow({ label: "SN ONT", fieldKey: "snOnt", fullWidth: true })}
                 {renderEditableDetailRow({ label: "KODE ODP", fieldKey: "odpAktual", valueOverride: internalData.kodeOdp || internalData.odpAktual })}
                 {renderEditableDetailRow({ label: "Port ODP", fieldKey: "portOdp" })}
@@ -2879,7 +2883,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                 })}
                 {String(internalData.aktivasi || '').trim().toUpperCase() !== 'PENDING' && !String(internalData.aktivasi || '').includes('KENDALA') && (
                   <>
-                    <div className="md:col-span-2 border-b-2 border-slate-100 mt-2 mb-1"></div>
+                    <div className="col-span-2 border-b-2 border-slate-100 mt-2 mb-1"></div>
                     {renderEditableDetailRow({ label: "Petugas IKR", fieldKey: "petugasIkr" })}
                     {renderEditableDetailRow({ label: "Petugas Aktivasi", fieldKey: "petugasAktivasi" })}
                     {renderEditableDetailRow({ label: "IKR Partner", fieldKey: "ikrPartner", valueOverride: internalData.ikrPartner || internalData.ikr_partner || '-' })}
@@ -2899,7 +2903,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                   if (!ontHistory || ontHistory.length === 0) return null;
 
                   return (
-                    <div className="md:col-span-2 mt-3 pt-3 border-t border-slate-200">
+                    <div className="col-span-2 mt-3 pt-3 border-t border-slate-200">
                       <div className="flex items-center justify-between mb-2.5">
                         <div className="flex items-center gap-2">
                           <div className="w-6 h-6 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-600">
@@ -2981,9 +2985,9 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                 })()}
 
                 {/* FOTO DOKUMENTASI */}
-                <div className="md:col-span-2 mt-4">
+                <div className="col-span-2 mt-4">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2 block">Foto Dokumentasi</span>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
                     {internalData.fotoRumahPelanggan ? (
                       <a href={internalData.fotoRumahPelanggan} target="_blank" rel="noreferrer" className="block group relative rounded-xl overflow-hidden border border-slate-200 bg-slate-50 aspect-video shadow-sm">
                         <img src={getDriveDirectUrl(internalData.fotoRumahPelanggan)} alt="Foto Rumah Pelanggan" className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" onError={(e) => { e.target.onerror = null; e.target.src = 'https://placehold.co/600x400/e2e8f0/64748b?text=Gagal+Memuat+Foto'; }} />
@@ -3011,7 +3015,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                       <div className="rounded-xl border-2 border-slate-200 border-dashed bg-slate-50 aspect-video flex flex-col items-center justify-center text-slate-400 relative"><Icon name="image-off" size={28} className="mb-2 opacity-40" /><span className="text-xs font-semibold">Foto ONT Belum Ada</span></div>
                     )}
                     {internalData.fotoDismantle && (
-                      <a href={internalData.fotoDismantle} target="_blank" rel="noreferrer" className="block group relative rounded-xl overflow-hidden border border-slate-300 bg-slate-100 aspect-video shadow-sm md:col-span-2">
+                      <a href={internalData.fotoDismantle} target="_blank" rel="noreferrer" className="block group relative rounded-xl overflow-hidden border border-slate-300 bg-slate-100 aspect-video shadow-sm col-span-2">
                         <img src={getDriveDirectUrl(internalData.fotoDismantle)} alt="Foto ONT Dismantle" className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" onError={(e) => { e.target.onerror = null; e.target.src = 'https://placehold.co/600x400/e2e8f0/64748b?text=Gagal+Memuat+Foto+Dismantle'; }} />
                         <div className="absolute inset-0 bg-slate-900/0 group-hover:bg-slate-900/20 transition-colors flex items-center justify-center">
                           <Icon name="external-link" className="text-white opacity-0 group-hover:opacity-100 transition-opacity drop-shadow-md" size={28} />
@@ -4373,33 +4377,30 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
             </div>
           </div>
         ) : (
-          <div className="p-5 border-t border-slate-100 flex justify-between items-center bg-slate-50 mt-auto shrink-0">
-            <div>
-              {(() => {
-                const normStatus = String(getGlobalStatusStr(internalData || {})).toUpperCase();
-                const isEligible = normStatus.includes('WAITING') || normStatus.includes('PENDING') || normStatus.includes('KENDALA');
-                if (!isEligible) return null;
-                return (
-                  <button
-                    type="button"
-                    onClick={() => setShowCoveragePopup(true)}
-                    className="px-4 py-2.5 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-md shadow-blue-500/30 transition-all flex items-center gap-2 transform active:scale-95"
-                  >
-                    <Icon name="radar" size={16} /> Cek Coverage ODP
-                  </button>
-                );
-              })()}
-            </div>
-            <button onClick={() => onClose(false)} className="px-6 py-2.5 text-sm font-bold text-white bg-slate-800 hover:bg-slate-900 rounded-xl shadow-md transition-all transform active:scale-95">Tutup</button>
+          <div className="p-3.5 sm:p-5 border-t border-slate-100 flex justify-between items-center gap-2 bg-slate-50 mt-auto shrink-0">
+            {(() => {
+              const normStatus = String(getGlobalStatusStr(internalData || {})).toUpperCase();
+              const isEligible = normStatus.includes('WAITING') || normStatus.includes('PENDING') || normStatus.includes('KENDALA');
+              if (!isEligible) return null;
+              return (
+                <button
+                  type="button"
+                  onClick={() => setShowCoveragePopup(true)}
+                  className="px-4 py-2.5 text-xs sm:text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-md shadow-blue-500/30 transition-all flex items-center gap-2 transform active:scale-95"
+                >
+                  <Icon name="radar" size={16} /> Cek Coverage ODP
+                </button>
+              );
+            })()}
+            <button onClick={() => onClose(false)} className="w-full sm:w-auto sm:ml-auto px-6 py-2.5 text-sm font-bold text-white bg-slate-800 hover:bg-slate-900 rounded-xl shadow-md transition-all transform active:scale-95">Tutup</button>
           </div>
         )}
-      </div>
-    </div>
+    </MobileBottomSheet>
   );
 
   return (
     <>
-      {ReactDOM.createPortal(modalContent, document.body)}
+      {modalContent}
       {showCoveragePopup && (
         <CustomerCoverageModal
           customer={type === 'edit' ? formData : internalData}

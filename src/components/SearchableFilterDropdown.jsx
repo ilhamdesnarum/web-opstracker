@@ -15,7 +15,8 @@ export default function SearchableFilterDropdown({
   onClose,
   onSelect,
   multiSelect = false,
-  multiLabel = 'Terpilih'
+  multiLabel = 'Terpilih',
+  menuMaxHeightClass = 'max-h-64 sm:max-h-56'
 }) {
   const selectedValues = multiSelect ? (Array.isArray(value) ? value : []) : [];
   const displayLabel = multiSelect
@@ -164,7 +165,7 @@ export default function SearchableFilterDropdown({
       )}
 
       {isOpen && (
-        <div className="absolute top-full left-0 right-0 mt-2 bg-white border border-slate-100 shadow-xl rounded-lg sm:rounded-xl py-1 sm:py-1.5 z-[60] animate-dropdown max-h-40 sm:max-h-48 overflow-y-auto">
+        <div className={`absolute top-full left-0 right-0 mt-2 bg-white border border-slate-100 shadow-xl rounded-lg sm:rounded-xl py-1 sm:py-1.5 z-[60] animate-dropdown ${menuMaxHeightClass} overflow-y-auto`}>
           {!query.trim() && (() => {
             const isAllSelected = multiSelect ? selectedValues.length === 0 : value === '';
             return (

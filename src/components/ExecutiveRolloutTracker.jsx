@@ -621,22 +621,22 @@ export const ExecutiveRolloutTracker = ({
                     <div className="w-full lg:col-span-6 xl:col-span-6 flex flex-col gap-1.5 justify-start">
                       {/* Track 1: HC Reguler (hanya ditampilkan jika ada kapasitas Reguler) */}
                       {hpReg > 0 && (
-                        <div className="px-2.5 py-1.5 rounded-lg border bg-white/90 border-slate-200/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all">
-                          <div className="flex items-center justify-between text-xs mb-1">
-                            <div className="flex items-center gap-2 min-w-0">
+                        <div className="px-2.5 py-2 sm:py-1.5 rounded-lg border bg-white/90 border-slate-200/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all">
+                          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-2 text-xs mb-1.5 sm:mb-1">
+                            <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0">
                               <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded tracking-wide uppercase shrink-0 bg-blue-50 text-blue-700 border border-blue-200/60">
                                 Reguler
                               </span>
-                              <span className="font-bold text-slate-700 text-[11px] truncate">
+                              <span className="font-bold text-slate-700 text-[11px] sm:truncate">
                                 {aktReg.toLocaleString('id-ID')} HC <span className="font-normal text-slate-400">/</span> {hpReg.toLocaleString('id-ID')} HP
-                                <span className="text-slate-300 mx-1.5">•</span>
-                                <span className="text-[10px] font-semibold text-emerald-700">
+                                <span className="hidden sm:inline text-slate-300 mx-1.5">•</span>
+                                <span className="hidden sm:inline text-[10px] font-semibold text-emerald-700">
                                   Aktif: <strong className="font-bold">{hcAktReg.toLocaleString('id-ID')} HC </strong>
                                 </span>
                               </span>
                             </div>
 
-                            <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                            <div className="flex items-center justify-between sm:justify-end gap-1.5 shrink-0 sm:ml-2">
                               <span
                                 className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200/60 flex items-center gap-1"
                                 title="Rasio pelanggan HC Aktif terhadap Kapasitas HP Reguler"
@@ -695,22 +695,22 @@ export const ExecutiveRolloutTracker = ({
 
                       {/* Track 2: HC Percepatan (hanya ditampilkan jika ada kapasitas Percepatan) */}
                       {hpPerc > 0 && (
-                        <div className="px-2.5 py-1.5 rounded-lg border bg-white/90 border-slate-200/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all">
-                          <div className="flex items-center justify-between text-xs mb-1">
-                            <div className="flex items-center gap-2 min-w-0">
+                        <div className="px-2.5 py-2 sm:py-1.5 rounded-lg border bg-white/90 border-slate-200/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all">
+                          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-2 text-xs mb-1.5 sm:mb-1">
+                            <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0">
                               <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded tracking-wide uppercase shrink-0 bg-purple-50 text-purple-700 border border-purple-200/60">
                                 Percepatan
                               </span>
-                              <span className="font-bold text-slate-700 text-[11px] truncate">
+                              <span className="font-bold text-slate-700 text-[11px] sm:truncate">
                                 {aktPerc.toLocaleString('id-ID')} HC <span className="font-normal text-slate-400">/</span> {hpPerc.toLocaleString('id-ID')} HP
-                                <span className="text-slate-300 mx-1.5">•</span>
-                                <span className="text-[10px] font-semibold text-emerald-700">
+                                <span className="hidden sm:inline text-slate-300 mx-1.5">•</span>
+                                <span className="hidden sm:inline text-[10px] font-semibold text-emerald-700">
                                   Aktif: <strong className="font-bold">{hcAktPerc.toLocaleString('id-ID')} HC </strong>
                                 </span>
                               </span>
                             </div>
 
-                            <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                            <div className="flex items-center justify-between sm:justify-end gap-1.5 shrink-0 sm:ml-2">
                               <span
                                 className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200/60 flex items-center gap-1"
                                 title="Rasio pelanggan HC Aktif terhadap Kapasitas HP Percepatan"
@@ -769,22 +769,22 @@ export const ExecutiveRolloutTracker = ({
 
                       {/* Track 3: HC Innercity (hanya ditampilkan jika ada kapasitas Innercity) */}
                       {hpInner > 0 && (
-                        <div className="px-2.5 py-1.5 rounded-lg border bg-white/90 border-slate-200/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all">
-                          <div className="flex items-center justify-between text-xs mb-1">
-                            <div className="flex items-center gap-2 min-w-0">
+                        <div className="px-2.5 py-2 sm:py-1.5 rounded-lg border bg-white/90 border-slate-200/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all">
+                          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-2 text-xs mb-1.5 sm:mb-1">
+                            <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0">
                               <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded tracking-wide uppercase shrink-0 bg-amber-50 text-amber-700 border border-amber-200/60">
                                 Innercity
                               </span>
-                              <span className="font-bold text-slate-700 text-[11px] truncate">
+                              <span className="font-bold text-slate-700 text-[11px] sm:truncate">
                                 {aktInner.toLocaleString('id-ID')} HC <span className="font-normal text-slate-400">/</span> {hpInner.toLocaleString('id-ID')} HP
-                                <span className="text-slate-300 mx-1.5">•</span>
-                                <span className="text-[10px] font-semibold text-emerald-700">
+                                <span className="hidden sm:inline text-slate-300 mx-1.5">•</span>
+                                <span className="hidden sm:inline text-[10px] font-semibold text-emerald-700">
                                   Aktif: <strong className="font-bold">{hcAktInner.toLocaleString('id-ID')} HC </strong>
                                 </span>
                               </span>
                             </div>
 
-                            <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                            <div className="flex items-center justify-between sm:justify-end gap-1.5 shrink-0 sm:ml-2">
                               <span
                                 className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200/60 flex items-center gap-1"
                                 title="Rasio pelanggan HC Aktif terhadap Kapasitas HP Innercity"
@@ -850,43 +850,45 @@ export const ExecutiveRolloutTracker = ({
                     </div>
 
                     {/* Right: Health Badge & Action Buttons */}
-                    <div className="flex items-center gap-2 w-full justify-end lg:col-span-3 xl:col-span-3 mt-2 lg:mt-0 pt-0.5">
-                      <div className="flex flex-col items-end">
+                    <div className="flex items-center justify-between lg:justify-end gap-2 w-full lg:col-span-3 xl:col-span-3 mt-2 lg:mt-0 pt-2 lg:pt-0.5 border-t border-slate-100 lg:border-t-0">
+                      <div className="flex flex-col items-start lg:items-end">
                         <span className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full border flex items-center gap-1 whitespace-nowrap ${healthBadge.color}`}>
                           <span className={`w-1.5 h-1.5 rounded-full ${healthBadge.dot}`}></span>
                           {healthBadge.text}
                         </span>
-                        <span className="text-[9px] font-bold text-slate-400 mt-0.5 mr-0.5" title="Take-Up Keseluruhan Stasiun">
+                        <span className="text-[9px] font-bold text-slate-400 mt-0.5 ml-0.5 lg:ml-0 lg:mr-0.5" title="Take-Up Keseluruhan Stasiun">
                           Total Take-Up: <strong className="text-slate-700">{takeUpRate}%</strong>
                         </span>
                       </div>
 
-                      {/* Quick Button Tambah PO */}
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setManageStation(stName);
-                          setPoToEdit(null);
-                          setIsManageModalOpen(true);
-                        }}
-                        className="p-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 text-slate-500 hover:text-blue-600 transition-all cursor-pointer shrink-0"
-                        title={`Tambah PO baru untuk stasiun ${toProperCase(stName)}`}
-                      >
-                        <Plus size={14} />
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {/* Quick Button Tambah PO */}
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setManageStation(stName);
+                            setPoToEdit(null);
+                            setIsManageModalOpen(true);
+                          }}
+                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 text-slate-500 hover:text-blue-600 transition-all cursor-pointer shrink-0"
+                          title={`Tambah PO baru untuk stasiun ${toProperCase(stName)}`}
+                        >
+                          <Plus size={14} />
+                        </button>
 
-                      {/* Open Legacy Full Modal */}
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (onOpenStationModal) onOpenStationModal(stName);
-                        }}
-                        className="text-[11px] font-bold px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap shrink-0"
-                        title="Buka Modal Tabel Detail PO"
-                      >
-                        <span>Detail PO</span>
-                        <ExternalLink size={11} className="text-slate-400" />
-                      </button>
+                        {/* Open Legacy Full Modal */}
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (onOpenStationModal) onOpenStationModal(stName);
+                          }}
+                          className="text-[11px] font-bold px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap shrink-0"
+                          title="Buka Modal Tabel Detail PO"
+                        >
+                          <span>Detail PO</span>
+                          <ExternalLink size={11} className="text-slate-400" />
+                        </button>
+                      </div>
                     </div>
                   </div>
 
@@ -1350,11 +1352,11 @@ export const ExecutiveRolloutTracker = ({
       {/* ========================================================= */}
       <div className="bg-white rounded-xl sm:rounded-2xl border border-slate-200/80 overflow-hidden flex flex-col">
         {/* SUB-TOOLBAR (SEARCH, HEALTH FILTERS, ACCORDION CONTROLS) */}
-        <div className="px-5 py-3.5 bg-slate-50/60 border-b border-slate-200/60 flex items-center justify-between gap-3 flex-wrap">
+        <div className="px-3.5 sm:px-5 py-3 sm:py-3.5 bg-slate-50/60 border-b border-slate-200/60 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 sm:gap-3">
 
           {/* Left: Search Box & Health Filter Chips */}
-          <div className="flex items-center gap-2 flex-wrap flex-1">
-            <div className="relative min-w-[200px] flex-1 sm:flex-none">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:flex-wrap lg:flex-1 min-w-0 w-full lg:w-auto">
+            <div className="relative w-full sm:w-auto sm:min-w-[200px] sm:flex-none">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
@@ -1365,10 +1367,10 @@ export const ExecutiveRolloutTracker = ({
               />
             </div>
 
-            <div className="flex items-center gap-1.5 flex-wrap">
+            <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar w-full sm:w-auto sm:flex-wrap">
               <button
                 onClick={() => setHealthFilter('ALL')}
-                className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition-all cursor-pointer ${healthFilter === 'ALL'
+                className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition-all cursor-pointer whitespace-nowrap shrink-0 ${healthFilter === 'ALL'
                   ? 'bg-slate-800 text-white shadow-sm'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                   }`}
@@ -1377,7 +1379,7 @@ export const ExecutiveRolloutTracker = ({
               </button>
               <button
                 onClick={() => setHealthFilter('HIGH')}
-                className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1 ${healthFilter === 'HIGH'
+                className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0 ${healthFilter === 'HIGH'
                   ? 'bg-emerald-600 text-white shadow-sm'
                   : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/60'
                   }`}
@@ -1387,7 +1389,7 @@ export const ExecutiveRolloutTracker = ({
               </button>
               <button
                 onClick={() => setHealthFilter('MODERATE')}
-                className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1 ${healthFilter === 'MODERATE'
+                className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0 ${healthFilter === 'MODERATE'
                   ? 'bg-amber-500 text-white shadow-sm'
                   : 'bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200/60'
                   }`}
@@ -1397,7 +1399,7 @@ export const ExecutiveRolloutTracker = ({
               </button>
               <button
                 onClick={() => setHealthFilter('LOW')}
-                className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1 ${healthFilter === 'LOW'
+                className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0 ${healthFilter === 'LOW'
                   ? 'bg-rose-600 text-white shadow-sm'
                   : 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200/60'
                   }`}
@@ -1409,12 +1411,12 @@ export const ExecutiveRolloutTracker = ({
           </div>
 
           {/* Right: Sector View Button + Unified Expand/Collapse Button */}
-          <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+          <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto shrink-0">
             {/* Tombol Sector View di sebelah kiri */}
             <button
               type="button"
               onClick={() => setSectorViewMode(prev => prev === 'GROUPED' ? 'OFF' : 'GROUPED')}
-              className={`text-[10px] sm:text-[11px] font-extrabold px-3 py-1.5 rounded-lg transition-all cursor-pointer active:scale-95 flex items-center gap-1.5 border shadow-2xs whitespace-nowrap ${
+              className={`text-[10px] sm:text-[11px] font-extrabold px-3 py-1.5 rounded-lg transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1.5 border shadow-2xs whitespace-nowrap ${
                 sectorViewMode === 'GROUPED'
                   ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
                   : 'bg-white text-slate-700 hover:text-slate-900 hover:bg-slate-50 border-slate-200/80'
@@ -1432,7 +1434,7 @@ export const ExecutiveRolloutTracker = ({
             <button
               type="button"
               onClick={toggleExpandAll}
-              className="text-[10px] sm:text-[11px] font-extrabold text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200/80 px-3 py-1.5 rounded-lg transition-all cursor-pointer active:scale-95 flex items-center gap-1.5 shadow-2xs whitespace-nowrap"
+              className="text-[10px] sm:text-[11px] font-extrabold text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200/80 px-3 py-1.5 rounded-lg transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1.5 shadow-2xs whitespace-nowrap"
               title={isAllExpanded ? "Tutup Semua Stasiun (Collapse All)" : "Buka Semua Stasiun (Expand All)"}
             >
               {isAllExpanded ? (
@@ -1665,25 +1667,38 @@ export const ExecutiveRolloutTracker = ({
         {/* ========================================================= */}
         {/* 4. FOOTER SUMMARY BAR                                     */}
         {/* ========================================================= */}
-        <div className="bg-slate-50 px-6 py-3.5 border-t border-slate-200 flex flex-col sm:flex-row justify-between items-center text-xs font-bold text-slate-700 gap-2">
-          <div className="flex items-center gap-4 flex-wrap">
-            <span>Total Kapasitas: <strong className="text-slate-900 font-extrabold">{(totals.hpTerbangun || 0).toLocaleString('id-ID')} HP</strong></span>
-            <span className="text-slate-300">•</span>
-            <span>Total Aktivasi: <strong className="text-blue-700 font-extrabold">{(totals.totalAktivasiHc || 0).toLocaleString('id-ID')} HC</strong></span>
-            <span className="text-slate-300">•</span>
-            <span>Total HC Aktif: <strong className="text-emerald-700 font-extrabold">{(totals.hcAktif || 0).toLocaleString('id-ID')} HC</strong> <span className="text-emerald-600 font-bold">({totalRfs > 0 ? ((Number(totals.hcAktif || 0) / totalRfs) * 100).toFixed(2) : "0.00"}%)</span></span>
-            <span className="text-slate-300">•</span>
+        <div className="bg-slate-50 px-3.5 sm:px-6 py-3.5 border-t border-slate-200 flex flex-col sm:flex-row justify-between items-stretch sm:items-center text-[11px] sm:text-xs font-bold text-slate-700 gap-2.5 sm:gap-2">
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 sm:gap-4 sm:flex-wrap">
+            <div className="bg-white rounded-xl border border-slate-200/80 px-3 py-2 sm:bg-transparent sm:border-0 sm:p-0 sm:rounded-none">
+              <span className="text-[10px] sm:text-xs text-slate-500 sm:text-slate-700 font-semibold sm:font-bold">Total Kapasitas<span className="hidden sm:inline">: </span></span>
+              <strong className="text-slate-900 font-extrabold text-xs block sm:inline mt-0.5 sm:mt-0">{(totals.hpTerbangun || 0).toLocaleString('id-ID')} HP</strong>
+            </div>
+            <span className="hidden sm:inline text-slate-300">•</span>
+            <div className="bg-white rounded-xl border border-slate-200/80 px-3 py-2 sm:bg-transparent sm:border-0 sm:p-0 sm:rounded-none">
+              <span className="text-[10px] sm:text-xs text-slate-500 sm:text-slate-700 font-semibold sm:font-bold">Total Aktivasi<span className="hidden sm:inline">: </span></span>
+              <strong className="text-blue-700 font-extrabold text-xs block sm:inline mt-0.5 sm:mt-0">{(totals.totalAktivasiHc || 0).toLocaleString('id-ID')} HC</strong>
+            </div>
+            <span className="hidden sm:inline text-slate-300">•</span>
+            <div className="bg-white rounded-xl border border-slate-200/80 px-3 py-2 sm:bg-transparent sm:border-0 sm:p-0 sm:rounded-none">
+              <span className="text-[10px] sm:text-xs text-slate-500 sm:text-slate-700 font-semibold sm:font-bold">Total HC Aktif<span className="hidden sm:inline">: </span></span>
+              <strong className="text-emerald-700 font-extrabold text-xs block sm:inline mt-0.5 sm:mt-0">{(totals.hcAktif || 0).toLocaleString('id-ID')} HC <span className="text-emerald-600 font-bold text-[10px] sm:text-xs">({totalRfs > 0 ? ((Number(totals.hcAktif || 0) / totalRfs) * 100).toFixed(2) : "0.00"}%)</span></strong>
+            </div>
+            <span className="hidden sm:inline text-slate-300">•</span>
             {(() => {
               const baseCapacity = totalRfs > 0 ? totalRfs : (totals.hpTerbangun || 0);
               const potVal = Math.max(0, baseCapacity - (totals.totalAktivasiHc || 0));
               const potPct = baseCapacity > 0 ? ((potVal / baseCapacity) * 100).toFixed(2) : "0.00";
               return (
-                <span>Potensi HC: <strong className="text-slate-800 font-extrabold">{potVal.toLocaleString('id-ID')} HP</strong> <span className="text-slate-500 font-normal">({potPct}%)</span></span>
+                <div className="bg-white rounded-xl border border-slate-200/80 px-3 py-2 sm:bg-transparent sm:border-0 sm:p-0 sm:rounded-none">
+                  <span className="text-[10px] sm:text-xs text-slate-500 sm:text-slate-700 font-semibold sm:font-bold">Potensi HC<span className="hidden sm:inline">: </span></span>
+                  <strong className="text-slate-800 font-extrabold text-xs block sm:inline mt-0.5 sm:mt-0">{potVal.toLocaleString('id-ID')} HP <span className="text-slate-500 font-normal text-[10px] sm:text-xs">({potPct}%)</span></strong>
+                </div>
               );
             })()}
           </div>
-          <div>
-            <span>Rata-rata Take-Up Rate: <strong className="text-blue-700 font-extrabold">{totalRfs > 0 ? ((Number(totals.totalAktivasiHc || 0) / totalRfs) * 100).toFixed(2) : Number(totals.performaHc || 0).toFixed(2)}%</strong></span>
+          <div className="bg-blue-50/80 border border-blue-200/70 rounded-xl px-3 py-2 sm:bg-transparent sm:border-0 sm:p-0 sm:rounded-none flex items-center justify-between sm:block">
+            <span className="text-[11px] sm:text-xs text-blue-800 sm:text-slate-700 font-bold">Rata-rata Take-Up Rate<span className="hidden sm:inline">:</span></span>{' '}
+            <strong className="text-blue-700 font-extrabold text-xs sm:text-xs">{totalRfs > 0 ? ((Number(totals.totalAktivasiHc || 0) / totalRfs) * 100).toFixed(2) : Number(totals.performaHc || 0).toFixed(2)}%</strong>
           </div>
         </div>
       </div>

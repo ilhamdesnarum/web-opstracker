@@ -68,18 +68,20 @@ function OfficerAchievementBoard({ data }) {
   return (
     <div className="mt-2 mb-6 bg-white rounded-xl border border-slate-200/80 overflow-hidden animate-fade">
       {/* Header Papan Capaian */}
-      <div className="px-3 sm:px-5 py-2 sm:py-3.5 border-b border-slate-100 bg-slate-50 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 sm:gap-2.5">
+      <div className="px-3.5 sm:px-5 py-2.5 sm:py-3.5 border-b border-slate-100 bg-slate-50 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           <Icon name="award" size={18} className="text-amber-500 w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0" />
-          <h3 className="text-[10px] sm:text-sm font-bold text-slate-700 leading-tight">Peringkat Capaian Aktivasi Petugas</h3>
+          <h3 className="text-xs sm:text-sm font-bold text-slate-700 leading-tight truncate">Peringkat Capaian Aktivasi Petugas</h3>
         </div>
-        <span className="text-[8px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-wider bg-white px-1.5 sm:px-2.5 py-0.5 sm:py-1 rounded-md border border-slate-200 shadow-sm shrink-0 flex flex-col sm:inline-block items-center text-center">
-          <span className="sm:inline">Total: </span><span className="text-blue-600 sm:mx-1 text-[10px] sm:text-[10px] leading-none">{achievements.reduce((acc, curr) => acc + curr.total, 0)}</span> <span className="sm:inline">Aktivasi</span>
+        <span className="text-[10px] font-bold text-slate-600 uppercase tracking-wider bg-white px-2.5 py-1 rounded-md border border-slate-200 shadow-2xs shrink-0 inline-flex items-center gap-1 whitespace-nowrap">
+          <span>Total:</span>
+          <strong className="text-blue-600">{achievements.reduce((acc, curr) => acc + curr.total, 0)}</strong>
+          <span>Aktivasi</span>
         </span>
       </div>
 
       {/* Daftar Petugas */}
-      <div className="p-2 sm:p-4 flex gap-2 sm:gap-4 overflow-x-auto custom-scrollbar">
+      <div className="p-3 sm:p-4 grid grid-cols-1 sm:flex gap-2 sm:gap-4 sm:overflow-x-auto custom-scrollbar">
         {achievements.map((item, idx) => {
           // Styling khusus untuk Top 3
           const isTop1 = idx === 0;
@@ -87,23 +89,26 @@ function OfficerAchievementBoard({ data }) {
           const isTop3 = idx === 2;
 
           return (
-            <div key={item.nama} className={`flex items-center gap-1.5 sm:gap-3 px-2 sm:px-4 py-1.5 sm:py-3 rounded-xl shrink-0 min-w-[110px] sm:min-w-[170px] border transition-all hover:-translate-y-0.5 ${isTop1 ? 'bg-amber-50 border-amber-200' : isTop2 ? 'bg-slate-50 border-slate-300' : isTop3 ? 'bg-orange-50 border-orange-200' : 'bg-white border-slate-200/80 hover:border-slate-200'}`}>
+            <div key={item.nama} className={`flex items-center justify-between sm:justify-start gap-2.5 sm:gap-3 px-3 sm:px-4 py-2 sm:py-3 rounded-xl sm:shrink-0 sm:min-w-[170px] border transition-all hover:-translate-y-0.5 ${isTop1 ? 'bg-amber-50 border-amber-200' : isTop2 ? 'bg-slate-50 border-slate-300' : isTop3 ? 'bg-orange-50 border-orange-200' : 'bg-white border-slate-200/80 hover:border-slate-200'}`}>
+              <div className="flex items-center gap-2.5 min-w-0">
+                {/* Lingkaran Angka/Medali */}
+                <div className={`w-6 h-6 sm:w-8 sm:h-8 rounded-full flex items-center justify-center font-bold text-[10px] sm:text-xs shrink-0 ${isTop1 ? 'bg-amber-400 text-white shadow-inner' : isTop2 ? 'bg-slate-300 text-slate-700 shadow-inner' : isTop3 ? 'bg-orange-400 text-white shadow-inner' : 'bg-slate-100 text-slate-500 border border-slate-200'}`}>
+                  {isTop1 ? '1' : isTop2 ? '2' : isTop3 ? '3' : idx + 1}
+                </div>
 
-              {/* Lingkaran Angka/Medali */}
-              <div className={`w-5 h-5 sm:w-8 sm:h-8 rounded-full flex items-center justify-center font-bold text-[9px] sm:text-xs shrink-0 ${isTop1 ? 'bg-amber-400 text-white shadow-inner' : isTop2 ? 'bg-slate-300 text-slate-700 shadow-inner' : isTop3 ? 'bg-orange-400 text-white shadow-inner' : 'bg-slate-100 text-slate-400 border border-slate-200'}`}>
-                {isTop1 ? '1' : isTop2 ? '2' : isTop3 ? '3' : idx + 1}
-              </div>
-
-              {/* Nama dan Total Capaian */}
-              <div className="min-w-0">
-                <div className={`text-[9px] sm:text-xs font-bold truncate max-w-[80px] sm:max-w-[110px] ${isTop1 ? 'text-amber-900' : isTop2 ? 'text-slate-800' : isTop3 ? 'text-orange-900' : 'text-slate-700'}`} title={item.nama}>
+                {/* Nama Petugas */}
+                <div className={`text-xs font-bold truncate sm:max-w-[110px] ${isTop1 ? 'text-amber-900' : isTop2 ? 'text-slate-800' : isTop3 ? 'text-orange-900' : 'text-slate-700'}`} title={item.nama}>
                   {item.nama}
                 </div>
-                <div className="text-[8px] sm:text-[10px] font-bold text-emerald-600 mt-0.5 bg-white/60 px-1 sm:px-1.5 py-0.5 rounded inline-block">
-                  {item.total} Pelanggan
-                </div>
               </div>
 
+              {/* Total Capaian */}
+              <div className="text-[10px] font-bold text-emerald-700 bg-white/80 px-2 py-0.5 rounded-md border border-emerald-200/60 shrink-0 whitespace-nowrap sm:hidden">
+                {item.total} Pelanggan
+              </div>
+              <div className="hidden sm:block text-[10px] font-bold text-emerald-700 mt-0.5 bg-white/60 px-1.5 py-0.5 rounded">
+                {item.total} Pelanggan
+              </div>
             </div>
           );
         })}
@@ -568,7 +573,7 @@ function OverviewView({ data, onGoToDatabase }) {
       </div>
 
       {/* STATS OVERVIEW - BERUBAH MENJADI 4 KOLOM DENGAN TINGKAT KESULITAN */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4 lg:gap-6">
+      <div className="grid grid-cols-2 lg:grid-cols-4 auto-rows-fr gap-2.5 sm:gap-4 lg:gap-6">
         <StatCard title={`Total Aktivasi Selesai (${filterRangeStr})${statStationText}`} value={aktivasiList.length} icon="check-circle" bg="bg-blue-50" iconColor="text-blue-600" />
         <StatCard title={`Total Outstanding (Saat Ini)${statStationText}`} value={outstandingList.length} icon="clock" bg="bg-amber-50" iconColor="text-amber-600" onClick={() => onGoToDatabase && onGoToDatabase('WAITING', stationFilter)} />
         <StatCard title={`Rata-rata Aktivasi / ${trendMode === 'daily' ? 'Hari' : trendMode === 'monthly' ? 'Bulan' : trendMode === 'weekly' ? 'Minggu' : 'Tahun'}${statStationText}`} value={averageAktivasi} icon="trending-up" bg="bg-emerald-50" iconColor="text-emerald-600" />
@@ -699,7 +704,66 @@ function OverviewView({ data, onGoToDatabase }) {
           </button>
         </div>
 
-        <div className="overflow-x-auto min-h-[300px]">
+        {/* Mobile Card List */}
+        <div className="sm:hidden divide-y divide-slate-100">
+          {(() => {
+            const currentListData = activeTableTab === 'aktivasi' ? aktivasiList : outstandingList;
+            const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
+            const paginatedData = currentListData.slice(startIndex, startIndex + ITEMS_PER_PAGE);
+
+            if (paginatedData.length === 0) {
+              return (
+                <div className="px-4 py-10 text-center text-slate-400 text-xs font-medium">
+                  Tidak ada data untuk rentang waktu/stasiun ini.
+                </div>
+              );
+            }
+
+            return paginatedData.map((item, idx) => (
+              <div key={idx} className="p-3 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="font-bold text-slate-800 text-xs truncate">{item.namaPelanggan || 'Tanpa Nama'}</span>
+                    <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono font-bold text-[10px] shrink-0">
+                      {item.idPelanggan || '-'}
+                    </span>
+                  </div>
+                  {activeTableTab === 'aktivasi' ? (
+                    <span className="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-emerald-100 text-emerald-700 border border-emerald-200 shrink-0">
+                      AKTIF
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-amber-100 text-amber-700 border border-amber-200 shrink-0">
+                      WAITING
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-slate-700">{toProperCase(item.stasiun) || '-'}</span>
+                    {activeTableTab === 'aktivasi' && (
+                      <span>{item._tAktStd || (item.tglAktivasi ? String(item.tglAktivasi).split('T')[0] : '-')}</span>
+                    )}
+                    {activeTableTab === 'aktivasi' && (item._kabelMeters || 0) > 0 && (
+                      <span className="px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded font-bold border border-slate-200">
+                        {item._kabelMeters}m
+                      </span>
+                    )}
+                  </div>
+                  {activeTableTab === 'aktivasi' && (
+                    <span className="px-1.5 py-0.5 rounded font-bold bg-blue-50 text-blue-700 truncate max-w-[140px]">
+                      {item.petugasAktivasi || '-'}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ));
+          })()}
+        </div>
+
+        {/* Desktop Table */}
+        <div className="hidden sm:block overflow-x-auto min-h-[300px]">
           <table className="w-full text-[10px] sm:text-sm text-left whitespace-nowrap min-w-[700px] sm:min-w-0">
             <thead className="bg-slate-50 text-slate-500 font-bold border-b border-slate-200 text-[8px] sm:text-xs">
               <tr>
@@ -775,7 +839,7 @@ function OverviewView({ data, onGoToDatabase }) {
         </div>
 
         {/* PAGINATION UI */}
-        <div className="px-3 sm:px-4 py-2.5 border-t border-slate-100 bg-slate-50 flex flex-wrap items-center justify-start text-[11px] sm:text-xs text-slate-500 gap-2 sm:gap-2.5">
+        <div className="px-3 sm:px-4 py-2.5 border-t border-slate-100 bg-slate-50 flex flex-wrap items-center justify-between sm:justify-start text-[11px] sm:text-xs text-slate-500 gap-2 sm:gap-2.5">
           {(() => {
             const currentListData = activeTableTab === 'aktivasi' ? aktivasiList : outstandingList;
             const totalPages = Math.ceil(currentListData.length / ITEMS_PER_PAGE);

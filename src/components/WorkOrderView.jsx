@@ -83,6 +83,12 @@ export default function WorkOrderView({
   const [copiedId, setCopiedId] = useState('');
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [waitingActivityMap, setWaitingActivityMap] = useState(() => new Map());
+  const [currentPage, setCurrentPage] = useState(1);
+  const ITEMS_PER_PAGE = 15;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [deferredSearch, stationFilter, sortBy, quickFilter]);
 
   useEffect(() => {
     let cancelled = false;
@@ -532,14 +538,14 @@ export default function WorkOrderView({
   const isPageLoading = isLoading && (!pelangganData || pelangganData.length === 0);
 
   return (
-    <div className="w-full h-full flex flex-col page-enter relative min-h-0 md:px-2 pb-16 md:pb-2">
+    <div className="w-full h-full flex flex-col page-enter relative min-h-0 md:px-2 pb-2">
       {/* KPI SUMMARY CARDS (IDENTIK DENGAN DATA PELANGGAN - 7 CARD) */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5 sm:gap-3.5 mb-2 sm:mb-4 shrink-0">
+      <div className="flex overflow-x-auto no-scrollbar sm:grid sm:grid-cols-4 lg:grid-cols-7 gap-2 sm:gap-3.5 mb-2 sm:mb-4 shrink-0">
         {isPageLoading ? (
           Array.from({ length: 7 }).map((_, i) => (
             <div
               key={i}
-              className="px-2.5 sm:px-4 py-2 sm:py-3 min-h-[52px] sm:min-h-0 rounded-xl sm:rounded-2xl border border-slate-200/80 bg-white flex flex-col justify-between animate-pulse"
+              className="shrink-0 min-w-[116px] sm:min-w-0 sm:w-full px-2.5 sm:px-4 py-2 sm:py-3 min-h-[52px] sm:min-h-0 rounded-xl sm:rounded-2xl border border-slate-200/80 bg-white flex flex-col justify-between animate-pulse"
             >
               <div className="flex items-center justify-between mb-1 sm:mb-1.5">
                 <div className="w-6 h-6 sm:w-8 sm:h-8 rounded-md sm:rounded-lg bg-slate-200/70"></div>
@@ -555,7 +561,7 @@ export default function WorkOrderView({
               key={card.id}
               type="button"
               onClick={() => setQuickFilter(isActive && card.id !== 'ALL' ? 'ALL' : card.id)}
-              className={`w-full text-left px-2.5 sm:px-4 py-2 sm:py-3 min-h-[52px] sm:min-h-0 rounded-xl sm:rounded-2xl border transition-all cursor-pointer active:scale-[0.98] flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 ${
+              className={`shrink-0 min-w-[116px] sm:min-w-0 sm:w-full text-left px-2.5 sm:px-4 py-2 sm:py-3 min-h-[52px] sm:min-h-0 rounded-xl sm:rounded-2xl border transition-all cursor-pointer active:scale-[0.98] flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 ${
                 isActive
                   ? card.activeBg
                   : 'bg-white border-slate-200/80 hover:border-slate-300'
@@ -590,12 +596,39 @@ export default function WorkOrderView({
           />
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2 w-full md:w-auto justify-end shrink-0 flex-wrap">
+        <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full md:w-auto sm:justify-end shrink-0">
+          <select
+            value={stationFilter}
+            onChange={(e) => setStationFilter(e.target.value)}
+            className="w-full sm:w-auto px-2.5 sm:px-4 py-1.5 sm:py-2.5 bg-white border border-slate-200 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 focus:outline-none focus:border-blue-500 cursor-pointer hover:bg-slate-50 transition-colors"
+          >
+            <option value="ALL">Semua Stasiun ({stations.length})</option>
+            {stations.map(st => (
+              <option key={st} value={st}>{st}</option>
+            ))}
+          </select>
+
+          <div className="relative w-full sm:w-auto inline-flex items-center">
+            <Icon name="arrow-up-down" size={14} className="absolute left-2.5 sm:left-3 text-slate-400 pointer-events-none" />
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              aria-label="Urutkan Work Order"
+              className="w-full sm:w-auto pl-8 pr-3 sm:pr-4 py-1.5 sm:py-2.5 bg-white border border-slate-200 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 focus:outline-none focus:border-blue-500 cursor-pointer hover:bg-slate-50 transition-colors"
+            >
+              <option value="SCHEDULE_ASC">Jadwal Terdekat</option>
+              <option value="SCHEDULE_DESC">Jadwal Terjauh</option>
+              <option value="UNASSIGNED_FIRST">Belum Ditugaskan</option>
+              <option value="REG_ASC">Tgl Reg Terlama</option>
+              <option value="REG_DESC">Tgl Reg Terbaru</option>
+            </select>
+          </div>
+
           <button
             type="button"
             onClick={handleCopySummary}
             disabled={filteredItems.length === 0}
-            className={`inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 sm:py-2.5 rounded-lg text-xs sm:text-sm font-semibold border transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+            className={`col-span-2 sm:col-span-1 w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 sm:py-2.5 rounded-lg text-xs sm:text-sm font-semibold border transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed sm:order-first ${
               copiedSummary
                 ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
                 : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
@@ -605,33 +638,6 @@ export default function WorkOrderView({
             <Icon name={copiedSummary ? 'check' : 'clipboard-copy'} size={14} />
             <span>{copiedSummary ? `Tersalin (${filteredItems.length})` : 'Salin Ringkasan'}</span>
           </button>
-
-          <select
-            value={stationFilter}
-            onChange={(e) => setStationFilter(e.target.value)}
-            className="px-3 sm:px-4 py-1.5 sm:py-2.5 bg-white border border-slate-200 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 focus:outline-none focus:border-blue-500 cursor-pointer hover:bg-slate-50 transition-colors"
-          >
-            <option value="ALL">Semua Stasiun ({stations.length})</option>
-            {stations.map(st => (
-              <option key={st} value={st}>{st}</option>
-            ))}
-          </select>
-
-          <div className="relative inline-flex items-center">
-            <Icon name="arrow-up-down" size={14} className="absolute left-3 text-slate-400 pointer-events-none" />
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              aria-label="Urutkan Work Order"
-              className="pl-8 pr-3 sm:pr-4 py-1.5 sm:py-2.5 bg-white border border-slate-200 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 focus:outline-none focus:border-blue-500 cursor-pointer hover:bg-slate-50 transition-colors"
-            >
-              <option value="SCHEDULE_ASC">Jadwal Terdekat</option>
-              <option value="SCHEDULE_DESC">Jadwal Terjauh</option>
-              <option value="UNASSIGNED_FIRST">Belum Ditugaskan</option>
-              <option value="REG_ASC">Tgl Reg Terlama</option>
-              <option value="REG_DESC">Tgl Reg Terbaru</option>
-            </select>
-          </div>
         </div>
       </div>
 
@@ -745,7 +751,7 @@ export default function WorkOrderView({
                     </tr>
                   </thead>
                   <tbody className="[&>tr>td]:border-b [&>tr>td]:border-slate-100 [&>tr:last-child>td]:border-b-0">
-                    {filteredItems.map(({ item, statusStr, activeDispatch, isAssigned, techLabel, confirmed, scheduleTag, daysDiff, cleanNote }, idx) => {
+                    {filteredItems.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE).map(({ item, statusStr, activeDispatch, isAssigned, techLabel, confirmed, scheduleTag, daysDiff, cleanNote }, idx) => {
                       const statusColor = getStatusBadgeColor(statusStr);
                       const badgeProps = activeDispatch ? getWoDispatchBadgeProps(activeDispatch, item) : null;
                       const waUrl = buildCustomerWaLink(item, statusStr, currentUser, confirmed?.label || '');
@@ -1042,72 +1048,169 @@ export default function WorkOrderView({
                 </table>
               </div>
 
-              {/* MOBILE CARD LIST */}
-              <div className="md:hidden divide-y divide-slate-100">
-                {filteredItems.map(({ item, statusStr, activeDispatch, isAssigned, techLabel, confirmed, scheduleTag, cleanNote }) => {
+              {/* MOBILE CARD LIST (SELARAS DENGAN DATA PELANGGAN) */}
+              <div className="md:hidden flex flex-col gap-2 p-2 bg-slate-50">
+                {filteredItems.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE).map(({ item, statusStr, activeDispatch, isAssigned, techLabel, confirmed, scheduleTag, daysDiff, cleanNote, metaUser }, idx) => {
                   const statusColor = getStatusBadgeColor(statusStr);
                   const badgeProps = activeDispatch ? getWoDispatchBadgeProps(activeDispatch, item) : null;
+                  const waLink = buildCustomerWaLink(item.nomorHp);
+                  const covBadge = coverageStatusById.get(item.idPelanggan || idx);
+
+                  const isKendala = statusStr === 'KENDALA' || statusStr.includes('KENDALA');
+                  const isPending = statusStr === 'PENDING' || statusStr.includes('PENDING');
+                  const boxStyle = isKendala
+                    ? 'text-rose-900 bg-rose-50 border-rose-200'
+                    : isPending
+                      ? 'text-blue-900 bg-blue-50 border-blue-200'
+                      : 'text-amber-950 bg-amber-50 border-amber-200';
+                  const dividerStyle = isKendala
+                    ? 'border-rose-200/70 text-rose-700'
+                    : isPending
+                      ? 'border-blue-200/70 text-blue-700'
+                      : 'border-amber-200/70 text-amber-800';
+                  const iconColor = isKendala ? 'text-rose-600' : isPending ? 'text-blue-600' : 'text-amber-600';
+
                   return (
-                    <div key={item.idPelanggan} className="p-3.5 space-y-2">
+                    <div key={item.idPelanggan || idx} className="p-2.5 rounded-xl border border-slate-200/80 bg-white flex flex-col gap-2 shadow-2xs">
                       <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-mono font-bold text-xs text-slate-600">{item.idPelanggan}</span>
-                            <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase border ${statusColor}`}>
-                              {statusStr}
+                        <div className="min-w-0">
+                          <h4 className="text-xs font-black text-slate-800 truncate leading-tight">{item.namaPelanggan || 'Tanpa Nama'}</h4>
+                          <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                            <span className="text-[9px] font-mono font-bold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded leading-none">{item.idPelanggan || '-'}</span>
+                            <span className="text-[9px] uppercase font-bold text-slate-400 leading-none">{toProperCase(item.stasiun) || '-'}</span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0 justify-end">
+                          <span className={`px-2 py-0.5 rounded-full text-[8px] font-bold uppercase tracking-wider border ${statusColor}`}>
+                            {statusStr === 'READY TO DISMANTLE' ? 'DISMANTLE' : statusStr}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="text-[10px] text-slate-500 leading-snug line-clamp-2 break-words w-full" title={item.alamat}>
+                        {item.alamat || 'Alamat tidak tersedia'}
+                      </div>
+
+                      {/* STATUS & JADWAL BOX */}
+                      <div className={`flex flex-col gap-1 text-[9px] font-medium border p-2 rounded-md shadow-2xs ${boxStyle}`}>
+                        <div className="flex items-start justify-between gap-1.5">
+                          <div className="flex items-start gap-1.5 min-w-0 flex-1">
+                            <Icon name={isKendala ? 'alert-circle' : isPending ? 'hourglass' : 'clock'} size={10} className={`${iconColor} shrink-0 mt-0.5`} />
+                            <span className="flex-1 min-w-0 whitespace-normal leading-tight italic pr-1">
+                              {cleanNote || `Terkonfirmasi: ${confirmed.label}`}
                             </span>
                           </div>
-                          <div className="font-bold text-sm text-slate-900 mt-0.5">{item.namaPelanggan || '-'}</div>
+                          {scheduleTag === 'TODAY' ? (
+                            <span className="shrink-0 px-1.5 py-0.5 rounded text-[8px] font-bold bg-indigo-100 text-indigo-700 border border-indigo-200">
+                              Hari Ini
+                            </span>
+                          ) : scheduleTag === 'TOMORROW' ? (
+                            <span className="shrink-0 px-1.5 py-0.5 rounded text-[8px] font-bold bg-blue-100 text-blue-700 border border-blue-200">
+                              Besok
+                            </span>
+                          ) : scheduleTag === 'PAST' ? (
+                            <span className="shrink-0 px-1.5 py-0.5 rounded text-[8px] font-bold bg-rose-100 text-rose-700 border border-rose-200">
+                              {daysDiff ? `Lewat ${Math.abs(daysDiff)}h` : 'Lewat'}
+                            </span>
+                          ) : null}
                         </div>
-                        <span className="text-[11px] font-semibold text-slate-500">{toProperCase(item.stasiun) || '-'}</span>
+                        <div className={`flex items-center justify-between gap-2 pt-1 border-t text-[8.5px] font-medium not-italic ${dividerStyle}`}>
+                          <span className="flex items-center gap-1 truncate max-w-[140px]">
+                            <Icon name="user" size={9} className="shrink-0 opacity-80" />
+                            <span className="truncate">{isAssigned ? `WO: ${techLabel}` : (metaUser || 'Belum Ditugaskan')}</span>
+                          </span>
+                          <span className="flex items-center gap-1 shrink-0 font-bold text-emerald-700">
+                            <Icon name="calendar-check" size={9} className="text-emerald-600 shrink-0" />
+                            <span>{confirmed.label}</span>
+                          </span>
+                        </div>
                       </div>
 
-                      <p className="text-[11px] text-slate-500 line-clamp-2">{item.alamat || '-'}</p>
-
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200/80">
-                          <Icon name="check" size={10} className="text-emerald-600 shrink-0" />
-                          <span><strong className="font-bold">Terkonfirmasi:</strong> <span className="font-medium">{confirmed.label}</span></span>
-                        </span>
-                        {scheduleTag === 'TODAY' && (
-                          <span className="text-[10px] font-bold text-indigo-600">Hari Ini</span>
-                        )}
-                        {isAssigned && badgeProps ? (
-                          <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold border ${badgeProps.badgeClass}`}>
+                      {isAssigned && badgeProps && (
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className={`inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-md w-fit border ${badgeProps.badgeClass}`}>
                             WO: {techLabel}
                           </span>
-                        ) : (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200/80">
-                            Belum Ditugaskan
-                          </span>
-                        )}
-                      </div>
+                        </div>
+                      )}
 
-                      {cleanNote && <p className="text-[11px] text-slate-600">{cleanNote}</p>}
+                      {/* ACTION ROW (IDENTIK DENGAN DATA PELANGGAN) */}
+                      <div className="flex items-center justify-between pt-2 border-t border-slate-50">
+                        <div className="flex items-center gap-1.5">
+                          {waLink ? (
+                            <a href={waLink} target="_blank" rel="noreferrer" className="flex items-center text-[10px] text-emerald-600 font-semibold bg-emerald-50 px-1.5 py-1 rounded transition-colors hover:bg-emerald-100">
+                              <Icon name="phone" size={10} className="mr-1" /> WA
+                            </a>
+                          ) : (
+                            <span className="text-[10px] text-slate-400 bg-slate-50 px-1.5 py-1 rounded flex items-center"><Icon name="phone" size={10} className="mr-1" /> -</span>
+                          )}
 
-                      <div className="pt-1 flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setActionModal({
-                            isOpen: true,
-                            type: 'log',
-                            data: { ...item, activeWo: activeDispatch },
-                            initialTask: activeDispatch?.tipe ? String(activeDispatch.tipe).toLowerCase() : 'aktivasi'
-                          })}
-                          className={`flex-1 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1 cursor-pointer ${
-                            isAssigned ? 'bg-slate-100 text-slate-700' : 'bg-emerald-600 text-white'
-                          }`}
-                        >
-                          <Icon name="zap" size={12} />
-                          <span>{isAssigned ? 'Kelola WO' : 'Tugaskan WO'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setActionModal({ isOpen: true, type: 'edit', data: { ...item, activeWo: activeDispatch } })}
-                          className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-50 text-blue-600 cursor-pointer"
-                        >
-                          Edit
-                        </button>
+                          {item.latitude && item.longitude ? (
+                            <a href={`https://maps.google.com/?q=${item.latitude},${item.longitude}`} target="_blank" rel="noreferrer" className="flex items-center text-[10px] text-blue-600 font-semibold bg-blue-50 px-1.5 py-1 rounded transition-colors hover:bg-blue-100">
+                              <Icon name="map-pin" size={10} className="mr-1" /> Peta
+                            </a>
+                          ) : (
+                            <span className="text-[10px] text-slate-400 bg-slate-50 px-1.5 py-1 rounded flex items-center"><Icon name="map-pin" size={10} className="mr-1" /> -</span>
+                          )}
+
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedCustomerForCoverage(item)}
+                              className={`flex items-center text-[10px] font-semibold px-1.5 py-1 rounded transition-colors cursor-pointer ${
+                                item.latitude && item.longitude
+                                  ? 'text-blue-600 bg-blue-50 hover:bg-blue-100'
+                                  : 'text-slate-400 bg-slate-50 hover:bg-slate-100'
+                              }`}
+                              title={item.latitude && item.longitude ? 'Cek Coverage ODP Terdekat' : 'Koordinat belum diisi'}
+                            >
+                              <Icon name="radar" size={10} className="mr-1" /> Coverage
+                            </button>
+                            {covBadge && (
+                              <span
+                                className={`inline-flex items-center justify-center p-1 rounded border ${covBadge.bgClass} ${covBadge.colorClass}`}
+                                title={covBadge.title}
+                              >
+                                <Icon name={covBadge.icon} size={10} />
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setActionModal({ isOpen: true, type: 'detail', data: { ...item, activeWo: activeDispatch } })}
+                            className="p-1.5 bg-slate-100 text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors flex items-center justify-center cursor-pointer"
+                            title="Detail Profil"
+                          >
+                            <Icon name="eye" size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActionModal({ isOpen: true, type: 'edit', data: { ...item, activeWo: activeDispatch } })}
+                            className="p-1.5 bg-slate-100 text-slate-600 hover:text-amber-600 hover:bg-amber-50 rounded transition-colors flex items-center justify-center cursor-pointer"
+                            title="Edit Data"
+                          >
+                            <Icon name="edit" size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActionModal({
+                              isOpen: true,
+                              type: 'log',
+                              data: { ...item, activeWo: activeDispatch },
+                              initialTask: activeDispatch?.tipe ? String(activeDispatch.tipe).toLowerCase() : 'aktivasi'
+                            })}
+                            className={`p-1.5 rounded transition-colors flex items-center justify-center cursor-pointer ${
+                              isAssigned ? 'bg-slate-100 text-slate-700 hover:bg-slate-200' : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                            }`}
+                            title={isAssigned ? 'Kelola WO' : 'Tugaskan WO'}
+                          >
+                            <Icon name="zap" size={12} />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -1117,12 +1220,41 @@ export default function WorkOrderView({
           )}
         </div>
 
-        {/* FOOTER SUMMARY (SELARAS DENGAN DATA PELANGGAN) */}
-        <div className="px-4 py-2.5 border-t border-slate-100 bg-slate-50/40 flex items-center justify-between text-xs text-slate-500 shrink-0 tabular-nums">
-          <span>
-            Menampilkan <strong className="text-slate-700">{filteredItems.length}</strong> dari <strong className="text-slate-700">{stats.total}</strong> data Work Order terkonfirmasi
-          </span>
-        </div>
+        {/* FOOTER PAGINATION (SELARAS DENGAN DATA PELANGGAN) */}
+        {(() => {
+          const totalPages = Math.ceil(filteredItems.length / ITEMS_PER_PAGE);
+          const safePage = Math.min(currentPage, Math.max(1, totalPages));
+          const startIdx = (safePage - 1) * ITEMS_PER_PAGE;
+          const endIdx = startIdx + ITEMS_PER_PAGE;
+
+          return (
+            <div className="shrink-0 mt-auto px-3 sm:px-4 py-2.5 border-t border-slate-100 bg-slate-50 flex flex-wrap items-center justify-start gap-2 sm:gap-2.5 text-xs text-slate-500">
+              <div className="flex items-center gap-1.5 sm:order-2">
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                  disabled={safePage <= 1}
+                  className="px-3 sm:px-3.5 py-1.5 border border-slate-200 bg-white font-bold rounded-md hover:bg-slate-50 shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
+                >
+                  Prev
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+                  disabled={safePage >= totalPages || totalPages === 0}
+                  className="px-3 sm:px-3.5 py-1.5 border border-slate-200 bg-white font-bold rounded-md hover:bg-slate-50 shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
+                >
+                  Next
+                </button>
+              </div>
+              <span className="bg-white px-2.5 sm:px-3 py-1.5 rounded-md border border-slate-200 shadow-2xs text-slate-600 tabular-nums text-[11px] sm:text-xs sm:order-1">
+                <strong className="text-slate-800">{filteredItems.length > 0 ? startIdx + 1 : 0}-{Math.min(endIdx, filteredItems.length)}</strong> / <strong className="text-slate-800">{filteredItems.length.toLocaleString('id-ID')}</strong>
+                <span className="hidden sm:inline mx-2 text-slate-300">|</span>
+                <span className="hidden sm:inline">Hal <strong className="text-slate-800">{safePage}</strong> / {totalPages || 1}</span>
+              </span>
+            </div>
+          );
+        })()}
       </div>
 
       {/* MODAL PENUGASAN WO / EDIT PELANGGAN / DETAIL */}

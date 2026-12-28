@@ -3,6 +3,8 @@ import { toProperCase, getGlobalStatusStr } from '../utils';
 import { SUPABASE_URL, SUPABASE_KEY } from '../supabaseClient';
 import { logActivity } from '../services/activityLogService';
 import MasterKmlModal from './MasterKmlModal';
+import MobileBottomSheet from './MobileBottomSheet';
+import SearchableFilterDropdown from './SearchableFilterDropdown';
 
 import Icon from './Icon';
 
@@ -522,6 +524,8 @@ export default function CustomerMapView({ data, currentUser }) {
   const [folderSearchQuery, setFolderSearchQuery] = useState('');
 
   // State Filter
+  const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
+  const [openMapDropdown, setOpenMapDropdown] = useState('');
   const [filterStation, setFilterStation] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
   const [filterSales, setFilterSales] = useState('');
@@ -914,6 +918,13 @@ export default function CustomerMapView({ data, currentUser }) {
     if (clusterGroupRef.current) {
       mapInstance.current.removeLayer(clusterGroupRef.current);
       clusterGroupRef.current.clearLayers();
+    }
+
+    if (typeof window !== 'undefined' && window.innerWidth < 640) {
+      setIsMobileFilterOpen(false);
+      setTimeout(() => {
+        try { mapInstance.current?.invalidateSize(); } catch { }
+      }, 150);
     }
 
     const items = matchingData;
@@ -1421,23 +1432,38 @@ export default function CustomerMapView({ data, currentUser }) {
       `}</style>
 
       {/* PANEL KONTROL & FILTER ATAS */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 shrink-0 z-20">
+      <div className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 shrink-0 z-20">
         
         {/* Baris 1: Header & KPI Mini saat Data Dimuat */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-          <div>
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-                <Icon name="map-pin" size={16} />
+        <div className={`flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3 ${isLoaded && renderedCount > 0 ? 'pb-2.5 sm:pb-3 border-b border-slate-100' : 'sm:pb-3 sm:border-b sm:border-slate-100'}`}>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                  <Icon name="map-pin" size={16} />
+                </div>
+                <h2 className="text-sm sm:text-base font-bold text-slate-800 tracking-tight truncate">Visualisasi Sebaran Pelanggan</h2>
               </div>
-              <h2 className="text-sm sm:text-base font-bold text-slate-800 tracking-tight">Visualisasi Sebaran Pelanggan</h2>
+              <p className="hidden sm:block text-[11px] text-slate-400 mt-0.5 ml-9">Pilih kriteria filter di bawah lalu klik &quot;Tampilkan di Peta&quot; untuk memuat data secara presisi.</p>
             </div>
-            <p className="text-[11px] text-slate-400 mt-0.5 ml-9">Pilih kriteria filter di bawah lalu klik &quot;Tampilkan di Peta&quot; untuk memuat data secara presisi.</p>
+
+            <button
+              type="button"
+              onClick={() => setIsMobileFilterOpen(true)}
+              className={`sm:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors shrink-0 cursor-pointer ${
+                filterStation
+                  ? 'bg-blue-50 border-blue-200 text-blue-700'
+                  : 'bg-blue-600 border-blue-600 text-white shadow-xs'
+              }`}
+            >
+              <Icon name="sliders-horizontal" size={12} />
+              <span>{filterStation || 'Filter'}</span>
+            </button>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap justify-end">
+          <div className="hidden sm:flex items-center gap-2 flex-wrap justify-end">
             {isLoaded && renderedCount > 0 && (
-              <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 py-1.5 rounded-xl border border-slate-200 flex items-center gap-1.5">
+              <span className="col-span-2 sm:col-span-1 text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 py-1.5 rounded-xl border border-slate-200 flex items-center justify-center sm:justify-start gap-1.5">
                 <Icon name="users" size={12} className="text-slate-500" />
                 Tampil: <strong className="tabular-nums">{renderedCount.toLocaleString('id-ID')}</strong>
               </span>
@@ -1447,7 +1473,7 @@ export default function CustomerMapView({ data, currentUser }) {
               type="button"
               onClick={handleGenerateKmz}
               disabled={!filterStation || isGeneratingKmz}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 border ${
+              className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 border ${
                 !filterStation
                   ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
                   : isGeneratingKmz
@@ -1457,13 +1483,13 @@ export default function CustomerMapView({ data, currentUser }) {
               title={filterStation ? `Generate & unduh file KMZ stasiun ${filterStation}` : 'Pilih Stasiun terlebih dahulu untuk generate KMZ'}
             >
               <Icon name={isGeneratingKmz ? 'loader' : 'download'} size={14} className={isGeneratingKmz ? 'animate-spin' : ''} />
-              <span>{isGeneratingKmz ? 'Membuat KMZ...' : (filterStation ? `Generate KMZ (${filterStation})` : 'Generate KMZ')}</span>
+              <span className="truncate">{isGeneratingKmz ? 'Membuat KMZ...' : (filterStation ? `KMZ (${filterStation})` : 'Generate KMZ')}</span>
             </button>
 
             {/* Tombol Pop-up Master KML */}
             <button
               onClick={() => setShowMasterKmlModal(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl text-xs font-bold shadow-sm shadow-blue-500/20 active:scale-95 transition-all cursor-pointer shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl text-xs font-bold shadow-sm shadow-blue-500/20 active:scale-95 transition-all cursor-pointer shrink-0"
               title="Kelola data & update file Master KML / KMZ"
             >
               <Icon name="layers" size={14} />
@@ -1510,107 +1536,99 @@ export default function CustomerMapView({ data, currentUser }) {
 
         {/* Baris 1B: Ringkasan Status Data Tampil */}
         {isLoaded && renderedCount > 0 && (
-          <div className="flex items-center gap-2 flex-wrap py-2.5 border-b border-slate-100">
-            <span className="text-[10.5px] font-bold text-cyan-700 bg-cyan-50 px-2 py-1 rounded-lg border border-cyan-200 inline-flex items-center gap-1.5 tabular-nums">
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap py-2 sm:py-2.5 border-b border-slate-100">
+            <span className="shrink-0 whitespace-nowrap text-[10.5px] font-bold text-cyan-700 bg-cyan-50 px-2 py-1 rounded-lg border border-cyan-200 inline-flex items-center gap-1.5 tabular-nums">
               <img src={STATUS_ICONS.AKTIF.iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
               Aktif: {renderedStats.aktif.toLocaleString('id-ID')}
             </span>
-            <span className="text-[10.5px] font-bold text-red-700 bg-red-50 px-2 py-1 rounded-lg border border-red-200 inline-flex items-center gap-1.5 tabular-nums">
+            <span className="shrink-0 whitespace-nowrap text-[10.5px] font-bold text-red-700 bg-red-50 px-2 py-1 rounded-lg border border-red-200 inline-flex items-center gap-1.5 tabular-nums">
               <img src={STATUS_ICONS.KENDALA.iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
               Kendala: {renderedStats.kendala.toLocaleString('id-ID')}
             </span>
-            <span className="text-[10.5px] font-bold text-pink-700 bg-pink-50 px-2 py-1 rounded-lg border border-pink-200 inline-flex items-center gap-1.5 tabular-nums">
+            <span className="shrink-0 whitespace-nowrap text-[10.5px] font-bold text-pink-700 bg-pink-50 px-2 py-1 rounded-lg border border-pink-200 inline-flex items-center gap-1.5 tabular-nums">
               <img src={STATUS_ICONS.PENDING.iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
               Pending: {(renderedStats.pending || 0).toLocaleString('id-ID')}
             </span>
-            <span className="text-[10.5px] font-bold text-yellow-700 bg-yellow-50 px-2 py-1 rounded-lg border border-yellow-300 inline-flex items-center gap-1.5 tabular-nums">
+            <span className="shrink-0 whitespace-nowrap text-[10.5px] font-bold text-yellow-700 bg-yellow-50 px-2 py-1 rounded-lg border border-yellow-300 inline-flex items-center gap-1.5 tabular-nums">
               <img src={STATUS_ICONS.WAITING.iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
               Waiting: {renderedStats.waiting.toLocaleString('id-ID')}
             </span>
-            <span className="text-[10.5px] font-bold text-emerald-700 bg-emerald-50 px-2 py-1 rounded-lg border border-emerald-200 inline-flex items-center gap-1.5 tabular-nums">
+            <span className="shrink-0 whitespace-nowrap text-[10.5px] font-bold text-emerald-700 bg-emerald-50 px-2 py-1 rounded-lg border border-emerald-200 inline-flex items-center gap-1.5 tabular-nums">
               <img src={STATUS_ICONS.SUSPEND.iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
               IKR / Suspend: {renderedStats.suspend.toLocaleString('id-ID')}
             </span>
-            <span className="text-[10.5px] font-bold text-orange-700 bg-orange-50 px-2 py-1 rounded-lg border border-orange-200 inline-flex items-center gap-1.5 tabular-nums">
+            <span className="shrink-0 whitespace-nowrap text-[10.5px] font-bold text-orange-700 bg-orange-50 px-2 py-1 rounded-lg border border-orange-200 inline-flex items-center gap-1.5 tabular-nums">
               <img src={STATUS_ICONS['READY TO DISMANTLE'].iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
               Ready Dismantle: {(renderedStats.ready || 0).toLocaleString('id-ID')}
             </span>
-            <span className="text-[10.5px] font-bold text-slate-600 bg-slate-100 px-2 py-1 rounded-lg border border-slate-200 inline-flex items-center gap-1.5 tabular-nums">
+            <span className="shrink-0 whitespace-nowrap text-[10.5px] font-bold text-slate-600 bg-slate-100 px-2 py-1 rounded-lg border border-slate-200 inline-flex items-center gap-1.5 tabular-nums">
               <img src={STATUS_ICONS.DISMANTLED.iconUrl} className="w-3.5 h-3.5 object-contain" alt="" />
               Dismantled: {renderedStats.dismantle.toLocaleString('id-ID')}
             </span>
           </div>
         )}
 
-        {/* Baris 2: Kontrol Filter & Tombol Eksekusi */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 pt-3 items-center">
+        {/* Baris 2 & 3: Kontrol Filter (Desktop Inline, Mobile via Slide-Up Bottom Sheet) */}
+        {(() => {
+          const filterBody = (
+            <>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 pt-2.5 sm:pt-3 items-center">
+          {(openMapDropdown !== '') && (
+            <div className="fixed inset-0 z-[55]" onClick={() => setOpenMapDropdown('')} />
+          )}
           
-          {/* Dropdown Stasiun */}
-          <div className="relative">
-            <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
-              <Icon name="navigation" size={13} />
-            </div>
-            <select
+          {/* Dropdown Stasiun (Searchable) */}
+          <div className="relative z-[60]">
+            <SearchableFilterDropdown
               value={filterStation}
-              onChange={(e) => {
-                const val = e.target.value;
+              options={stationOptions.map(st => st.name)}
+              allLabel="-- Pilih Stasiun Dahulu --"
+              searchPlaceholder="Ketik nama stasiun..."
+              emptyMessage="Stasiun tidak ditemukan"
+              menuMaxHeightClass="max-h-80 sm:max-h-60"
+              isOpen={openMapDropdown === 'station'}
+              onOpen={() => setOpenMapDropdown('station')}
+              onClose={() => setOpenMapDropdown('')}
+              onSelect={(val) => {
                 setFilterStation(val);
-                setFilterSales(''); // Mengerucutkan: reset sales saat stasiun berubah
+                setFilterSales('');
                 if (!val) {
                   handleClearMap();
                 }
               }}
-              className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition-all cursor-pointer"
-            >
-              <option value="">-- Pilih Stasiun Dahulu --</option>
-              {stationOptions.map(st => (
-                <option key={st.name} value={st.name}>
-                  {st.name} ({st.count})
-                </option>
-              ))}
-            </select>
+            />
           </div>
 
-          {/* Dropdown Status */}
-          <div className="relative">
-            <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
-              <Icon name="activity" size={13} />
-            </div>
-            <select
+          {/* Dropdown Status (Searchable) */}
+          <div className="relative z-[59]">
+            <SearchableFilterDropdown
               value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value)}
-              className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition-all cursor-pointer"
-            >
-              <option value="">Semua Status</option>
-              <option value="AKTIF">Aktif</option>
-              <option value="KENDALA">Kendala</option>
-              <option value="PENDING">Pending</option>
-              <option value="WAITING">Waiting</option>
-              <option value="SUSPEND">Suspend</option>
-              <option value="READY TO DISMANTLE">Ready to Dismantle</option>
-              <option value="DISMANTLED">Dismantled</option>
-            </select>
+              options={['AKTIF', 'KENDALA', 'PENDING', 'WAITING', 'SUSPEND', 'READY TO DISMANTLE', 'DISMANTLED']}
+              allLabel="Semua Status"
+              searchPlaceholder="Ketik status..."
+              emptyMessage="Status tidak ditemukan"
+              menuMaxHeightClass="max-h-80 sm:max-h-60"
+              isOpen={openMapDropdown === 'status'}
+              onOpen={() => setOpenMapDropdown('status')}
+              onClose={() => setOpenMapDropdown('')}
+              onSelect={(val) => setFilterStatus(val)}
+            />
           </div>
 
-          {/* Dropdown Sales (Mengerucut berdasarkan Stasiun Terpilih) */}
-          <div className="relative">
-            <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
-              <Icon name="user" size={13} />
-            </div>
-            <select
+          {/* Dropdown Sales (Searchable & Mengerucut berdasarkan Stasiun Terpilih) */}
+          <div className="relative z-[58]">
+            <SearchableFilterDropdown
               value={filterSales}
-              onChange={(e) => setFilterSales(e.target.value)}
-              className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition-all cursor-pointer"
-            >
-              <option value="">
-                {filterStation ? `Semua Sales (${filterStation})` : 'Semua Sales'} ({salesOptions.reduce((a, c) => a + c.count, 0)})
-              </option>
-              {salesOptions.map(s => (
-                <option key={s.name} value={s.name}>
-                  {s.name} ({s.count})
-                </option>
-              ))}
-            </select>
+              options={salesOptions.map(s => s.name)}
+              allLabel={filterStation ? `Semua Sales (${filterStation})` : `Semua Sales (${salesOptions.reduce((a, c) => a + c.count, 0)})`}
+              searchPlaceholder="Ketik nama sales..."
+              emptyMessage="Sales tidak ditemukan"
+              menuMaxHeightClass="max-h-80 sm:max-h-60"
+              isOpen={openMapDropdown === 'sales'}
+              onOpen={() => setOpenMapDropdown('sales')}
+              onClose={() => setOpenMapDropdown('')}
+              onSelect={(val) => setFilterSales(val)}
+            />
           </div>
 
           {/* Pencarian ID / Nama / Alamat */}
@@ -1623,12 +1641,12 @@ export default function CustomerMapView({ data, currentUser }) {
               placeholder="Cari ID / Nama..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 placeholder-slate-400 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition-all"
+              className="w-full pl-8 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 placeholder-slate-400 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition-all"
             />
           </div>
 
           {/* Tombol Aksi: Tampilkan di Peta & Bersihkan */}
-          <div className="flex items-center gap-2 lg:col-span-2">
+          <div className="col-span-1 sm:col-span-2 lg:col-span-2 flex items-center gap-2">
             {!filterStation ? (
               <button
                 type="button"
@@ -1735,6 +1753,71 @@ export default function CustomerMapView({ data, currentUser }) {
             )}
           </div>
         </div>
+            </>
+          );
+
+          return (
+            <>
+              <div className="hidden sm:block">
+                {filterBody}
+              </div>
+
+              <MobileBottomSheet
+                isOpen={isMobileFilterOpen}
+                onClose={() => setIsMobileFilterOpen(false)}
+                borderClass="border-slate-200"
+              >
+                <div className="p-4 pb-28 flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-3">
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                    <div className="flex items-center gap-2">
+                      <Icon name="sliders-horizontal" size={16} className="text-blue-600" />
+                      <h3 className="text-sm font-bold text-slate-800">Filter &amp; Layer Peta</h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsMobileFilterOpen(false)}
+                      className="p-1.5 rounded-lg bg-slate-100 text-slate-500 hover:bg-slate-200"
+                    >
+                      <Icon name="x" size={15} />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={handleGenerateKmz}
+                      disabled={!filterStation || isGeneratingKmz}
+                      className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all border ${
+                        !filterStation
+                          ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                          : isGeneratingKmz
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200 cursor-wait'
+                            : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 shadow-sm active:scale-95 cursor-pointer'
+                      }`}
+                    >
+                      <Icon name={isGeneratingKmz ? 'loader' : 'download'} size={14} className={isGeneratingKmz ? 'animate-spin' : ''} />
+                      <span className="truncate">{isGeneratingKmz ? 'Membuat...' : (filterStation ? `KMZ (${filterStation})` : 'Generate KMZ')}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsMobileFilterOpen(false);
+                        setShowMasterKmlModal(true);
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl text-xs font-bold shadow-sm active:scale-95 transition-all cursor-pointer"
+                    >
+                      <Icon name="layers" size={14} />
+                      <span>Master KML</span>
+                    </button>
+                  </div>
+
+                  {filterBody}
+                </div>
+              </MobileBottomSheet>
+            </>
+          );
+        })()}
 
       </div>
 
@@ -1968,10 +2051,10 @@ export default function CustomerMapView({ data, currentUser }) {
 
         {/* OVERLAY EMPTY STATE (KETIKA BELUM ADA DATA DITAMPILKAN & TIDAK ADA KML AKTIF) */}
         {!isLoaded && !activeKmlInfo && (
-          <div className="absolute inset-0 z-[400] pointer-events-none flex items-center justify-center p-4">
-            <div className="bg-white border border-slate-200 shadow-xl rounded-2xl p-6 max-w-md text-center pointer-events-auto animate-fade">
-              <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 mx-auto flex items-center justify-center mb-3">
-                <Icon name="map-pin" size={24} />
+          <div className="absolute inset-0 z-[400] pointer-events-none flex items-center justify-center p-3 sm:p-4">
+            <div className="bg-white border border-slate-200 shadow-xl rounded-2xl p-4 sm:p-6 max-w-[300px] sm:max-w-md text-center pointer-events-auto animate-fade">
+              <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-blue-50 text-blue-600 mx-auto flex items-center justify-center mb-2.5 sm:mb-3">
+                <Icon name="map-pin" size={20} />
               </div>
               <h3 className="font-bold text-slate-800 text-sm sm:text-base mb-1">
                 {!filterStation ? 'Pilih Stasiun untuk Memulai' : 'Peta Pelanggan Siap Dimuat'}
@@ -1998,10 +2081,14 @@ export default function CustomerMapView({ data, currentUser }) {
                   <span>Tampilkan di Peta ({matchingData.length.toLocaleString('id-ID')} Pelanggan)</span>
                 </button>
               ) : (
-                <div className="inline-flex items-center gap-2 px-3.5 py-2 bg-slate-50 border border-slate-200 text-slate-600 rounded-xl text-xs font-medium">
-                  <Icon name="navigation" size={13} className="text-blue-500" />
-                  <span>Pilih Stasiun pada filter di atas untuk memuat peta</span>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsMobileFilterOpen(true)}
+                  className="inline-flex items-center gap-2 px-3.5 py-2 bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                >
+                  <Icon name="sliders-horizontal" size={13} className="text-blue-600" />
+                  <span>Pilih Stasiun untuk Memuat Peta</span>
+                </button>
               )}
             </div>
           </div>

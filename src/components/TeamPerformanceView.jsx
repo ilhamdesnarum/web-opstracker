@@ -6,6 +6,7 @@ import { supabase } from '../supabaseClient';
 import { toProperCase, standardizeDate } from '../utils';
 
 import Icon from './Icon';
+import MobileBottomSheet from './MobileBottomSheet';
 import PantauTimModal from './PantauTimModal';
 import ManagePetugasModal from './ManagePetugasModal';
 import { logActivity } from '../services/activityLogService';
@@ -1987,7 +1988,108 @@ export default function TeamPerformanceView({
           </div>
         </div>
 
-        <div className="overflow-x-auto custom-scrollbar flex-1 flex flex-col">
+        {/* Mobile Card List (< sm) */}
+        <div className="sm:hidden p-2.5 space-y-2 bg-slate-50/40">
+          {rows.map((tm, rIdx) => {
+            const m = teamMetricsMap[tm.id] || { totalWO: 0, aktivasi: 0, visit: 0, dismantle: 0, pending: 0, kendala: 0, outstanding: 0, prodVal: 0, prodStr: '-' };
+            const memberText = (tm.anggota || []).map(a => (a.nama || '').trim() || getMemberUsername(a)).filter(Boolean).join(' - ');
+
+            return (
+              <div key={tm.id || rIdx} className="bg-white rounded-xl border border-slate-200/80 p-2.5 shadow-2xs space-y-1.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[11px] font-extrabold text-slate-900">{tm.resolvedStasiun}</span>
+                      <span className="text-slate-300">·</span>
+                      <span className="text-[11px] font-bold text-slate-700 uppercase">{tm.nama}</span>
+                      {hasMultipleTLs && (
+                        <span className="text-[10px] text-slate-500 font-medium">
+                          (TL: <strong className="text-slate-700">{tm.resolvedTL || '-'}</strong>)
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[10.5px] text-slate-500 leading-snug mt-0.5 break-words">
+                      {memberText || '-'}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {m.totalWO > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setDetailModal({ isOpen: true, teamData: { ...tm, ...m, stasiun: tm.resolvedStasiun, teamLeader: tm.resolvedTL || '-', sektor: cardSektor }, activeTab: 'semua' })}
+                        className="inline-flex items-center px-2 py-1 rounded-full bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200/80 font-bold text-[10px] leading-none tabular-nums cursor-pointer"
+                      >
+                        WO: {m.totalWO}
+                      </button>
+                    ) : (
+                      <span className="inline-flex items-center px-2 py-1 rounded-full bg-slate-50 text-slate-400 border border-slate-200/70 font-semibold text-[10px] leading-none tabular-nums">
+                        WO: 0
+                      </span>
+                    )}
+                    {m.totalWO > 0 && (
+                      <span className={`inline-flex items-center px-2 py-1 rounded-full font-bold text-[10px] leading-none border tabular-nums ${getProdBadgeClass(m.prodVal, true)}`}>
+                        {m.prodStr}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Mini Grid 6 Metrik (Tanpa Scroll Horizontal) */}
+                <div className="grid grid-cols-6 gap-1 pt-1.5 border-t border-slate-100 text-center tabular-nums">
+                  <div className="bg-slate-50/80 rounded-md py-1">
+                    <div className="text-[8.5px] font-bold text-slate-400 uppercase">Akt</div>
+                    <div className={`text-[11px] font-bold ${m.aktivasi > 0 ? 'text-emerald-600' : 'text-slate-300'}`}>{m.aktivasi > 0 ? m.aktivasi : '-'}</div>
+                  </div>
+                  <div className="bg-slate-50/80 rounded-md py-1">
+                    <div className="text-[8.5px] font-bold text-slate-400 uppercase">Vis</div>
+                    <div className={`text-[11px] font-bold ${m.visit > 0 ? 'text-indigo-600' : 'text-slate-300'}`}>{m.visit > 0 ? m.visit : '-'}</div>
+                  </div>
+                  <div className="bg-slate-50/80 rounded-md py-1">
+                    <div className="text-[8.5px] font-bold text-slate-400 uppercase">Dis</div>
+                    <div className={`text-[11px] font-bold ${m.dismantle > 0 ? 'text-rose-600' : 'text-slate-300'}`}>{m.dismantle > 0 ? m.dismantle : '-'}</div>
+                  </div>
+                  <div className="bg-slate-50/80 rounded-md py-1">
+                    <div className="text-[8.5px] font-bold text-slate-400 uppercase">Pnd</div>
+                    <div className={`text-[11px] font-bold ${m.pending > 0 ? 'text-amber-700' : 'text-slate-300'}`}>{m.pending > 0 ? m.pending : '-'}</div>
+                  </div>
+                  <div className="bg-slate-50/80 rounded-md py-1">
+                    <div className="text-[8.5px] font-bold text-slate-400 uppercase">Kdl</div>
+                    <div className={`text-[11px] font-bold ${m.kendala > 0 ? 'text-rose-700' : 'text-slate-300'}`}>{m.kendala > 0 ? m.kendala : '-'}</div>
+                  </div>
+                  <div className="bg-slate-50/80 rounded-md py-1">
+                    <div className="text-[8.5px] font-bold text-slate-400 uppercase">Out</div>
+                    <div className={`text-[11px] font-bold ${m.outstanding > 0 ? 'text-slate-700' : 'text-slate-300'}`}>{m.outstanding > 0 ? m.outstanding : '-'}</div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+
+          {/* Subtotal Ringkas Mobile */}
+          <div className={`rounded-xl px-3 py-2.5 space-y-1.5 text-[10.5px] font-bold tabular-nums border border-slate-200/70 ${footerBg}`}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="uppercase tracking-tight font-extrabold text-slate-800 whitespace-nowrap">
+                Subtotal {trackLabel}
+              </span>
+              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold leading-none border ${getProdBadgeClass(subAvgProd, subWO > 0)}`}>
+                Prod {subProdStr}
+              </span>
+            </div>
+            <div className="flex items-center gap-2.5 flex-wrap pt-1.5 border-t border-slate-200/60 text-[10.5px]">
+              <span className="text-blue-700">WO: <strong>{subWO}</strong></span>
+              {subAkt > 0 && <span className="text-emerald-700">Akt: <strong>{subAkt}</strong></span>}
+              {subVis > 0 && <span className="text-indigo-700">Vis: <strong>{subVis}</strong></span>}
+              {subDis > 0 && <span className="text-rose-700">Dis: <strong>{subDis}</strong></span>}
+              {subPnd > 0 && <span className="text-amber-700">Pnd: <strong>{subPnd}</strong></span>}
+              {subKdl > 0 && <span className="text-rose-700">Kdl: <strong>{subKdl}</strong></span>}
+              {subOut > 0 && <span className="text-slate-700">Out: <strong>{subOut}</strong></span>}
+            </div>
+          </div>
+        </div>
+
+        {/* Desktop Table (>= sm) */}
+        <div className="hidden sm:flex overflow-x-auto custom-scrollbar flex-1 flex-col">
           <table className="w-full h-full text-left border-collapse text-xs font-sans">
             <thead className="sticky top-0 z-10 select-none bg-slate-50/80 text-slate-500 font-semibold text-[10.5px] uppercase tracking-wider border-b border-slate-200/80">
               <tr>
@@ -2653,7 +2755,7 @@ export default function TeamPerformanceView({
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
               Rekapitulasi harian tugas &amp; produktivitas teknisi per stasiun secara real-time
             </p>
           </div>
@@ -2661,25 +2763,25 @@ export default function TeamPerformanceView({
 
         {/* Action Buttons - Khusus Role Admin */}
         {isAdmin && (
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="grid grid-cols-3 sm:flex sm:items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
             {/* Tombol Pantau Tim - Khusus Role Admin */}
             <button
               onClick={() => setIsPantauTimOpen(true)}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
+              className="flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-[11px] sm:text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
               title="Pantau Lokasi Live & Baterai Teknisi di Peta"
             >
-              <Icon name="map-pin" size={14} />
+              <Icon name="map-pin" size={13} />
               <span>Pantau Tim</span>
             </button>
 
             {/* Tombol Kelola Petugas - Khusus Role Admin */}
             <button
               onClick={() => setIsManagePetugasOpen(true)}
-              className="relative flex items-center gap-1.5 px-3.5 py-2 bg-slate-700 hover:bg-slate-800 active:scale-95 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
+              className="relative flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-2 bg-slate-700 hover:bg-slate-800 active:scale-95 text-white text-[11px] sm:text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
               title={pendingPetugasCount > 0 ? `Kelola Master Data Petugas (${pendingPetugasCount} registrasi baru menunggu persetujuan)` : 'Kelola Master Data Petugas & Akun IKR'}
             >
-              <Icon name="user-check" size={14} />
-              <span>Kelola Petugas</span>
+              <Icon name="user-check" size={13} />
+              <span>Petugas</span>
               {pendingPetugasCount > 0 && (
                 <span className="ml-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold leading-none tabular-nums shadow-2xs">
                   <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
@@ -2691,10 +2793,10 @@ export default function TeamPerformanceView({
             {/* Tombol Kelola Tim - Khusus Role Admin */}
             <button
               onClick={handleOpenManageModal}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
+              className="flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-2 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-[11px] sm:text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
               title="Kelola Team Leader & Plotting Tim"
             >
-              <Icon name="users" size={14} />
+              <Icon name="users" size={13} />
               <span>Kelola Tim</span>
             </button>
           </div>
@@ -2765,8 +2867,8 @@ export default function TeamPerformanceView({
                           </span>
                         </>
                       )}
-                      <span className="text-slate-300 text-xs leading-none shrink-0" aria-hidden="true">•</span>
-                      <span className="text-[11px] font-medium text-slate-600 tabular-nums leading-none shrink-0">
+                      <span className="hidden sm:inline text-slate-300 text-xs leading-none shrink-0" aria-hidden="true">•</span>
+                      <span className="w-full sm:w-auto text-[11px] font-medium text-slate-600 tabular-nums leading-none shrink-0">
                         {group.uniqueTLCount} TL · {group.totalStations} Stasiun · {group.totalTeams} Tim
                       </span>
                     </div>
@@ -2864,7 +2966,7 @@ export default function TeamPerformanceView({
             </div>
           </div>
         ) : (
-          <div className="bg-white rounded-2xl p-3 sm:px-5 border border-slate-200/80 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="bg-white rounded-2xl p-3 sm:px-5 border border-slate-200/80 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-3 shrink-0">
             <div>
               <div className="text-xs font-bold text-slate-900 uppercase tracking-tight">
                 Total Keseluruhan ({totalUniqueStationCount} Stasiun • {totalTeamLeadersCount} Team Leader)
@@ -2874,7 +2976,44 @@ export default function TeamPerformanceView({
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5 sm:gap-4 flex-wrap tabular-nums">
+            {/* Mobile Grid 4x2 (< sm) */}
+            <div className="sm:hidden grid grid-cols-4 gap-1.5 pt-2 border-t border-slate-100 text-center tabular-nums">
+              <div className="bg-blue-50/70 border border-blue-200/60 rounded-lg py-1.5 px-1">
+                <div className="text-[9px] font-bold text-blue-600 uppercase">Total WO</div>
+                <div className="text-xs font-extrabold text-blue-800 mt-0.5">{grandTotal.wo}</div>
+              </div>
+              <div className="bg-emerald-50/70 border border-emerald-200/60 rounded-lg py-1.5 px-1">
+                <div className="text-[9px] font-bold text-emerald-600 uppercase">Aktivasi</div>
+                <div className="text-xs font-extrabold text-emerald-800 mt-0.5">{grandTotal.akt}</div>
+              </div>
+              <div className="bg-indigo-50/70 border border-indigo-200/60 rounded-lg py-1.5 px-1">
+                <div className="text-[9px] font-bold text-indigo-600 uppercase">Visit</div>
+                <div className="text-xs font-extrabold text-indigo-800 mt-0.5">{grandTotal.vis}</div>
+              </div>
+              <div className="bg-rose-50/70 border border-rose-200/60 rounded-lg py-1.5 px-1">
+                <div className="text-[9px] font-bold text-rose-600 uppercase">Dismantle</div>
+                <div className="text-xs font-extrabold text-rose-800 mt-0.5">{grandTotal.dis}</div>
+              </div>
+              <div className="bg-amber-50/70 border border-amber-200/60 rounded-lg py-1.5 px-1">
+                <div className="text-[9px] font-bold text-amber-700 uppercase">Pending</div>
+                <div className="text-xs font-extrabold text-amber-800 mt-0.5">{grandTotal.pnd}</div>
+              </div>
+              <div className="bg-rose-50/70 border border-rose-200/60 rounded-lg py-1.5 px-1">
+                <div className="text-[9px] font-bold text-rose-600 uppercase">Kendala</div>
+                <div className="text-xs font-extrabold text-rose-800 mt-0.5">{grandTotal.kdl || 0}</div>
+              </div>
+              <div className="bg-slate-100/80 border border-slate-200/80 rounded-lg py-1.5 px-1">
+                <div className="text-[9px] font-bold text-slate-500 uppercase">Outstand.</div>
+                <div className="text-xs font-extrabold text-slate-800 mt-0.5">{grandTotal.out}</div>
+              </div>
+              <div className="bg-emerald-50 border border-emerald-200 rounded-lg py-1.5 px-1">
+                <div className="text-[9px] font-bold text-emerald-700 uppercase">Perf.</div>
+                <div className="text-xs font-black text-emerald-800 mt-0.5">{grandTotal.prodStr}</div>
+              </div>
+            </div>
+
+            {/* Desktop Row (>= sm) */}
+            <div className="hidden sm:flex items-center gap-2.5 sm:gap-4 flex-wrap tabular-nums">
               <div className="flex items-center gap-1.5 text-xs">
                 <span className="text-slate-600 font-semibold text-[11px]">Total WO:</span>
                 <span className="font-bold text-blue-700 px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200/70 text-xs leading-none">{grandTotal.wo}</span>
@@ -2916,88 +3055,88 @@ export default function TeamPerformanceView({
       </div>
 
       {/* MODAL RINCIAN TIKET / TUGAS HARI INI */}
-      {detailModal.isOpen && detailModal.teamData && ReactDOM.createPortal(
-        <div
-          className="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-5 bg-slate-950/75 animate-in fade-in"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setDetailModal({ isOpen: false, teamData: null, activeTab: 'semua' });
-            }
-          }}
-        >
-          <div className="bg-white rounded-2xl w-full max-w-2xl h-[560px] max-h-[88vh] border border-slate-200 shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95">
+      <MobileBottomSheet
+        isOpen={detailModal.isOpen && !!detailModal.teamData}
+        onClose={() => setDetailModal({ isOpen: false, teamData: null, activeTab: 'semua' })}
+        maxWidthClass="max-w-2xl"
+        desktopMaxHeightClass="sm:h-[560px] sm:max-h-[88vh]"
+        borderClass="border border-slate-200"
+        zIndexClass="z-[10000]"
+      >
+        {detailModal.teamData && (
+          <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
 
             {/* Modal Header */}
-            <div className="p-4 sm:p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50 shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold">
-                  <Icon name="list-checks" size={20} />
+            <div className="px-4 py-3 sm:p-5 border-b border-slate-200 flex items-center justify-between gap-2 bg-slate-50 shrink-0">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold shrink-0">
+                  <Icon name="list-checks" size={18} />
                 </div>
-                <div>
-                  <h3 className="font-extrabold text-slate-900 text-sm sm:text-base">
+                <div className="min-w-0 flex-1">
+                  <h3 className="font-extrabold text-slate-900 text-sm sm:text-base truncate">
                     Rincian Tugas: {detailModal.teamData.nama}
                   </h3>
-                  <p className="text-xs text-slate-500 font-medium">
+                  <p className="text-[11px] sm:text-xs text-slate-500 font-medium truncate">
                     TL: {detailModal.teamData.teamLeader || '-'}{detailModal.teamData.sektor ? ` • Sektor ${detailModal.teamData.sektor}` : ''} • Stasiun {detailModal.teamData.stasiun} • {formattedSelectedDate}
                   </p>
                 </div>
               </div>
               <button
                 onClick={() => setDetailModal({ isOpen: false, teamData: null, activeTab: 'semua' })}
-                className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-200 rounded-lg cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-200 rounded-lg cursor-pointer shrink-0"
               >
                 <Icon name="x" size={18} />
               </button>
             </div>
 
             {/* Modal Tabs Ringkasan */}
-            <div className="p-3 bg-white border-b border-slate-100 flex items-center gap-1.5 overflow-x-auto text-xs shrink-0 custom-scrollbar">
+            <div className="px-3 py-2.5 sm:p-3 bg-white border-b border-slate-100 flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap text-[11px] sm:text-xs shrink-0">
               <button
                 onClick={() => setDetailModal(prev => ({ ...prev, activeTab: 'semua' }))}
-                className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${detailModal.activeTab === 'semua' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+                className={`px-2.5 sm:px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer shrink-0 whitespace-nowrap ${detailModal.activeTab === 'semua' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
               >
                 Semua ({detailModal.teamData.totalWO || 0})
               </button>
               <button
                 onClick={() => setDetailModal(prev => ({ ...prev, activeTab: 'aktivasi' }))}
-                className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${detailModal.activeTab === 'aktivasi' ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+                className={`px-2.5 sm:px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer shrink-0 whitespace-nowrap ${detailModal.activeTab === 'aktivasi' ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
               >
                 Aktivasi ({detailModal.teamData.aktivasi || 0})
               </button>
               <button
                 onClick={() => setDetailModal(prev => ({ ...prev, activeTab: 'visit' }))}
-                className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${detailModal.activeTab === 'visit' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+                className={`px-2.5 sm:px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer shrink-0 whitespace-nowrap ${detailModal.activeTab === 'visit' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
               >
                 Visit ({detailModal.teamData.visit || 0})
               </button>
               <button
                 onClick={() => setDetailModal(prev => ({ ...prev, activeTab: 'dismantle' }))}
-                className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${detailModal.activeTab === 'dismantle' ? 'bg-rose-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+                className={`px-2.5 sm:px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer shrink-0 whitespace-nowrap ${detailModal.activeTab === 'dismantle' ? 'bg-rose-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
               >
                 Dismantle ({detailModal.teamData.dismantle || 0})
               </button>
               <button
                 onClick={() => setDetailModal(prev => ({ ...prev, activeTab: 'pending' }))}
-                className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${detailModal.activeTab === 'pending' ? 'bg-amber-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+                className={`px-2.5 sm:px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer shrink-0 whitespace-nowrap ${detailModal.activeTab === 'pending' ? 'bg-amber-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
               >
                 Pending ({detailModal.teamData.pending || 0})
               </button>
               <button
                 onClick={() => setDetailModal(prev => ({ ...prev, activeTab: 'kendala' }))}
-                className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${detailModal.activeTab === 'kendala' ? 'bg-rose-700 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+                className={`px-2.5 sm:px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer shrink-0 whitespace-nowrap ${detailModal.activeTab === 'kendala' ? 'bg-rose-700 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
               >
                 Kendala ({detailModal.teamData.kendala || 0})
               </button>
               <button
                 onClick={() => setDetailModal(prev => ({ ...prev, activeTab: 'outstanding' }))}
-                className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${detailModal.activeTab === 'outstanding' ? 'bg-slate-700 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+                className={`px-2.5 sm:px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer shrink-0 whitespace-nowrap ${detailModal.activeTab === 'outstanding' ? 'bg-slate-700 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
               >
                 Proses ({detailModal.teamData.outstanding || 0})
               </button>
             </div>
 
             {/* List Tugas */}
-            <div className="p-4 overflow-y-auto overscroll-contain flex-1 space-y-2.5 custom-scrollbar flex flex-col min-h-0 bg-slate-50/40">
+            <div className="p-3 sm:p-4 overflow-y-auto overscroll-contain flex-1 space-y-2.5 custom-scrollbar flex flex-col min-h-0 bg-slate-50/40">
               {(() => {
                 const rec = detailModal.teamData.records || {};
                 let items = [];
@@ -3062,9 +3201,9 @@ export default function TeamPerformanceView({
                       </div>
 
                       {/* Baris Tengah: Metadata Key-Value Sejajar */}
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-[11px]">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-[11px]">
                         <div className="min-w-0">
-                          <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                          <span className="block text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                             Stasiun
                           </span>
                           <span className="font-semibold text-slate-800 break-words">
@@ -3072,18 +3211,8 @@ export default function TeamPerformanceView({
                           </span>
                         </div>
 
-                        <div className="min-w-0">
-                          <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                            ODP
-                          </span>
-                          <span className={`font-semibold break-all ${it.odp && it.odp !== '-' ? 'text-slate-800' : 'text-slate-400'}`}>
-                            {it.odp && it.odp !== '-' ? it.odp : '-'}
-                            {it.portOdp && it.portOdp !== '-' ? ` (Port ${it.portOdp})` : ''}
-                          </span>
-                        </div>
-
-                        <div className="min-w-0">
-                          <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        <div className="min-w-0 sm:order-3">
+                          <span className="block text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                             SN ONT
                           </span>
                           {it.snOnt && it.snOnt !== '-' ? (
@@ -3103,6 +3232,16 @@ export default function TeamPerformanceView({
                             <span className="font-mono text-slate-400">-</span>
                           )}
                         </div>
+
+                        <div className="col-span-2 sm:col-span-1 sm:order-2 min-w-0">
+                          <span className="block text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                            ODP
+                          </span>
+                          <span className={`font-semibold break-all ${it.odp && it.odp !== '-' ? 'text-slate-800' : 'text-slate-400'}`}>
+                            {it.odp && it.odp !== '-' ? it.odp : '-'}
+                            {it.portOdp && it.portOdp !== '-' ? ` (Port ${it.portOdp})` : ''}
+                          </span>
+                        </div>
                       </div>
 
                       {/* Baris Bawah: Keterangan / Alasan Penuh Tanpa Truncate */}
@@ -3121,47 +3260,46 @@ export default function TeamPerformanceView({
             <div className="p-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end shrink-0">
               <button
                 onClick={() => setDetailModal({ isOpen: false, teamData: null, activeTab: 'semua' })}
-                className="px-5 py-2 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-slate-800 cursor-pointer transition-colors shadow-2xs"
+                className="w-full sm:w-auto px-5 py-2.5 sm:py-2 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-slate-800 cursor-pointer transition-colors shadow-2xs"
               >
                 Tutup
               </button>
             </div>
 
           </div>
-        </div>,
-        document.body
-      )}
+        )}
+      </MobileBottomSheet>
 
       {/* MODAL KELOLA PLOTTING TIM & TEAM LEADER - Khusus Role Admin */}
-      {isAdmin && isManageModalOpen && ReactDOM.createPortal(
-        <div
-          className="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-5 bg-slate-950/75 animate-in fade-in"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setIsManageModalOpen(false);
-            }
-          }}
-        >
-          <div className="bg-white rounded-2xl w-full max-w-4xl h-[680px] max-h-[90vh] border border-slate-200 shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95">
+      <MobileBottomSheet
+        isOpen={isAdmin && isManageModalOpen}
+        onClose={() => setIsManageModalOpen(false)}
+        maxWidthClass="max-w-4xl"
+        desktopMaxHeightClass="sm:h-[680px] sm:max-h-[90vh]"
+        borderClass="border border-slate-200"
+        zIndexClass="z-[10000]"
+      >
+        {isAdmin && isManageModalOpen && (
+          <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
 
             {/* Modal Header */}
-            <div className="p-4 sm:p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50 shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold shadow-sm">
-                  <Icon name="users" size={20} />
+            <div className="px-4 py-3 sm:p-5 border-b border-slate-200 flex items-center justify-between gap-2 bg-slate-50 shrink-0">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold shadow-sm shrink-0">
+                  <Icon name="users" size={18} />
                 </div>
-                <div>
-                  <h3 className="font-extrabold text-slate-900 text-sm sm:text-base">
-                    Kelola Plotting Tim & Team Leader
+                <div className="min-w-0 flex-1">
+                  <h3 className="font-extrabold text-slate-900 text-sm sm:text-base truncate">
+                    Kelola Plotting Tim &amp; Team Leader
                   </h3>
-                  <p className="text-xs text-slate-500 font-medium">
+                  <p className="hidden sm:block text-xs text-slate-500 font-medium truncate">
                     Atur wilayah sektor, SPV Site, TL Provisioning &amp; TL Assurance, stasiun, dan komposisi tim teknisi
                   </p>
                 </div>
               </div>
               <button
                 onClick={() => setIsManageModalOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-200 rounded-lg cursor-pointer transition-colors"
+                className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-200 rounded-lg cursor-pointer transition-colors shrink-0"
               >
                 <Icon name="x" size={18} />
               </button>
@@ -3185,11 +3323,52 @@ export default function TeamPerformanceView({
               ))}
             </datalist>
 
-            {/* Modal Body: 2 Kolom (Sidebar Stasiun di Kiri, Editor Tim di Kanan) */}
+            {/* Modal Body: 2 Kolom (Mobile Pill Selector + Editor, Desktop Sidebar + Editor) */}
             <div className="flex-1 flex flex-col md:flex-row overflow-hidden min-h-0">
 
-              {/* SIDEBAR PILIH STASIUN */}
-              <div className="w-full md:w-60 bg-slate-50 border-r border-slate-200 flex flex-col shrink-0">
+              {/* MOBILE: SELECTOR WILAYAH TL HORIZONTAL (< md) */}
+              <div className="md:hidden bg-slate-50 border-b border-slate-200 px-3 py-2.5 space-y-2 shrink-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider truncate">
+                    Wilayah TL ({draftClusters.length}) • {draftClusters.reduce((acc, c) => acc + (getStationList(c).length || 1), 0)} Stasiun
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleAddStation}
+                    className="flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:text-blue-700 cursor-pointer shrink-0"
+                  >
+                    <Icon name="plus" size={12} />
+                    <span>Tambah</span>
+                  </button>
+                </div>
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  {draftClusters.map((st, sIdx) => {
+                    const isActive = sIdx === activeStationIdx;
+                    return (
+                      <button
+                        key={sIdx}
+                        type="button"
+                        onClick={() => setActiveStationIdx(sIdx)}
+                        className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap shrink-0 border transition-colors cursor-pointer flex items-center gap-1.5 ${
+                          isActive
+                            ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                            : 'bg-white text-slate-700 border-slate-200/80 hover:border-slate-300'
+                        }`}
+                      >
+                        <span>{st.stasiun || `Stasiun ${sIdx + 1}`}</span>
+                        <span className={`text-[9.5px] px-1.5 py-0 rounded-full tabular-nums ${
+                          isActive ? 'bg-blue-500 text-white' : 'bg-slate-100 text-slate-500'
+                        }`}>
+                          {(st.teams || []).length}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* DESKTOP SIDEBAR PILIH STASIUN (>= md) */}
+              <div className="hidden md:flex w-60 bg-slate-50 border-r border-slate-200 flex-col shrink-0">
                 <div className="p-3 border-b border-slate-200/80 flex items-center justify-between gap-2">
                   <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider truncate">
                     Wilayah TL ({draftClusters.length}) • {draftClusters.reduce((acc, c) => acc + (getStationList(c).length || 1), 0)} Stasiun
@@ -3685,9 +3864,8 @@ export default function TeamPerformanceView({
             </div>
 
           </div>
-        </div>,
-        document.body
-      )}
+        )}
+      </MobileBottomSheet>
 
       {/* TOAST NOTIFIKASI SELALU DI LAPISAN PALING ATAS (DI DEPAN MODAL & EFEK BLUR) */}
       {toast.show && ReactDOM.createPortal(
@@ -3699,16 +3877,16 @@ export default function TeamPerformanceView({
       )}
 
       {/* MODAL KONFIRMASI KUSTOM (PENGGANTI WINDOW.CONFIRM / ALERT) */}
-      {confirmModal.isOpen && ReactDOM.createPortal(
-        <div
-          className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-slate-950/75 animate-in fade-in"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setConfirmModal(prev => ({ ...prev, isOpen: false }));
-            }
-          }}
-        >
-          <div className="bg-white rounded-2xl w-full max-w-md border border-slate-200 shadow-2xl p-5 flex flex-col gap-4 animate-in zoom-in-95">
+      <MobileBottomSheet
+        isOpen={confirmModal.isOpen}
+        onClose={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}
+        maxWidthClass="max-w-md"
+        desktopMaxHeightClass="sm:max-h-[90vh]"
+        borderClass="border border-slate-200"
+        zIndexClass="z-[10010]"
+      >
+        {confirmModal.isOpen && (
+          <div className="p-5 flex flex-col gap-4">
             <div className="flex items-start gap-3.5">
               <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0 border border-rose-100 shadow-2xs">
                 <Icon name="alert-triangle" size={20} />
@@ -3741,9 +3919,8 @@ export default function TeamPerformanceView({
               </button>
             </div>
           </div>
-        </div>,
-        document.body
-      )}
+        )}
+      </MobileBottomSheet>
 
       {/* MODAL PANTAU TIM - Khusus Role Admin */}
       {isAdmin && (

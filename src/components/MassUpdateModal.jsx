@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import ReactDOM from 'react-dom';
+import MobileBottomSheet from './MobileBottomSheet';
 import { supabase } from '../supabaseClient';
 import { logActivity } from '../services/activityLogService';
 import Icon from './Icon';
@@ -241,12 +242,13 @@ function MassUpdateModal({ selectedData, onClose, onLocalPelangganUpdate, curren
 
   return (
     <>
-      {ReactDOM.createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-slate-900/70 animate-fade" onClick={() => !isSaving && onClose(false)}></div>
-
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl relative z-10 animate-modal flex flex-col h-[85vh] overflow-hidden">
-
+      <MobileBottomSheet
+        isOpen={true}
+        onClose={() => !isSaving && onClose(false)}
+        maxWidthClass="max-w-4xl"
+        desktopMaxHeightClass="sm:h-[85vh]"
+        borderClass="border-slate-200"
+      >
             {isSaving && !isSuccess && (
               <div className="absolute inset-0 bg-white/95 z-50 flex flex-col items-center justify-center animate-fade">
                 <div className="w-14 h-14 border-4 border-blue-100 border-t-blue-600 rounded-full animate-spin mb-4 shadow-md"></div>
@@ -377,10 +379,7 @@ function MassUpdateModal({ selectedData, onClose, onLocalPelangganUpdate, curren
                 <Icon name="check-square" size={16} className="mr-1.5 sm:mr-2 w-3.5 h-3.5 sm:w-4 sm:h-4" /> <span className="hidden sm:inline">Terapkan Status Massal</span><span className="sm:hidden">Update Semua</span>
               </button>
             </div>
-          </div>
-        </div>,
-        document.body
-      )}
+      </MobileBottomSheet>
 
       {/* PORTAL DROPDOWN STATUS MASSAL (LANGSUNG KE DOCUMENT.BODY AGAR BEBAS DARI STACKING CONTEXT & OVERFLOW-HIDDEN) */}
       {openDropdownIdx !== null && !isSaving && ReactDOM.createPortal(

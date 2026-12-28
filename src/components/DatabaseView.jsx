@@ -9,6 +9,7 @@ import { CustomerCoverageModal, QuickScanCoverageModal } from './CoverageModals'
 import BroadcastDetailModal from './BroadcastDetailModal';
 import CancelStarliteWoModal from './CancelStarliteWoModal';
 import SearchableFilterDropdown from './SearchableFilterDropdown';
+import MobileBottomSheet from './MobileBottomSheet';
 import { supabase } from '../supabaseClient';
 import { getCachedData } from '../utils/cacheManager';
 import { toProperCase, cleanOdpStr, formatDateDisplay, standardizeDate, getWoDispatchBadgeProps, getWoActionProps, getWoDismantleInfo } from '../utils';
@@ -1693,19 +1694,19 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
   };
 
   return (
-    <div className="w-full h-full flex flex-col page-enter relative min-h-0 md:px-2 pb-16 md:pb-2">
+    <div className="w-full h-full flex flex-col page-enter relative min-h-0 md:px-2 pb-2">
 
       {isFilterModalOpen && (
         <div className="fixed inset-0 z-40" onClick={() => setIsFilterModalOpen(false)}></div>
       )}
 
       {/* SUMMARY CARDS */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5 sm:gap-3.5 mb-2 sm:mb-4 shrink-0">
+      <div className="flex overflow-x-auto no-scrollbar sm:grid sm:grid-cols-4 lg:grid-cols-7 gap-2 sm:gap-3.5 mb-2 sm:mb-4 shrink-0">
         {isPageLoading ? (
           Array.from({ length: 7 }).map((_, i) => (
             <div
               key={i}
-              className="px-2 sm:px-4 py-2 sm:py-3 min-h-[48px] sm:min-h-0 rounded-lg sm:rounded-2xl border border-slate-200/80 bg-white flex flex-col justify-between animate-pulse"
+              className="shrink-0 min-w-[106px] sm:min-w-0 sm:w-full px-2.5 sm:px-4 py-2 sm:py-3 min-h-[48px] sm:min-h-0 rounded-xl sm:rounded-2xl border border-slate-200/80 bg-white flex flex-col justify-between animate-pulse"
             >
               <div className="flex items-center justify-between mb-1 sm:mb-1.5">
                 <div className="w-5 h-5 sm:w-8 sm:h-8 rounded-md sm:rounded-xl bg-slate-200/70"></div>
@@ -1735,7 +1736,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                 key={c.key}
                 aria-pressed={isActive}
                 onClick={() => handleSelectStatusFilter(c.key)}
-                className={`w-full text-left px-2.5 sm:px-4 py-2 sm:py-3 min-h-[52px] sm:min-h-0 rounded-xl sm:rounded-2xl cursor-pointer transition-all active:scale-[0.98] border flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 ${activeClass}`}
+                className={`shrink-0 min-w-[106px] sm:min-w-0 sm:w-full text-left px-2.5 sm:px-4 py-2 sm:py-3 min-h-[52px] sm:min-h-0 rounded-xl sm:rounded-2xl cursor-pointer transition-all active:scale-[0.98] border flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 ${activeClass}`}
               >
                 <div className="flex items-center justify-between gap-1.5 mb-1.5">
                   <div className={`w-6 h-6 sm:w-8 sm:h-8 rounded-md sm:rounded-lg flex items-center justify-center shrink-0 ${iconClass}`}>
@@ -2273,8 +2274,12 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
               )}
             </button>
 
-            {isFilterModalOpen && (
-              <div className="absolute left-0 sm:left-auto sm:right-0 top-full mt-2 sm:mt-2.5 w-[calc(100vw-2rem)] max-w-[360px] sm:max-w-none sm:w-[490px] bg-white border border-slate-200 shadow-2xl rounded-xl sm:rounded-2xl p-4 sm:p-5 z-50 origin-top-left sm:origin-top-right animate-dropdown max-h-[80dvh] sm:max-h-none overflow-y-auto sm:overflow-visible">
+            {(() => {
+              const isMobileScreen = typeof window !== 'undefined' && window.innerWidth < 640;
+              if (!isFilterModalOpen && !isMobileScreen) return null;
+
+              const filterPanelContent = (
+                <>
                 {(isStationDropdownOpen || isStatusDropdownOpen || isSalesDropdownOpen || isPaketDropdownOpen || isDateTypeDropdownOpen) && (
                   <div className="fixed inset-0 z-[55]" onClick={(e) => { e.stopPropagation(); setIsStationDropdownOpen(false); setIsStatusDropdownOpen(false); setIsSalesDropdownOpen(false); setIsPaketDropdownOpen(false); setIsDateTypeDropdownOpen(false); }}></div>
                 )}
@@ -2592,8 +2597,30 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                     Terapkan Filter
                   </button>
                 </div>
-              </div>
-            )}
+                </>
+              );
+
+              if (isMobileScreen) {
+                return (
+                  <MobileBottomSheet
+                    isOpen={isFilterModalOpen}
+                    onClose={() => setIsFilterModalOpen(false)}
+                    mobileHeightClass="h-auto max-h-[88dvh]"
+                    borderClass="border-slate-200"
+                  >
+                    <div className="p-4 overflow-y-auto custom-scrollbar">
+                      {filterPanelContent}
+                    </div>
+                  </MobileBottomSheet>
+                );
+              }
+
+              return (
+                <div className="absolute right-0 top-full mt-2.5 w-[490px] bg-white border border-slate-200 shadow-2xl rounded-2xl p-5 z-50 origin-top-right animate-dropdown">
+                  {filterPanelContent}
+                </div>
+              );
+            })()}
           </div>
 
           {/* Sembunyikan Tombol Baru Jika Ada Pilihan Massal */}
@@ -2622,11 +2649,12 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                 type="button"
                 onClick={() => handleExportExcel()}
                 disabled={isExporting || filteredData.length === 0}
-                className="flex-1 md:flex-none flex items-center justify-center gap-1.5 sm:gap-2 bg-white border border-emerald-200 text-emerald-700 hover:bg-emerald-50 hover:border-emerald-300 px-2.5 sm:px-4 py-1.5 sm:py-2.5 rounded-lg text-xs sm:text-sm font-semibold shadow-xs transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                className="flex-1 md:flex-none flex items-center justify-center gap-1.5 sm:gap-2 bg-white border border-emerald-200 text-emerald-700 hover:bg-emerald-50 hover:border-emerald-300 px-2.5 sm:px-4 py-1.5 sm:py-2.5 rounded-lg text-xs sm:text-sm font-semibold shadow-xs transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 whitespace-nowrap"
                 title={`Ekspor ${filteredData.length} data saat ini ke Excel`}
               >
-                <Icon name={isExporting ? "clock" : "download"} size={14} className={`sm:w-4 sm:h-4 ${isExporting ? 'animate-spin' : ''}`} />
-                <span>{isExporting ? 'Mengekspor...' : 'Ekspor Excel'}</span>
+                <Icon name={isExporting ? "clock" : "download"} size={14} className={`sm:w-4 sm:h-4 shrink-0 ${isExporting ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">{isExporting ? 'Mengekspor...' : 'Ekspor Excel'}</span>
+                <span className="sm:hidden">{isExporting ? 'Ekspor...' : 'Ekspor'}</span>
                 <span className="bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[9px] sm:text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold tabular-nums leading-none">
                   {filteredData.length}
                 </span>
@@ -2634,9 +2662,11 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
 
               <button
                 onClick={() => setActionModal({ type: 'add', data: null })}
-                className="flex-1 md:flex-none flex items-center justify-center gap-1.5 sm:gap-2 bg-blue-600 text-white px-3 sm:px-5 py-1.5 sm:py-2.5 rounded-lg hover:bg-blue-700 text-xs sm:text-sm font-semibold shadow-sm transition-colors"
+                className="flex-1 md:flex-none flex items-center justify-center gap-1.5 sm:gap-2 bg-blue-600 text-white px-3 sm:px-5 py-1.5 sm:py-2.5 rounded-lg hover:bg-blue-700 text-xs sm:text-sm font-semibold shadow-sm transition-colors whitespace-nowrap"
               >
-                <Icon name="plus" size={14} className="sm:w-4 sm:h-4" /> Pelanggan Baru
+                <Icon name="plus" size={14} className="sm:w-4 sm:h-4 shrink-0" />
+                <span className="hidden sm:inline">Pelanggan Baru</span>
+                <span className="sm:hidden">Tambah</span>
               </button>
             </>
           )}
@@ -3971,35 +4001,35 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
             </tbody>
           </table>
         </div>
-        <div className="shrink-0 mt-auto px-3 sm:px-4 py-2.5 pb-16 sm:pb-2.5 border-t border-slate-100 bg-slate-50 flex flex-wrap items-center justify-start gap-2 sm:gap-2.5 text-xs text-slate-500">
-          {isPageLoading ? (
-            <span className="flex items-center gap-2 text-slate-500 font-medium">
-              <span className="w-3.5 h-3.5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></span>
-              Memuat data pelanggan...
-            </span>
-          ) : (
-            <span className="bg-white px-3 py-1.5 rounded-md border border-slate-200 shadow-2xs text-slate-600 tabular-nums">
-              <strong className="text-slate-800">{filteredData.length > 0 ? startIndex + 1 : 0}-{Math.min(endIndex, filteredData.length)}</strong> dari <strong className="text-slate-800">{filteredData.length.toLocaleString('id-ID')}</strong>
-              <span className="mx-2 text-slate-300">|</span>
-              Hal <strong className="text-slate-800">{currentPage}</strong> / {totalPages || 1}
-            </span>
-          )}
-          <div className="flex items-center gap-1.5">
+        <div className="shrink-0 mt-auto px-3 sm:px-4 py-2.5 border-t border-slate-100 bg-slate-50 flex flex-wrap items-center justify-start gap-2 sm:gap-2.5 text-xs text-slate-500">
+          <div className="flex items-center gap-1.5 sm:order-2">
             <button
               onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
               disabled={isPageLoading || currentPage === 1}
-              className="px-3.5 py-1.5 border border-slate-200 bg-white font-bold rounded-md hover:bg-slate-50 shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
+              className="px-3 sm:px-3.5 py-1.5 border border-slate-200 bg-white font-bold rounded-md hover:bg-slate-50 shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
             >
               Prev
             </button>
             <button
               onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
               disabled={isPageLoading || currentPage === totalPages || totalPages === 0}
-              className="px-3.5 py-1.5 border border-slate-200 bg-white font-bold rounded-md hover:bg-slate-50 shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
+              className="px-3 sm:px-3.5 py-1.5 border border-slate-200 bg-white font-bold rounded-md hover:bg-slate-50 shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
             >
               Next
             </button>
           </div>
+          {isPageLoading ? (
+            <span className="flex items-center gap-2 text-slate-500 font-medium sm:order-1">
+              <span className="w-3.5 h-3.5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></span>
+              Memuat data pelanggan...
+            </span>
+          ) : (
+            <span className="bg-white px-2.5 sm:px-3 py-1.5 rounded-md border border-slate-200 shadow-2xs text-slate-600 tabular-nums text-[11px] sm:text-xs sm:order-1">
+              <strong className="text-slate-800">{filteredData.length > 0 ? startIndex + 1 : 0}-{Math.min(endIndex, filteredData.length)}</strong> / <strong className="text-slate-800">{filteredData.length.toLocaleString('id-ID')}</strong>
+              <span className="hidden sm:inline mx-2 text-slate-300">|</span>
+              <span className="hidden sm:inline">Hal <strong className="text-slate-800">{currentPage}</strong> / {totalPages || 1}</span>
+            </span>
+          )}
         </div>
 
         {/* MODAL AKSI (PASTIKAN SEMUA KABEL TERSAMBUNG DI SINI) */}

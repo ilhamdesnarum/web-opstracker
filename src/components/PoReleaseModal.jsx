@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import ReactDOM from 'react-dom';
+import MobileBottomSheet from './MobileBottomSheet';
 import { 
   X, 
   Plus, 
@@ -342,69 +342,77 @@ export const PoReleaseModal = ({
     setIsManageModalOpen(true);
   };
 
-  if (!isOpen) return null;
-
-  return ReactDOM.createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2 sm:p-5">
-      {/* Backdrop */}
-      <div 
-        className="absolute inset-0 bg-slate-950/70 animate-fade" 
-        onClick={onClose} 
-      />
-
-      {/* Main Modal Card */}
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-7xl relative z-10 animate-modal flex flex-col max-h-[88vh] sm:max-h-[92vh] overflow-hidden border border-slate-200">
-        
+  return (
+    <>
+    <MobileBottomSheet
+      isOpen={isOpen}
+      onClose={onClose}
+      maxWidthClass="max-w-7xl"
+      desktopMaxHeightClass="sm:max-h-[92vh]"
+      borderClass="border-slate-200"
+    >
         {/* Header */}
-        <div className="flex items-center justify-between p-3.5 sm:p-5 border-b border-slate-100 bg-slate-50/80 shrink-0 flex-wrap gap-2">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-md shadow-blue-500/20 shrink-0">
-              <Train size={20} />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm sm:text-lg font-black text-slate-800 tracking-tight">
-                  Detail PO Release - {toProperCase(stasiun)}
-                </h2>
-                <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 text-[10px] font-black uppercase">
-                  {detailPoList.length} PO Terdaftar
-                </span>
+        <div className="px-4 py-3 sm:p-5 border-b border-slate-100 bg-slate-50/80 shrink-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+          <div className="flex items-start sm:items-center justify-between gap-2.5 min-w-0">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-md shadow-blue-500/20 shrink-0">
+                <Train size={18} />
               </div>
-              <p className="text-[10px] sm:text-xs text-slate-500 mt-0.5">
-                Data real-time sistem operasional. Klik pada angka status untuk melihat daftar pelanggan.
-              </p>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                  <h2 className="text-sm sm:text-lg font-black text-slate-800 tracking-tight truncate">
+                    Detail PO Release - {toProperCase(stasiun)}
+                  </h2>
+                  <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 text-[10px] font-black uppercase whitespace-nowrap">
+                    {detailPoList.length} PO
+                  </span>
+                </div>
+                <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
+                  Data real-time sistem operasional. Klik pada angka status untuk melihat daftar pelanggan.
+                </p>
+              </div>
             </div>
+
+            <button
+              onClick={onClose}
+              className="sm:hidden p-2 rounded-xl bg-slate-200/70 text-slate-500 hover:bg-slate-300 hover:text-slate-800 transition-colors shrink-0"
+              title="Tutup"
+            >
+              <X size={18} />
+            </button>
           </div>
 
           {/* Action Buttons */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 w-full sm:w-auto">
             <button
               onClick={handleOpenAdd}
-              className="px-3 py-1.5 sm:px-4 sm:py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl transition-all shadow-sm shadow-blue-500/25 flex items-center gap-1.5 cursor-pointer active:scale-95"
+              className="w-full sm:w-auto justify-center px-3 py-2 sm:px-4 sm:py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl transition-all shadow-sm shadow-blue-500/25 flex items-center gap-1.5 cursor-pointer active:scale-95"
             >
               <Plus size={15} />
-              <span>+ Tambah PO Release</span>
+              <span>Tambah PO Release</span>
             </button>
             <button
               onClick={onClose}
-              className="p-1.5 sm:p-2 rounded-xl bg-slate-200/70 text-slate-500 hover:bg-slate-300 hover:text-slate-800 transition-colors"
+              className="hidden sm:flex p-2 rounded-xl bg-slate-200/70 text-slate-500 hover:bg-slate-300 hover:text-slate-800 transition-colors cursor-pointer"
             >
               <X size={18} />
             </button>
           </div>
         </div>
 
+        {/* Scrollable Body di Mobile, Split Fixed+Scroll di Desktop */}
+        <div className="flex-1 min-h-0 overflow-y-auto sm:overflow-hidden sm:flex sm:flex-col custom-scrollbar">
         {/* Station KPI Highlight Strip */}
         <div className="bg-slate-50/90 border-b border-slate-100 p-3 sm:p-4 shrink-0">
           <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 sm:gap-3">
             <div className="bg-white p-2.5 rounded-xl border border-slate-200/70 shadow-xs">
-              <span className="text-[9px] sm:text-[10px] font-bold text-slate-400 uppercase block">Total Homepass</span>
+              <span className="text-[9px] sm:text-[10px] font-bold text-slate-500 uppercase block">Total Homepass</span>
               <span className="text-sm sm:text-base font-black text-slate-800">{stationStats.totalHp.toLocaleString('id-ID')} HP</span>
-              <span className="text-[9px] text-slate-400 block mt-0.5">Reg: {stationStats.sumHpReg} • Perc: {stationStats.sumHpPerc}</span>
+              <span className="text-[9px] text-slate-500 block mt-0.5">Reg: {stationStats.sumHpReg} • Perc: {stationStats.sumHpPerc}</span>
             </div>
 
             <div className="bg-white p-2.5 rounded-xl border border-slate-200/70 shadow-xs">
-              <span className="text-[9px] sm:text-[10px] font-bold text-slate-400 uppercase block">Take-Up Rate</span>
+              <span className="text-[9px] sm:text-[10px] font-bold text-slate-500 uppercase block">Take-Up Rate</span>
               <div className="flex items-center gap-1.5">
                 <span className="text-sm sm:text-base font-black text-blue-600">{stationStats.takeUpRate}%</span>
                 <span className={`text-[9px] font-extrabold px-1.5 py-0.2 rounded ${Number(stationStats.takeUpRate) >= 50 ? 'bg-emerald-50 text-emerald-700' : 'bg-orange-50 text-orange-700'}`}>
@@ -423,10 +431,10 @@ export const PoReleaseModal = ({
             >
               <div className="flex items-center justify-between">
                 <span className="text-[9px] sm:text-[10px] font-bold text-blue-600 uppercase block">Total Aktivasi</span>
-                <ExternalLink size={10} className="text-blue-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+                <ExternalLink size={10} className="text-blue-500 opacity-0 group-hover:opacity-100 transition-opacity" />
               </div>
               <span className="text-sm sm:text-base font-black text-blue-700">{stationStats.sumTotAkt.toLocaleString('id-ID')} HC</span>
-              <span className="text-[9px] text-blue-500 font-semibold block mt-0.5 group-hover:underline">Lihat Pelanggan →</span>
+              <span className="text-[9px] text-blue-600 font-semibold block mt-0.5 group-hover:underline">Lihat Pelanggan →</span>
             </div>
 
             <div 
@@ -435,11 +443,11 @@ export const PoReleaseModal = ({
               title="Klik untuk lihat pelanggan HC Aktif stasiun ini"
             >
               <div className="flex items-center justify-between">
-                <span className="text-[9px] sm:text-[10px] font-bold text-emerald-600 uppercase block">HC Aktif</span>
-                <ExternalLink size={10} className="text-emerald-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+                <span className="text-[9px] sm:text-[10px] font-bold text-emerald-700 uppercase block">HC Aktif</span>
+                <ExternalLink size={10} className="text-emerald-500 opacity-0 group-hover:opacity-100 transition-opacity" />
               </div>
               <span className="text-sm sm:text-base font-black text-emerald-700">{stationStats.sumHcAktif.toLocaleString('id-ID')} HC</span>
-              <span className="text-[9px] text-emerald-600 font-semibold block mt-0.5 group-hover:underline">Lihat Pelanggan →</span>
+              <span className="text-[9px] text-emerald-700 font-semibold block mt-0.5 group-hover:underline">Lihat Pelanggan →</span>
             </div>
 
             <div 
@@ -448,11 +456,11 @@ export const PoReleaseModal = ({
               title="Klik untuk lihat pelanggan Suspend stasiun ini"
             >
               <div className="flex items-center justify-between">
-                <span className="text-[9px] sm:text-[10px] font-bold text-orange-600 uppercase block">Suspend</span>
-                <ExternalLink size={10} className="text-orange-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+                <span className="text-[9px] sm:text-[10px] font-bold text-orange-700 uppercase block">Suspend</span>
+                <ExternalLink size={10} className="text-orange-500 opacity-0 group-hover:opacity-100 transition-opacity" />
               </div>
               <span className="text-sm sm:text-base font-black text-orange-700">{stationStats.sumSuspend.toLocaleString('id-ID')}</span>
-              <span className="text-[9px] text-orange-600 font-semibold block mt-0.5 group-hover:underline">Lihat Pelanggan →</span>
+              <span className="text-[9px] text-orange-700 font-semibold block mt-0.5 group-hover:underline">Lihat Pelanggan →</span>
             </div>
 
             <div 
@@ -461,45 +469,45 @@ export const PoReleaseModal = ({
               title="Klik untuk lihat pelanggan Ready to Dismantle stasiun ini"
             >
               <div className="flex items-center justify-between">
-                <span className="text-[9px] sm:text-[10px] font-bold text-amber-600 uppercase block">Ready Dismantle</span>
-                <ExternalLink size={10} className="text-amber-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+                <span className="text-[9px] sm:text-[10px] font-bold text-amber-700 uppercase block">Ready Dismantle</span>
+                <ExternalLink size={10} className="text-amber-500 opacity-0 group-hover:opacity-100 transition-opacity" />
               </div>
               <span className="text-sm sm:text-base font-black text-amber-700">{stationStats.sumReady.toLocaleString('id-ID')}</span>
-              <span className="text-[9px] text-amber-600 font-semibold block mt-0.5 group-hover:underline">Lihat Pelanggan →</span>
+              <span className="text-[9px] text-amber-700 font-semibold block mt-0.5 group-hover:underline">Lihat Pelanggan →</span>
             </div>
           </div>
         </div>
 
         {/* Toolbar: Segment Tabs & Search */}
-        <div className="px-3 sm:px-5 py-2.5 bg-white border-b border-slate-100 flex items-center justify-between gap-3 shrink-0 flex-wrap">
-          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+        <div className="px-3 sm:px-5 py-2.5 bg-white border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl overflow-x-auto no-scrollbar w-full sm:w-auto">
             <button
               onClick={() => setActiveTab('ALL')}
-              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${activeTab === 'ALL' ? 'bg-white text-slate-800 shadow-xs' : 'text-slate-500 hover:text-slate-800'}`}
+              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 ${activeTab === 'ALL' ? 'bg-white text-slate-800 shadow-xs' : 'text-slate-500 hover:text-slate-800'}`}
             >
               Semua ({detailPoList.length})
             </button>
             <button
               onClick={() => setActiveTab('REGULER')}
-              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${activeTab === 'REGULER' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-500 hover:text-slate-800'}`}
+              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 ${activeTab === 'REGULER' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-500 hover:text-slate-800'}`}
             >
               Reguler
             </button>
             <button
               onClick={() => setActiveTab('PERCEPATAN')}
-              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${activeTab === 'PERCEPATAN' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-500 hover:text-slate-800'}`}
+              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 ${activeTab === 'PERCEPATAN' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-500 hover:text-slate-800'}`}
             >
               Percepatan
             </button>
             <button
               onClick={() => setActiveTab('INNERCITY')}
-              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${activeTab === 'INNERCITY' ? 'bg-white text-amber-700 shadow-xs' : 'text-slate-500 hover:text-slate-800'}`}
+              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 ${activeTab === 'INNERCITY' ? 'bg-white text-amber-700 shadow-xs' : 'text-slate-500 hover:text-slate-800'}`}
             >
               Innercity
             </button>
           </div>
 
-          <div className="relative flex-1 max-w-xs">
+          <div className="relative w-full sm:flex-1 sm:max-w-xs">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
             <input
               type="text"
@@ -512,7 +520,7 @@ export const PoReleaseModal = ({
         </div>
 
         {/* Table Content */}
-        <div className="p-3 sm:p-5 overflow-y-auto custom-scrollbar flex-1 min-h-0 bg-slate-50/40">
+        <div className="p-3 sm:p-5 sm:overflow-y-auto custom-scrollbar sm:flex-1 sm:min-h-0 bg-slate-50/40">
           {poCalculatedList.length === 0 ? (
             <div className="py-12 flex flex-col items-center justify-center text-slate-400 text-center">
               <Layers size={40} className="opacity-30 mb-2" />
@@ -525,7 +533,106 @@ export const PoReleaseModal = ({
               </button>
             </div>
           ) : (
-            <div className="border border-slate-200 rounded-xl bg-white shadow-sm overflow-hidden">
+            <>
+            {/* Mobile Card List */}
+            <div className="sm:hidden space-y-2.5">
+              {poCalculatedList.map((po, idx) => {
+                const noPo = po.noPoRelease || '-';
+                const jenis = po.jenisPo || 'Direct';
+                const tahap = po.tahapPembangunan || po.hpByPo || '-';
+                const hpReg = Number(po.hpReguler || 0);
+                const hpPerc = Number(po.hpPercepatan || 0);
+                const totAkt = Number(po.totAkt || 0);
+                const hcAkt = Number(po.hcAkt || 0);
+                const susp = Number(po.susp || 0);
+                const ready = Number(po.ready || 0);
+                const dism = Number(po.dism || 0);
+                const perf = po.perf || 0;
+
+                return (
+                  <div key={po.id || idx} className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[10px] font-bold text-slate-500">#{idx + 1}</span>
+                          <span className="font-mono font-bold text-slate-800 text-[11px] break-all">{noPo}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-100 text-slate-600">{jenis}</span>
+                          <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${
+                            isPoInnercity(po)
+                              ? 'bg-amber-50 text-amber-700 border-amber-200/60'
+                              : isPoPercepatan(po)
+                                ? 'bg-purple-50 text-purple-700 border-purple-200/60'
+                                : 'bg-blue-50 text-blue-700 border-blue-200/60'
+                          }`}>{tahap}</span>
+                          <span className="text-[10px] font-black text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">{perf}% HC</span>
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => handleOpenEdit(po)}
+                        className="p-1.5 rounded-lg bg-slate-100 text-slate-600 hover:bg-blue-50 hover:text-blue-600 border border-slate-200 shrink-0 cursor-pointer"
+                        title="Edit data PO"
+                      >
+                        <Edit3 size={13} />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5 text-[10px] pt-1.5 border-t border-slate-100">
+                      <div className="bg-slate-50 rounded-lg px-2 py-1">
+                        <span className="text-slate-500">HP Reguler: </span>
+                        <strong className="text-slate-800">{hpReg.toLocaleString('id-ID')}</strong>
+                      </div>
+                      <div className="bg-slate-50 rounded-lg px-2 py-1">
+                        <span className="text-slate-500">HP Percepatan: </span>
+                        <strong className="text-slate-800">{hpPerc.toLocaleString('id-ID')}</strong>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-5 gap-1 pt-1 text-center">
+                      <button
+                        onClick={() => { setDrilldownPo(po); setDrilldownStatus('ALL_AKTIVASI'); }}
+                        className="rounded-lg bg-blue-50/70 border border-blue-200/60 py-1 px-1 cursor-pointer"
+                      >
+                        <span className="block text-[8px] font-bold text-blue-600 uppercase">Akt</span>
+                        <strong className="text-[11px] font-black text-blue-700">{totAkt}</strong>
+                      </button>
+                      <button
+                        onClick={() => { setDrilldownPo(po); setDrilldownStatus('AKTIF'); }}
+                        className="rounded-lg bg-emerald-50/70 border border-emerald-200/60 py-1 px-1 cursor-pointer"
+                      >
+                        <span className="block text-[8px] font-bold text-emerald-700 uppercase">Aktif</span>
+                        <strong className="text-[11px] font-black text-emerald-700">{hcAkt}</strong>
+                      </button>
+                      <button
+                        onClick={() => { setDrilldownPo(po); setDrilldownStatus('SUSPEND'); }}
+                        className="rounded-lg bg-orange-50/70 border border-orange-200/60 py-1 px-1 cursor-pointer"
+                      >
+                        <span className="block text-[8px] font-bold text-orange-700 uppercase">Susp</span>
+                        <strong className="text-[11px] font-bold text-orange-700">{susp}</strong>
+                      </button>
+                      <button
+                        onClick={() => { setDrilldownPo(po); setDrilldownStatus('READY TO DISMANTLE'); }}
+                        className="rounded-lg bg-amber-50/70 border border-amber-200/60 py-1 px-1 cursor-pointer"
+                      >
+                        <span className="block text-[8px] font-bold text-amber-700 uppercase">RTD</span>
+                        <strong className="text-[11px] font-bold text-amber-700">{ready}</strong>
+                      </button>
+                      <button
+                        onClick={() => { setDrilldownPo(po); setDrilldownStatus('DISMANTLED'); }}
+                        className="rounded-lg bg-rose-50/70 border border-rose-200/60 py-1 px-1 cursor-pointer"
+                      >
+                        <span className="block text-[8px] font-bold text-rose-700 uppercase">Dism</span>
+                        <strong className="text-[11px] font-bold text-rose-700">{dism}</strong>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden sm:block border border-slate-200 rounded-xl bg-white shadow-sm overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse whitespace-nowrap">
                   <thead className="bg-slate-50 text-slate-500 font-bold border-b border-slate-200 text-[10px] uppercase tracking-wider">
@@ -706,23 +813,24 @@ export const PoReleaseModal = ({
                 </table>
               </div>
             </div>
+            </>
           )}
+        </div>
         </div>
 
         {/* Footer */}
-        <div className="p-3 sm:p-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between shrink-0">
-          <span className="text-[11px] text-slate-500">
+        <div className="p-3 sm:p-4 bg-slate-50 border-t border-slate-100 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 shrink-0">
+          <span className="text-[11px] text-slate-500 text-center sm:text-left">
             Kapasitas Total: <strong className="text-slate-700">{stationStats.totalHp.toLocaleString('id-ID')} HP</strong> • Terisi: <strong className="text-blue-700">{stationStats.sumTotAkt.toLocaleString('id-ID')} HC ({stationStats.takeUpRate}%)</strong>
           </span>
           <button
             onClick={onClose}
-            className="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs rounded-xl transition-all shadow-sm cursor-pointer"
+            className="w-full sm:w-auto px-4 py-2.5 sm:py-2 bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs rounded-xl transition-all shadow-sm cursor-pointer"
           >
             Tutup Detail PO
           </button>
         </div>
-
-      </div>
+    </MobileBottomSheet>
 
       {/* Customer Status Drilldown Modal */}
       <CustomerStatusDrilldownModal
@@ -742,7 +850,6 @@ export const PoReleaseModal = ({
         odpData={odpData}
         onSuccess={onRefresh}
       />
-    </div>,
-    document.body
+    </>
   );
 };

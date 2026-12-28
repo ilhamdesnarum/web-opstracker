@@ -131,6 +131,54 @@ button:focus-visible {
   animation: modalPop 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes sheetSlideUp {
+  from {
+    transform: translateY(100%);
+  }
+
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes sheetSlideDown {
+  from {
+    transform: translateY(0);
+  }
+
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes fadeOutOverlay {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+.animate-sheet-up {
+  animation: sheetSlideUp 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-sheet-down {
+  animation: sheetSlideDown 0.26s cubic-bezier(0.4, 0, 0.8, 1) forwards;
+}
+
+.animate-fade-out {
+  animation: fadeOutOverlay 0.26s ease-out forwards;
+}
+
+@media (min-width: 640px) {
+  .animate-sheet-up {
+    animation: modalPop 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+}
+
 @keyframes modalPop {
   from {
     opacity: 0;
@@ -272,6 +320,14 @@ svg *,
 
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* =========================================================================

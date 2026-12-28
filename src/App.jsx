@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import ReactDOM from 'react-dom';
+import MobileBottomSheet from './components/MobileBottomSheet';
 import { supabase } from './supabaseClient';
 import Icon from './components/Icon';
 import { cleanOdpStr } from './utils';
@@ -1264,6 +1265,10 @@ function App({ currentUser: propCurrentUser, onLogout }) {
     }
   };
 
+  const fetchDataRef = useRef(fetchData);
+  fetchDataRef.current = fetchData;
+  const handleDashboardRefresh = useCallback(() => fetchDataRef.current(true), []);
+
   // --- SINKRONISASI SENYAP DI LATAR BELAKANG (TERKONSOLIDASI 1x UPDATE AGAR BEBAS LAG) ---
   const fetchDataSilent = async () => {
     try {
@@ -1321,6 +1326,10 @@ function App({ currentUser: propCurrentUser, onLogout }) {
       console.error("Silent background sync failed:", err);
     }
   };
+
+  const fetchDataSilentRef = useRef(fetchDataSilent);
+  fetchDataSilentRef.current = fetchDataSilent;
+  const handleDashboardRefreshSilent = useCallback(() => fetchDataSilentRef.current(), []);
 
   useEffect(() => {
     try {
@@ -1657,15 +1666,13 @@ function App({ currentUser: propCurrentUser, onLogout }) {
       )}
 
       {/* OVERLAY HITAM REDUP UNTUK HP (RINGAN & PERFORMA TINGGI) */}
-      {isSidebarOpen && (
-        <div
-          className="fixed inset-0 bg-slate-950/70 z-[1000] lg:hidden animate-fade"
-          onClick={() => setIsSidebarOpen(false)}
-        ></div>
-      )}
+      <div
+        className={`fixed inset-0 bg-slate-950/70 z-[1000] lg:hidden transition-opacity duration-200 ${isSidebarOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
+        onClick={() => setIsSidebarOpen(false)}
+      ></div>
 
       {/* SIDEBAR: Memanjang penuh dari atas ke bawah (inset-y-0) */}
-      <aside className={`bg-[#1B3A8A] text-white border-r border-[#172F73] transition-[transform,width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] flex flex-col z-[1010] shadow-lg lg:shadow-none fixed inset-y-0 left-0 lg:relative ${isSidebarOpen ? 'translate-x-0 w-64' : '-translate-x-full lg:translate-x-0 lg:w-20'}`}>
+      <aside className={`bg-[#1B3A8A] text-white border-r border-[#172F73] transition-transform lg:transition-[transform,width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform flex flex-col z-[1010] shadow-lg lg:shadow-none fixed inset-y-0 left-0 lg:relative w-64 ${isSidebarOpen ? 'translate-x-0 lg:w-64' : '-translate-x-full lg:translate-x-0 lg:w-20'}`}>
         <div className={`flex items-center h-14 sm:h-16 border-b border-white/10 shrink-0 transition-colors duration-300 ${isSidebarOpen ? 'px-4 justify-between' : 'justify-center px-2'}`}>
           {isSidebarOpen ? (
             <>
@@ -1931,9 +1938,13 @@ function App({ currentUser: propCurrentUser, onLogout }) {
                   />
                 </button>
 
-                {/* MENU DROPDOWN PROFIL */}
-                {isProfileOpen && (
-                  <div className="absolute right-0 top-full mt-2 w-72 sm:w-80 bg-white rounded-2xl shadow-2xl border border-slate-200/90 p-4 z-[100] animate-in fade-in zoom-in-95 duration-150">
+                {/* MENU DROPDOWN PROFIL (Slide-Up di Mobile, Dropdown di Desktop) */}
+                {(() => {
+                  const isMobileScreen = typeof window !== 'undefined' && window.innerWidth < 640;
+                  if (!isProfileOpen && !isMobileScreen) return null;
+
+                  const profileMenuContent = (
+                    <>
                     {/* Header Profil */}
                     <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
                       <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-blue-700 via-blue-600 to-indigo-600 text-white font-black text-base flex items-center justify-center shadow-md shadow-blue-500/20 shrink-0">
@@ -1947,6 +1958,14 @@ function App({ currentUser: propCurrentUser, onLogout }) {
                           @{userUsername}
                         </p>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsProfileOpen(false)}
+                        className="sm:hidden p-2 rounded-xl bg-slate-100 text-slate-500 hover:bg-slate-200 hover:text-slate-700 transition-colors shrink-0 cursor-pointer"
+                        title="Tutup"
+                      >
+                        <Icon name="x" size={16} />
+                      </button>
                     </div>
 
                     {/* Detail Profil: Status, Role, Sektor, Stasiun */}
@@ -2020,8 +2039,31 @@ function App({ currentUser: propCurrentUser, onLogout }) {
                         <Icon name="arrow-right" size={13} className="text-rose-400 group-hover:translate-x-0.5 transition-transform" />
                       </button>
                     </div>
-                  </div>
-                )}
+                    </>
+                  );
+
+                  if (isMobileScreen) {
+                    return (
+                      <MobileBottomSheet
+                        isOpen={isProfileOpen}
+                        onClose={() => setIsProfileOpen(false)}
+                        mobileHeightClass="h-auto max-h-[85dvh]"
+                        borderClass="border-slate-200"
+                        zIndexClass="z-[10000]"
+                      >
+                        <div className="p-4">
+                          {profileMenuContent}
+                        </div>
+                      </MobileBottomSheet>
+                    );
+                  }
+
+                  return (
+                    <div className="absolute right-0 top-full mt-2 w-80 bg-white rounded-2xl shadow-2xl border border-slate-200/90 p-4 z-[100] animate-in fade-in zoom-in-95 duration-150">
+                      {profileMenuContent}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           </header>
@@ -2034,16 +2076,15 @@ function App({ currentUser: propCurrentUser, onLogout }) {
         )}
 
         {/* MODAL KONFIRMASI KELUAR / LOGOUT */}
-        {showLogoutConfirm && ReactDOM.createPortal(
-          <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4">
-            {/* Backdrop Gelap Tanpa Blur */}
-            <div
-              className="fixed inset-0 bg-slate-950/75 transition-opacity"
-              onClick={() => setShowLogoutConfirm(false)}
-            />
-
-            {/* Dialog Card Modal */}
-            <div className="relative z-10 bg-white rounded-2xl shadow-2xl max-w-sm sm:max-w-md w-full p-6 text-center border border-slate-200 animate-in zoom-in-95 duration-150">
+        <MobileBottomSheet
+          isOpen={showLogoutConfirm}
+          onClose={() => setShowLogoutConfirm(false)}
+          maxWidthClass="max-w-sm sm:max-w-md"
+          mobileHeightClass="h-auto max-h-[85dvh]"
+          borderClass="border-slate-200"
+          zIndexClass="z-[10000]"
+        >
+          <div className="p-6 text-center">
               {/* Header Icon */}
               <div className="w-14 h-14 rounded-2xl bg-rose-50 border border-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4 shadow-2xs">
                 <Icon name="log-out" size={26} className="text-rose-600" />
@@ -2078,10 +2119,8 @@ function App({ currentUser: propCurrentUser, onLogout }) {
                   <span>Ya, Keluar</span>
                 </button>
               </div>
-            </div>
-          </div>,
-          document.body
-        )}
+          </div>
+        </MobileBottomSheet>
 
         {/* WADAH UTAMA KONTEN */}
         <div className={`flex-1 w-full ${activeTab === 'aidece' ? 'p-0 overflow-hidden flex flex-col' : (activeTab === 'peta-pelanggan' || activeTab === 'database' || activeTab === 'work-order') ? 'p-2 sm:p-3 md:p-4 overflow-hidden flex flex-col h-full' : 'overflow-auto p-2.5 sm:p-4 md:p-6 pb-20 sm:pb-16'}`}>
@@ -2101,8 +2140,8 @@ function App({ currentUser: propCurrentUser, onLogout }) {
                 <DashboardView
                   data={data}
                   isSyncing={isLoading}
-                  onRefresh={() => fetchData(true)}
-                  onRefreshSilent={fetchDataSilent}
+                  onRefresh={handleDashboardRefresh}
+                  onRefreshSilent={handleDashboardRefreshSilent}
                   viewMode={activeTab}
                   partnerBastData={partnerBastData}
                   isBastLoading={isBastLoading}

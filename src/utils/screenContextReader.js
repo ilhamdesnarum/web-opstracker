@@ -257,3 +257,4 @@ export function captureActiveScreenContext({ activeTab = '', baseContext = null 
 
   return merged;
 }
+

@@ -290,3 +290,4 @@ export const getNearestRecommendations = (enrichedList, { limit = 3, maxMeters =
 
   return [...fieldTechs, ...others].slice(0, limit);
 };
+

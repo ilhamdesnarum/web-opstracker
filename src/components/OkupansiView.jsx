@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom';
 import { ResponsiveContainer, BarChart, CartesianGrid, XAxis, YAxis, Tooltip, Bar } from 'recharts';
 import XLSX from 'xlsx-js-style';
 import Icon from './Icon';
+import MobileBottomSheet from './MobileBottomSheet';
 import { OdpDetailModal } from './OdpDetailModal';
 import { supabase } from '../supabaseClient';
 import { logActivity } from '../services/activityLogService';
@@ -2357,24 +2358,32 @@ export function OkupansiView({ data, setData }) {
       )}
 
       {/* MODAL KELOLA ODP */}
-      {showManageOdpModal && ReactDOM.createPortal(
-        <div className="fixed inset-0 z-[95] flex items-center justify-center p-3 sm:p-5 bg-slate-950/70">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-6xl xl:max-w-7xl flex flex-col relative animate-modal max-h-[92vh] overflow-hidden border border-slate-100">
-
+      <MobileBottomSheet
+        isOpen={showManageOdpModal}
+        onClose={() => {
+          setShowManageOdpModal(false);
+          setIsManageSelectMode(false);
+          setSelectedManageOdpIds([]);
+        }}
+        maxWidthClass="max-w-6xl xl:max-w-7xl"
+        desktopMaxHeightClass="sm:max-h-[92vh]"
+        borderClass="border-slate-100"
+        zIndexClass="z-[95]"
+      >
             {/* HEADER MODAL */}
-            <div className="p-4 sm:p-5 border-b border-slate-100 flex justify-between items-center bg-slate-50 shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-blue-100 text-[#1e3a8a] flex items-center justify-center shadow-inner shrink-0">
-                  <Icon name="sliders" size={20} />
+            <div className="px-4 py-3 sm:p-5 border-b border-slate-100 flex justify-between items-center bg-slate-50 shrink-0">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-100 text-[#1e3a8a] flex items-center justify-center shadow-inner shrink-0">
+                  <Icon name="sliders" size={18} />
                 </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-base sm:text-lg font-black text-slate-800">Kelola Data ODP</h2>
-                    <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-800 border border-blue-200">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-sm sm:text-lg font-black text-slate-800 truncate">Kelola Data ODP</h2>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-bold bg-blue-50 text-blue-800 border border-blue-200 whitespace-nowrap">
                       {filteredManageOdps.length} ODP
                     </span>
                   </div>
-                  <p className="text-xs text-slate-500 font-medium">Filter, cari, edit data koordinat/tahap, atau hapus ODP stasiun</p>
+                  <p className="hidden sm:block text-xs text-slate-500 font-medium">Filter, cari, edit data koordinat/tahap, atau hapus ODP stasiun</p>
                 </div>
               </div>
               <button
@@ -2383,60 +2392,64 @@ export function OkupansiView({ data, setData }) {
                   setIsManageSelectMode(false);
                   setSelectedManageOdpIds([]);
                 }}
-                className="p-2 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer"
+                className="p-2 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer shrink-0"
               >
                 <Icon name="x" size={20} />
               </button>
             </div>
 
+            {/* Scrollable Body di Mobile, Split Fixed+Scroll di Desktop */}
+            <div className="flex-1 min-h-0 overflow-y-auto sm:overflow-hidden sm:flex sm:flex-col custom-scrollbar">
             {/* TOOLBAR FILTER & AKSI */}
-            <div className="p-3.5 border-b border-slate-100 bg-white flex flex-col xl:flex-row gap-2.5 items-stretch xl:items-center justify-between shrink-0">
-              <div className="flex items-center gap-2 flex-1 min-w-0">
-                {/* Filter Stasiun */}
-                <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 shadow-sm shrink-0">
-                  <Icon name="map-pin" size={13} className="text-slate-400 shrink-0" />
-                  <select
-                    value={manageStationFilter}
-                    onChange={(e) => {
-                      setManageStationFilter(e.target.value);
-                      setManageTahapFilter('');
-                      setManagePage(1);
-                    }}
-                    className="text-xs font-bold text-slate-700 bg-transparent focus:outline-none cursor-pointer max-w-[130px]"
-                  >
-                    <option value="">Semua Stasiun</option>
-                    {uniqueStations.map(st => (
-                      <option key={st} value={st}>{st}</option>
-                    ))}
-                  </select>
-                </div>
+            <div className="p-3 sm:p-3.5 border-b border-slate-100 bg-white flex flex-col xl:flex-row gap-2.5 items-stretch xl:items-center justify-between shrink-0">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-1 min-w-0">
+                <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
+                  {/* Filter Stasiun */}
+                  <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 shadow-sm min-w-0">
+                    <Icon name="map-pin" size={13} className="text-slate-400 shrink-0" />
+                    <select
+                      value={manageStationFilter}
+                      onChange={(e) => {
+                        setManageStationFilter(e.target.value);
+                        setManageTahapFilter('');
+                        setManagePage(1);
+                      }}
+                      className="w-full text-xs font-bold text-slate-700 bg-transparent focus:outline-none cursor-pointer sm:max-w-[130px] truncate"
+                    >
+                      <option value="">Semua Stasiun</option>
+                      {uniqueStations.map(st => (
+                        <option key={st} value={st}>{st}</option>
+                      ))}
+                    </select>
+                  </div>
 
-                {/* Filter Tahap Pembangunan */}
-                <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 shadow-sm shrink-0">
-                  <Icon name="tag" size={13} className="text-slate-400 shrink-0" />
-                  <select
-                    value={manageTahapFilter}
-                    onChange={(e) => {
-                      setManageTahapFilter(e.target.value);
-                      setManagePage(1);
-                    }}
-                    className="text-xs font-bold text-slate-700 bg-transparent focus:outline-none cursor-pointer max-w-[170px]"
-                  >
-                    <option value="">Semua Tahap</option>
-                    {allTahapList.map(t => {
-                      const norm = normalizeTahapStr(t);
-                      const cnt = odpCountByTahapInStation[norm] || 0;
-                      return (
-                        <option key={t} value={t}>
-                          {t} ({cnt} ODP)
-                        </option>
-                      );
-                    })}
-                  </select>
+                  {/* Filter Tahap Pembangunan */}
+                  <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 shadow-sm min-w-0">
+                    <Icon name="tag" size={13} className="text-slate-400 shrink-0" />
+                    <select
+                      value={manageTahapFilter}
+                      onChange={(e) => {
+                        setManageTahapFilter(e.target.value);
+                        setManagePage(1);
+                      }}
+                      className="w-full text-xs font-bold text-slate-700 bg-transparent focus:outline-none cursor-pointer sm:max-w-[170px] truncate"
+                    >
+                      <option value="">Semua Tahap</option>
+                      {allTahapList.map(t => {
+                        const norm = normalizeTahapStr(t);
+                        const cnt = odpCountByTahapInStation[norm] || 0;
+                        return (
+                          <option key={t} value={t}>
+                            {t} ({cnt} ODP)
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
                 </div>
 
                 {/* Search Box */}
-                <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 flex-1 min-w-[140px] shadow-sm focus-within:ring-2 focus-within:ring-blue-500/20 focus-within:border-blue-500 transition-all">
+                <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 flex-1 min-w-0 shadow-sm focus-within:ring-2 focus-within:ring-blue-500/20 focus-within:border-blue-500 transition-all">
                   <Icon name="search" size={13} className="text-slate-400 shrink-0" />
                   <input
                     type="text"
@@ -2457,11 +2470,11 @@ export function OkupansiView({ data, setData }) {
               </div>
 
               {/* Tombol Aksi Toolbar */}
-              <div className="flex items-center gap-1.5 shrink-0 flex-wrap sm:flex-nowrap">
+              <div className="grid grid-cols-2 sm:flex items-center gap-1.5 shrink-0">
                 <button
                   onClick={handleSyncPortsFromPelanggan}
                   disabled={isSyncingPorts || filteredManageOdps.length === 0}
-                  className={`px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-xs font-bold shadow-sm flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 shrink-0 ${isSyncingPorts || filteredManageOdps.length === 0 ? 'opacity-70 cursor-not-allowed' : ''}`}
+                  className={`px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-[11px] sm:text-xs font-bold shadow-sm flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95 shrink-0 whitespace-nowrap ${isSyncingPorts || filteredManageOdps.length === 0 ? 'opacity-70 cursor-not-allowed' : ''}`}
                   title={filteredManageOdps.length > 0 ? `Sinkronkan keterisian port untuk ${filteredManageOdps.length} ODP terpilih dari data pelanggan riil` : 'Tidak ada ODP sesuai filter'}
                 >
                   <Icon name="refresh-cw" size={13} className={isSyncingPorts ? 'animate-spin text-blue-600' : 'text-blue-600'} />
@@ -2473,7 +2486,7 @@ export function OkupansiView({ data, setData }) {
                     setShowMassUpdateTahapModal(true);
                   }}
                   disabled={isMassUpdatingTahap || filteredManageOdps.length === 0}
-                  className={`px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-xs font-bold shadow-sm flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 shrink-0 ${isMassUpdatingTahap || filteredManageOdps.length === 0 ? 'opacity-70 cursor-not-allowed' : ''}`}
+                  className={`px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-[11px] sm:text-xs font-bold shadow-sm flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95 shrink-0 whitespace-nowrap ${isMassUpdatingTahap || filteredManageOdps.length === 0 ? 'opacity-70 cursor-not-allowed' : ''}`}
                   title={filteredManageOdps.length > 0 ? `Ubah Tahap Pembangunan untuk ${filteredManageOdps.length} ODP terpilih` : 'Tidak ada ODP sesuai filter'}
                 >
                   <Icon name="tag" size={13} className={isMassUpdatingTahap ? 'animate-pulse text-amber-600' : 'text-amber-600'} />
@@ -2486,7 +2499,7 @@ export function OkupansiView({ data, setData }) {
                       setSelectedManageOdpIds([]);
                     }}
                     disabled={isMassDeleting || filteredManageOdps.length === 0}
-                    className={`px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold shadow-sm flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 shrink-0 ${isMassDeleting || filteredManageOdps.length === 0 ? 'opacity-70 cursor-not-allowed' : ''}`}
+                    className={`px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-[11px] sm:text-xs font-bold shadow-sm flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95 shrink-0 whitespace-nowrap ${isMassDeleting || filteredManageOdps.length === 0 ? 'opacity-70 cursor-not-allowed' : ''}`}
                     title={filteredManageOdps.length > 0 ? "Pilih ODP untuk dihapus massal" : "Tidak ada ODP sesuai filter"}
                   >
                     <Icon name="trash-2" size={13} className="text-rose-600" />
@@ -2500,18 +2513,18 @@ export function OkupansiView({ data, setData }) {
                         setShowMassDeleteModal(true);
                       }}
                       disabled={isMassDeleting || selectedManageOdpIds.length === 0}
-                      className={`px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-sm flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 shrink-0 ${selectedManageOdpIds.length === 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
+                      className={`flex-1 px-2.5 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-[11px] sm:text-xs font-bold shadow-sm flex items-center justify-center gap-1 transition-all cursor-pointer active:scale-95 shrink-0 ${selectedManageOdpIds.length === 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
                       title={selectedManageOdpIds.length > 0 ? `Hapus ${selectedManageOdpIds.length} ODP yang dicentang` : 'Centang ODP yang ingin dihapus terlebih dahulu'}
                     >
                       <Icon name="trash-2" size={13} className="text-white" />
-                      <span>Hapus ({selectedManageOdpIds.length}) Terpilih</span>
+                      <span>Hapus ({selectedManageOdpIds.length})</span>
                     </button>
                     <button
                       onClick={() => {
                         setIsManageSelectMode(false);
                         setSelectedManageOdpIds([]);
                       }}
-                      className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0"
+                      className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer shrink-0"
                       title="Batalkan mode pilih"
                     >
                       <span>Batal</span>
@@ -2536,10 +2549,11 @@ export function OkupansiView({ data, setData }) {
                     setParsedExcelData([]);
                     setShowBulkModal(true);
                   }}
-                  className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-bold shadow-sm flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 shrink-0"
+                  className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-[11px] sm:text-xs font-bold shadow-sm flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95 shrink-0 whitespace-nowrap"
                 >
                   <Icon name="upload-cloud" size={13} className="text-emerald-700" />
-                  <span>+ Tambah / Upload ODP</span>
+                  <span className="hidden sm:inline">+ Tambah / Upload ODP</span>
+                  <span className="sm:hidden">Tambah ODP</span>
                 </button>
               </div>
             </div>
@@ -2585,8 +2599,121 @@ export function OkupansiView({ data, setData }) {
             )}
 
             {/* TABEL DAFTAR ODP */}
-            <div className="flex-1 overflow-y-auto p-4 bg-slate-50/50 min-h-0">
-              <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
+            <div className="sm:flex-1 sm:overflow-y-auto p-3 sm:p-4 bg-slate-50/50 sm:min-h-0">
+              {/* Mobile Card List */}
+              <div className="sm:hidden space-y-2">
+                {paginatedManageOdps.length === 0 ? (
+                  <div className="py-10 px-4 text-center text-slate-400 bg-white rounded-xl border border-slate-200">
+                    <Icon name="search-x" size={28} className="mx-auto mb-2 text-slate-300" />
+                    <p className="text-xs font-bold text-slate-700">
+                      {manageTahapFilter ? `Belum Ada Data ODP untuk "${manageTahapFilter}"` : 'Tidak Ada Data ODP yang Sesuai'}
+                    </p>
+                  </div>
+                ) : (
+                  paginatedManageOdps.map((odp, idx) => {
+                    const rowNum = (managePage - 1) * MANAGE_ITEMS_PER_PAGE + idx + 1;
+                    const odpKey = cleanOdpStr(odp.kodeOdp || odp.label || odp.kode_odp);
+                    const countFromCust = odpWithCustomersSet?.has(odpKey)
+                      ? (customerCountByOdp[odpKey] || 0)
+                      : customerCountByOdp[odpKey];
+                    const terpakai = countFromCust !== undefined ? countFromCust : (Number(odp.portTerpakai ?? odp.port_terpakai) || 0);
+                    const kapasitas = Number(odp.kapasitas) || 8;
+                    const pct = kapasitas > 0 ? (terpakai / kapasitas) * 100 : 0;
+                    const hasCoords = odp.latitude && odp.longitude && odp.latitude !== '0' && odp.longitude !== '0';
+                    const isSelected = selectedManageOdpIds.includes(odp.id);
+
+                    return (
+                      <div
+                        key={odp.id || odp.kodeOdp || idx}
+                        onClick={() => {
+                          if (isManageSelectMode) {
+                            setSelectedManageOdpIds(prev =>
+                              prev.includes(odp.id) ? prev.filter(id => id !== odp.id) : [...prev, odp.id]
+                            );
+                          }
+                        }}
+                        className={`p-3 rounded-xl border bg-white shadow-2xs space-y-2 ${isManageSelectMode && isSelected ? 'border-rose-300 bg-rose-50/50' : 'border-slate-200/80'}`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-start gap-2 min-w-0">
+                            {isManageSelectMode && (
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                onChange={() => {
+                                  setSelectedManageOdpIds(prev =>
+                                    prev.includes(odp.id) ? prev.filter(id => id !== odp.id) : [...prev, odp.id]
+                                  );
+                                }}
+                                onClick={(e) => e.stopPropagation()}
+                                className="w-4 h-4 mt-0.5 text-rose-600 rounded border-slate-300 accent-rose-600 shrink-0"
+                              />
+                            )}
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-[10px] font-bold text-slate-400">#{rowNum}</span>
+                                <span className="font-mono font-bold text-xs text-slate-800 break-all">{odp.kodeOdp || odp.label}</span>
+                              </div>
+                              <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-50 text-blue-700 border border-blue-200/60">
+                                  {toProperCase(odp.stasiun || '-')}
+                                </span>
+                                {(odp.tahap || odp.tahap_pembangunan) && (
+                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-100 text-slate-600">
+                                    {odp.tahap || odp.tahap_pembangunan}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              onClick={() => handleOpenEdit(odp)}
+                              className="p-1.5 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded-lg transition-colors cursor-pointer"
+                              title="Edit ODP"
+                            >
+                              <Icon name="edit-3" size={13} />
+                            </button>
+                            <button
+                              onClick={() => setDeletingOdp(odp)}
+                              className="p-1.5 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded-lg transition-colors cursor-pointer"
+                              title="Hapus ODP"
+                            >
+                              <Icon name="trash-2" size={13} />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 text-[10px] pt-1.5 border-t border-slate-100 flex-wrap">
+                          <span className="text-slate-500 font-mono truncate max-w-[160px]">
+                            ODC: <strong className="text-slate-700">{odp.kodeOdc || odp.odc || '-'}</strong>
+                          </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className={`font-bold px-1.5 py-0.5 rounded ${pct >= 100 ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}`}>
+                              Port: {terpakai}/{kapasitas}
+                            </span>
+                            {hasCoords && (
+                              <a
+                                href={`https://www.google.com/maps?q=${odp.latitude},${odp.longitude}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-blue-600 font-bold inline-flex items-center gap-0.5"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <Icon name="map-pin" size={10} /> Maps
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Desktop Table */}
+              <div className="hidden sm:block bg-white border border-slate-200 rounded-xl overflow-x-auto">
                 <table className="w-full text-left text-xs text-slate-600 min-w-[850px]">
                   <thead className="bg-slate-100/80 text-slate-500 uppercase text-[10px] font-bold tracking-wider sticky top-0 z-10 border-b border-slate-200">
                     <tr>
@@ -2837,13 +2964,14 @@ export function OkupansiView({ data, setData }) {
                 </table>
               </div>
             </div>
+            </div>
 
             {/* FOOTER & PAGINATION */}
-            <div className="p-3.5 sm:p-4 border-t border-slate-100 bg-white flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
-              <div className="text-xs text-slate-500 font-medium">
+            <div className="p-3 sm:p-4 border-t border-slate-100 bg-white flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-3 shrink-0">
+              <div className="text-[11px] sm:text-xs text-slate-500 font-medium">
                 Menampilkan <strong className="text-slate-800">{filteredManageOdps.length === 0 ? 0 : (managePage - 1) * MANAGE_ITEMS_PER_PAGE + 1}</strong> - <strong className="text-slate-800">{Math.min(managePage * MANAGE_ITEMS_PER_PAGE, filteredManageOdps.length)}</strong> dari <strong className="text-slate-800">{filteredManageOdps.length}</strong> ODP
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center justify-between sm:justify-end w-full sm:w-auto gap-2">
                 <button
                   onClick={() => setManagePage(p => Math.max(1, p - 1))}
                   disabled={managePage === 1}
@@ -2852,7 +2980,7 @@ export function OkupansiView({ data, setData }) {
                   Sebelumnya
                 </button>
                 <span className="text-xs font-bold text-slate-700 px-2">
-                  Halaman {managePage} / {totalManagePages}
+                  Hal {managePage} / {totalManagePages}
                 </span>
                 <button
                   onClick={() => setManagePage(p => Math.min(totalManagePages, p + 1))}
@@ -2863,11 +2991,7 @@ export function OkupansiView({ data, setData }) {
                 </button>
               </div>
             </div>
-
-          </div>
-        </div>,
-        document.body
-      )}
+      </MobileBottomSheet>
 
       {/* MODAL EDIT ODP */}
       {editingOdp && ReactDOM.createPortal(

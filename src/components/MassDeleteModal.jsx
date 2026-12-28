@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import ReactDOM from 'react-dom';
+import MobileBottomSheet from './MobileBottomSheet';
 import { supabase } from '../supabaseClient';
 import { logActivity } from '../services/activityLogService';
 import Icon from './Icon';
@@ -58,12 +58,15 @@ function MassDeleteModal({ selectedData, onClose, onLocalPelangganDelete }) {
     }
   };
 
-  return ReactDOM.createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-slate-900/70 animate-fade" onClick={() => !isDeleting && onClose(false)}></div>
-
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg relative z-10 animate-modal flex flex-col overflow-hidden">
-
+  return (
+    <MobileBottomSheet
+      isOpen={true}
+      onClose={() => !isDeleting && onClose(false)}
+      maxWidthClass="max-w-lg"
+      desktopMaxHeightClass="sm:max-h-[90vh]"
+      mobileHeightClass="h-auto max-h-[88dvh]"
+      borderClass="border-slate-200"
+    >
         {isDeleting && (
           <div className="absolute inset-0 bg-white/95 z-50 flex flex-col items-center justify-center animate-fade">
             <div className="w-14 h-14 border-4 border-rose-100 border-t-rose-600 rounded-full animate-spin mb-4 shadow-md"></div>
@@ -118,9 +121,7 @@ function MassDeleteModal({ selectedData, onClose, onLocalPelangganDelete }) {
             <Icon name="trash-2" size={16} className="mr-2" /> Ya, Hapus Data
           </button>
         </div>
-      </div>
-    </div>,
-    document.body
+    </MobileBottomSheet>
   );
 }
 

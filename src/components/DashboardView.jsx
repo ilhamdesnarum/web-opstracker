@@ -6,9 +6,10 @@ import { StatCard, TrainChart } from './StatCard';
 import { ExecutiveRolloutTracker } from './ExecutiveRolloutTracker';
 import { PoReleaseModal } from './PoReleaseModal';
 import BastPartnerModal from './BastPartnerModal';
+import MobileBottomSheet from './MobileBottomSheet';
 import { toProperCase, normalizeStationName, standardizeDate, buildOdpLookupMap, isInnercityCustomer, isPercepatanCustomer, isPoInnercity, isPoPercepatan, getCustomerDismantleDate, isInitialChartAnimationActive, calculateTTR } from '../utils';
 import { getTodayWibDateString, fetchPartnerBastToday, formatToWibTime } from '../services/partnerBastService';
-import { getGlobalStatusStr, extractKendalaData, extractPendingData } from '../utils/customerHelpers';
+import { getGlobalStatusStr, extractKendalaData, extractPendingData, extractDismantleData } from '../utils/customerHelpers';
 import { deduplicateVisitData } from '../utils/supabaseParsers';
 
 const buildStationCounts = (list) => {
@@ -48,7 +49,7 @@ const StationCounterPills = ({ counts, selectedStation, onSelectStation }) => {
 };
 
 const ModalSearchAndStationBar = ({ searchValue, onSearchChange, placeholder = 'Cari ID, Nama Pelanggan, atau Stasiun...', counts, selectedStation, onSelectStation }) => (
-  <div className="p-3 sm:p-4 bg-white border-b border-slate-100 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between shrink-0">
+  <div className="px-3 py-2 sm:p-4 bg-white border-b border-slate-100 flex flex-col sm:flex-row gap-1.5 sm:gap-3 items-stretch sm:items-center justify-between shrink-0">
     <div className="relative flex-1">
       <Icon name="search" size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
       <input
@@ -56,7 +57,7 @@ const ModalSearchAndStationBar = ({ searchValue, onSearchChange, placeholder = '
         placeholder={placeholder}
         value={searchValue}
         onChange={(e) => onSearchChange(e.target.value)}
-        className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 outline-none focus:border-blue-500 focus:bg-white transition-all"
+        className="w-full pl-8 pr-3 py-1.5 sm:py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 outline-none focus:border-blue-500 focus:bg-white transition-all"
       />
     </div>
     <StationCounterPills
@@ -1235,9 +1236,27 @@ export function DashboardView({
         map[pKendala].kendala += 1;
       });
     } else if (petugasMode === 'dismantled') {
+      const dismantleTechMap = new Map();
+      (data.woDispatchData || []).forEach(w => {
+        const tipe = String(w?.tipe_wo || w?.tipeWo || '').trim().toUpperCase();
+        if (tipe !== 'DISMANTLE') return;
+        const cid = String(w?.id_pelanggan || w?.idPelanggan || '').trim().toUpperCase();
+        const tech = String(w?.petugas || w?.petugas_username || '').replace(/^@/, '').trim();
+        if (!cid || !tech) return;
+        const stWo = String(w?.status_wo || w?.statusWo || '').trim().toUpperCase();
+        if (!dismantleTechMap.has(cid) || stWo === 'DONE') {
+          dismantleTechMap.set(cid, tech);
+        }
+      });
+
       dismantledDailyList.forEach(row => {
         const stasiun = row.stasiun || 'Tanpa Stasiun';
-        const pDis = row.petugasAktivasi || row.petugasIkr || 'Petugas';
+        const cid = String(row.idPelanggan || row.id_pelanggan || '').trim().toUpperCase();
+        const woInfo = extractDismantleData(row);
+        const woTeknisi = woInfo?.reporter && woInfo.reporter !== row.petugasAktivasi && woInfo.reporter !== row.petugasIkr
+          ? String(woInfo.reporter).replace(/^@/, '').trim()
+          : '';
+        const pDis = dismantleTechMap.get(cid) || woTeknisi || 'Tanpa Nama Petugas';
         if (!map[pDis]) map[pDis] = { nama: pDis, stasiun: stasiun, dismantled: 0 };
         map[pDis].dismantled += 1;
       });
@@ -1581,10 +1600,10 @@ export function DashboardView({
 
               <div className="flex flex-col gap-2 mb-3 sm:mb-4">
                 {/* Filter Chips Pill */}
-                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2">
                   <button
                     onClick={() => setPetugasMode('aktivasi')}
-                    className={`px-2.5 sm:px-3.5 py-1 rounded-full text-[10px] sm:text-xs font-bold transition-colors border flex items-center ${petugasMode === 'aktivasi' ? 'bg-blue-50 border-blue-200 text-blue-700' : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'}`}
+                    className={`px-2.5 sm:px-3.5 py-1.5 sm:py-1 rounded-xl sm:rounded-full text-[11px] sm:text-xs font-bold transition-colors border flex items-center justify-between sm:justify-start ${petugasMode === 'aktivasi' ? 'bg-blue-50 border-blue-200 text-blue-700' : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'}`}
                   >
                     <div className="flex items-center gap-1.5">
                       <div className={`w-1.5 h-1.5 rounded-full ${petugasMode === 'aktivasi' ? 'bg-blue-500' : 'bg-slate-300'}`}></div>
@@ -1597,7 +1616,7 @@ export function DashboardView({
 
                   <button
                     onClick={() => setPetugasMode('ikr')}
-                    className={`px-2.5 sm:px-3.5 py-1 rounded-full text-[10px] sm:text-xs font-bold transition-colors border flex items-center ${petugasMode === 'ikr' ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'}`}
+                    className={`px-2.5 sm:px-3.5 py-1.5 sm:py-1 rounded-xl sm:rounded-full text-[11px] sm:text-xs font-bold transition-colors border flex items-center justify-between sm:justify-start ${petugasMode === 'ikr' ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'}`}
                   >
                     <div className="flex items-center gap-1.5">
                       <div className={`w-1.5 h-1.5 rounded-full ${petugasMode === 'ikr' ? 'bg-emerald-500' : 'bg-slate-300'}`}></div>
@@ -1610,7 +1629,7 @@ export function DashboardView({
 
                   <button
                     onClick={() => setPetugasMode('kendala')}
-                    className={`px-2.5 sm:px-3.5 py-1 rounded-full text-[10px] sm:text-xs font-bold transition-colors border flex items-center ${petugasMode === 'kendala' ? 'bg-rose-50 border-rose-200 text-rose-700' : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'}`}
+                    className={`px-2.5 sm:px-3.5 py-1.5 sm:py-1 rounded-xl sm:rounded-full text-[11px] sm:text-xs font-bold transition-colors border flex items-center justify-between sm:justify-start ${petugasMode === 'kendala' ? 'bg-rose-50 border-rose-200 text-rose-700' : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'}`}
                   >
                     <div className="flex items-center gap-1.5">
                       <div className={`w-1.5 h-1.5 rounded-full ${petugasMode === 'kendala' ? 'bg-rose-500' : 'bg-slate-300'}`}></div>
@@ -1623,7 +1642,7 @@ export function DashboardView({
 
                   <button
                     onClick={() => setPetugasMode('dismantled')}
-                    className={`px-2.5 sm:px-3.5 py-1 rounded-full text-[10px] sm:text-xs font-bold transition-colors border flex items-center ${petugasMode === 'dismantled' ? 'bg-slate-200 border-slate-300 text-slate-800' : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'}`}
+                    className={`px-2.5 sm:px-3.5 py-1.5 sm:py-1 rounded-xl sm:rounded-full text-[11px] sm:text-xs font-bold transition-colors border flex items-center justify-between sm:justify-start ${petugasMode === 'dismantled' ? 'bg-slate-200 border-slate-300 text-slate-800' : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'}`}
                   >
                     <div className="flex items-center gap-1.5">
                       <div className={`w-1.5 h-1.5 rounded-full ${petugasMode === 'dismantled' ? 'bg-slate-700' : 'bg-slate-300'}`}></div>
@@ -1698,33 +1717,40 @@ export function DashboardView({
                 </div>
               </div>
 
-              {/* MOBILE LIST LEADERBOARD ALA mobile.html */}
-              <div className="lg:hidden space-y-1.5 pt-1">
+              {/* MOBILE LIST LEADERBOARD COMPACT */}
+              <div className="lg:hidden space-y-2 pt-1 max-h-[280px] overflow-y-auto custom-scrollbar pr-0.5">
                 {chartPetugasData.length === 0 ? (
                   <div className="text-center text-[11px] text-slate-400 py-6">Belum ada data {petugasMode} di tanggal ini.</div>
                 ) : (
-                  chartPetugasData.map((item, idx) => {
-                    const currentVal = petugasMode === 'aktivasi' ? item.aktivasi : petugasMode === 'ikr' ? item.ikr : petugasMode === 'dismantled' ? item.dismantled : item.kendala;
+                  (() => {
                     const maxVal = Math.max(...chartPetugasData.map(p => petugasMode === 'aktivasi' ? p.aktivasi : petugasMode === 'ikr' ? p.ikr : petugasMode === 'dismantled' ? p.dismantled : p.kendala), 1);
-                    const percentage = (currentVal / maxVal) * 100;
-                    const barColor = petugasMode === 'aktivasi' ? 'bg-blue-500' : petugasMode === 'ikr' ? 'bg-emerald-500' : petugasMode === 'dismantled' ? 'bg-slate-600' : 'bg-rose-500';
-                    const textColor = petugasMode === 'aktivasi' ? 'text-blue-600' : petugasMode === 'ikr' ? 'text-emerald-600' : petugasMode === 'dismantled' ? 'text-slate-700' : 'text-rose-600';
-                    const cleanUsername = String(item.nama || '').replace('@', '');
+                    const barColor = petugasMode === 'aktivasi' ? 'bg-blue-600' : petugasMode === 'ikr' ? 'bg-emerald-500' : petugasMode === 'dismantled' ? 'bg-slate-600' : 'bg-rose-500';
+                    const textColor = petugasMode === 'aktivasi' ? 'text-blue-700' : petugasMode === 'ikr' ? 'text-emerald-700' : petugasMode === 'dismantled' ? 'text-slate-700' : 'text-rose-700';
 
-                    return (
-                      <div key={idx} className="flex items-center gap-2.5 py-1 px-1 rounded-lg">
-                        <div className="w-[85px] shrink-0 text-right">
-                          <p className="text-[10px] font-bold text-slate-700 truncate">@{cleanUsername}</p>
-                          <p className="text-[8px] text-slate-400 truncate">{toProperCase(item.stasiun)}</p>
-                        </div>
+                    return chartPetugasData.map((item, idx) => {
+                      const currentVal = petugasMode === 'aktivasi' ? item.aktivasi : petugasMode === 'ikr' ? item.ikr : petugasMode === 'dismantled' ? item.dismantled : item.kendala;
+                      const percentage = Math.max(4, (currentVal / maxVal) * 100);
+                      const displayName = String(item.nama || '').trim() || '-';
 
-                        <div className="flex-1 flex items-center gap-2">
-                          <div className={`h-3.5 ${barColor} rounded-sm transition-all duration-700 ease-out`} style={{ width: `${percentage}%` }}></div>
-                          <span className={`text-[11px] font-black ${textColor}`}>{currentVal}</span>
+                      return (
+                        <div key={idx} className="bg-slate-50/70 border border-slate-100 rounded-xl px-2.5 py-2">
+                          <div className="flex items-center justify-between gap-2 mb-1.5">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-[10px] font-bold text-slate-400 font-mono shrink-0">#{idx + 1}</span>
+                              <span className="text-[11px] font-bold text-slate-800 truncate">{displayName}</span>
+                              <span className="text-[9px] font-semibold text-slate-500 bg-white border border-slate-200 px-1.5 py-0.5 rounded shrink-0">
+                                {toProperCase(item.stasiun)}
+                              </span>
+                            </div>
+                            <span className={`text-xs font-black font-mono shrink-0 ${textColor}`}>{currentVal}</span>
+                          </div>
+                          <div className="w-full h-1.5 bg-slate-200/80 rounded-full overflow-hidden">
+                            <div className={`h-full ${barColor} rounded-full transition-all duration-700 ease-out`} style={{ width: `${percentage}%` }}></div>
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })
+                      );
+                    });
+                  })()
                 )}
               </div>
 
@@ -1790,21 +1816,21 @@ export function DashboardView({
         <div className="bg-white rounded-xl border border-slate-200/80 flex flex-col min-h-[300px] relative">
           {isSyncing && <div className="absolute inset-0 bg-white/80 z-10 flex items-center justify-center"><div className="w-8 h-8 border-4 border-blue-200 border-t-blue-500 rounded-full animate-spin"></div></div>}
 
-          <div className="px-6 py-4 flex flex-col sm:flex-row justify-between items-start sm:items-center border-b border-slate-50 gap-4">
-            <div className="flex flex-wrap items-center gap-3">
+          <div className="px-3 py-3 sm:px-6 sm:py-4 flex flex-col sm:flex-row justify-between items-stretch sm:items-center border-b border-slate-100 gap-2.5 sm:gap-4">
+            <div className="w-full sm:w-auto flex flex-wrap items-center gap-3">
               {/* Segmented Tab: Riwayat Aktivasi & Riwayat Registrasi */}
-              <div className="flex items-center bg-slate-100 p-1 rounded-xl">
+              <div className="w-full sm:w-auto grid grid-cols-2 sm:flex items-center bg-slate-100 p-1 rounded-xl gap-1 sm:gap-0">
                 <button
                   type="button"
                   onClick={() => setHistoryTab('aktivasi')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${historyTab === 'aktivasi'
+                  className={`flex items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${historyTab === 'aktivasi'
                     ? 'bg-white text-slate-800 shadow-sm'
                     : 'text-slate-500 hover:text-slate-700'
                     }`}
                 >
-                  <Icon name="check-circle" size={14} className={historyTab === 'aktivasi' ? 'text-emerald-500' : 'text-slate-400'} />
+                  <Icon name="check-circle" size={13} className={`shrink-0 ${historyTab === 'aktivasi' ? 'text-emerald-500' : 'text-slate-400'}`} />
                   <span>Riwayat Aktivasi</span>
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${historyTab === 'aktivasi' ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-200 text-slate-500'
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold shrink-0 ${historyTab === 'aktivasi' ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-200 text-slate-500'
                     }`}>
                     {historyAktivasi.length}
                   </span>
@@ -1812,14 +1838,14 @@ export function DashboardView({
                 <button
                   type="button"
                   onClick={() => setHistoryTab('registrasi')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${historyTab === 'registrasi'
+                  className={`flex items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${historyTab === 'registrasi'
                     ? 'bg-white text-slate-800 shadow-sm'
                     : 'text-slate-500 hover:text-slate-700'
                     }`}
                 >
-                  <Icon name="user-plus" size={14} className={historyTab === 'registrasi' ? 'text-blue-500' : 'text-slate-400'} />
+                  <Icon name="user-plus" size={13} className={`shrink-0 ${historyTab === 'registrasi' ? 'text-blue-500' : 'text-slate-400'}`} />
                   <span>Riwayat Registrasi</span>
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${historyTab === 'registrasi' ? 'bg-blue-50 text-blue-600' : 'bg-slate-200 text-slate-500'
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold shrink-0 ${historyTab === 'registrasi' ? 'bg-blue-50 text-blue-600' : 'bg-slate-200 text-slate-500'
                     }`}>
                     {historyRegistrasi.length}
                   </span>
@@ -2017,10 +2043,7 @@ export function DashboardView({
       )}
 
       {/* --- MODAL SELISIH LAPORAN --- */}
-      {showDiscrepancyModal && ReactDOM.createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2.5 sm:p-6">
-          <div className="absolute inset-0 bg-slate-950/70 animate-fade" onClick={() => setShowDiscrepancyModal(false)}></div>
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-6xl xl:max-w-[85vw] relative z-10 animate-modal flex flex-col max-h-[85vh] sm:max-h-[90vh] overflow-hidden">
+      <MobileBottomSheet isOpen={showDiscrepancyModal} onClose={() => setShowDiscrepancyModal(false)}>
             <div className="flex items-center justify-between p-3.5 sm:p-5 border-b border-slate-100 bg-slate-50/50 shrink-0">
               <div>
                 <h2 className="text-sm sm:text-lg font-bold text-slate-800 flex items-center">
@@ -2121,16 +2144,10 @@ export function DashboardView({
             <div className="p-3 sm:p-4 border-t border-slate-100 flex justify-end items-center bg-white shrink-0">
               <button onClick={() => setShowDiscrepancyModal(false)} className="w-full sm:w-auto px-5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold text-white bg-slate-800 hover:bg-slate-900 rounded-xl shadow-md transition-all active:scale-95">Tutup</button>
             </div>
-          </div>
-        </div>,
-        document.body
-      )}
+      </MobileBottomSheet>
 
       {/* --- MODAL KENDALA HARIAN --- */}
-      {showKendalaModal && ReactDOM.createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2.5 sm:p-6">
-          <div className="absolute inset-0 bg-slate-950/70 animate-fade" onClick={() => setShowKendalaModal(false)}></div>
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-6xl xl:max-w-[85vw] relative z-10 animate-modal flex flex-col max-h-[85vh] sm:max-h-[90vh] overflow-hidden">
+      <MobileBottomSheet isOpen={showKendalaModal} onClose={() => setShowKendalaModal(false)}>
             <div className="flex items-center justify-between p-3.5 sm:p-5 border-b border-slate-100 bg-slate-50/50 shrink-0">
               <div>
                 <h2 className="text-sm sm:text-lg font-bold text-slate-800 flex items-center">
@@ -2158,21 +2175,26 @@ export function DashboardView({
               {filteredKendalaList.length > 0 ? (
                 <>
                   {/* TAMPILAN MOBILE: KARTU LIST KENDALA KHUSUS MOBILE */}
-                  <div className="sm:hidden space-y-2.5">
+                  <div className="sm:hidden space-y-1.5">
                     {filteredKendalaList.map((cust, idx) => (
-                      <div key={idx} className="bg-white p-3 rounded-xl border border-slate-100 shadow-sm flex gap-2.5">
-                        <div className="w-8 h-8 rounded-lg bg-rose-50 text-rose-500 flex items-center justify-center shrink-0">
-                          <Icon name="alert-triangle" size={14} />
+                      <div key={idx} className="bg-white p-2.5 rounded-xl border border-slate-100 shadow-xs flex gap-2">
+                        <div className="w-7 h-7 rounded-lg bg-rose-50 text-rose-500 flex items-center justify-center shrink-0">
+                          <Icon name="alert-triangle" size={13} />
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="flex justify-between items-start mb-1 gap-1.5">
+                          <div className="flex justify-between items-start gap-1.5">
                             <div className="min-w-0">
-                              <h4 className="text-xs font-bold text-slate-800 truncate">{cust.namaPelanggan || 'Tanpa Nama'}</h4>
-                              <div className="flex items-center gap-1.5 mt-0.5">
-                                <span className="text-[9px] font-mono font-bold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">{cust.idPelanggan || '-'}</span>
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <h4 className="text-xs font-bold text-slate-800 truncate leading-tight">{cust.namaPelanggan || 'Tanpa Nama'}</h4>
+                                <span className="text-[9px] font-mono font-bold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded shrink-0">{cust.idPelanggan || '-'}</span>
+                              </div>
+                              <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                                 <span className="text-[8.5px] uppercase font-bold text-slate-400">{toProperCase(cust.stasiun)}</span>
                               </div>
                             </div>
+                            <span className="px-2 py-0.5 rounded text-[8px] font-bold uppercase tracking-wider shrink-0 bg-rose-50 text-rose-700 border border-rose-200">
+                              KENDALA
+                            </span>
                           </div>
 
                           <div className="flex items-center gap-1 text-[9px] text-slate-500 mt-1">
@@ -2180,8 +2202,8 @@ export function DashboardView({
                             <span>Pelapor: <strong className={cust.extractedReporter && cust.extractedReporter !== '-' ? "text-slate-700 font-bold" : "text-slate-400 font-normal italic"}>{cust.extractedReporter && cust.extractedReporter !== '-' ? cust.extractedReporter : '-'}</strong></span>
                           </div>
 
-                          <div className="mt-2 text-[10px] text-rose-700 bg-rose-50/80 p-2.5 rounded-lg border border-rose-100/80 leading-relaxed break-words">
-                            <span className="font-bold block mb-0.5 text-rose-800 text-[9px] uppercase tracking-wider">Keterangan Kendala:</span>
+                          <div className="mt-1.5 text-[10px] text-rose-700 bg-rose-50/80 p-2 rounded-lg border border-rose-100/80 leading-snug break-words">
+                            <span className="font-bold mr-1 text-rose-800 text-[9px] uppercase">Kendala:</span>
                             {cust.extractedIssue && !String(cust.extractedIssue).includes("GMT+")
                               ? cust.extractedIssue
                               : (cust.catatan || cust.keluhan || 'Tidak ada keterangan kendala')}
@@ -2235,16 +2257,10 @@ export function DashboardView({
             <div className="p-3 sm:p-4 border-t border-slate-100 flex justify-end items-center bg-white shrink-0">
               <button onClick={() => setShowKendalaModal(false)} className="w-full sm:w-auto px-5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold text-white bg-slate-800 hover:bg-slate-900 rounded-xl shadow-md transition-all active:scale-95">Tutup</button>
             </div>
-          </div>
-        </div>,
-        document.body
-      )}
+      </MobileBottomSheet>
 
       {/* --- MODAL PENDING HARIAN --- */}
-      {showPendingModal && ReactDOM.createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2.5 sm:p-6">
-          <div className="absolute inset-0 bg-slate-950/70 animate-fade" onClick={() => setShowPendingModal(false)}></div>
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-6xl xl:max-w-[85vw] relative z-10 animate-modal flex flex-col max-h-[85vh] sm:max-h-[90vh] overflow-hidden">
+      <MobileBottomSheet isOpen={showPendingModal} onClose={() => setShowPendingModal(false)}>
             <div className="flex items-center justify-between p-3.5 sm:p-5 border-b border-slate-100 bg-slate-50/50 shrink-0">
               <div>
                 <h2 className="text-sm sm:text-lg font-bold text-slate-800 flex items-center">
@@ -2272,21 +2288,26 @@ export function DashboardView({
               {filteredPendingList.length > 0 ? (
                 <>
                   {/* TAMPILAN MOBILE: KARTU LIST PENDING KHUSUS MOBILE */}
-                  <div className="sm:hidden space-y-2.5">
+                  <div className="sm:hidden space-y-1.5">
                     {filteredPendingList.map((cust, idx) => (
-                      <div key={idx} className="bg-white p-3 rounded-xl border border-slate-100 shadow-sm flex gap-2.5">
-                        <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-500 flex items-center justify-center shrink-0">
-                          <Icon name="hourglass" size={14} />
+                      <div key={idx} className="bg-white p-2.5 rounded-xl border border-slate-100 shadow-xs flex gap-2">
+                        <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-500 flex items-center justify-center shrink-0">
+                          <Icon name="hourglass" size={13} />
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="flex justify-between items-start mb-1 gap-1.5">
+                          <div className="flex justify-between items-start gap-1.5">
                             <div className="min-w-0">
-                              <h4 className="text-xs font-bold text-slate-800 truncate">{cust.namaPelanggan || 'Tanpa Nama'}</h4>
-                              <div className="flex items-center gap-1.5 mt-0.5">
-                                <span className="text-[9px] font-mono font-bold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">{cust.idPelanggan || '-'}</span>
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <h4 className="text-xs font-bold text-slate-800 truncate leading-tight">{cust.namaPelanggan || 'Tanpa Nama'}</h4>
+                                <span className="text-[9px] font-mono font-bold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded shrink-0">{cust.idPelanggan || '-'}</span>
+                              </div>
+                              <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                                 <span className="text-[8.5px] uppercase font-bold text-slate-400">{toProperCase(cust.stasiun)}</span>
                               </div>
                             </div>
+                            <span className="px-2 py-0.5 rounded text-[8px] font-bold uppercase tracking-wider shrink-0 bg-blue-50 text-blue-700 border border-blue-200">
+                              PENDING
+                            </span>
                           </div>
 
                           <div className="flex items-center gap-1 text-[9px] text-slate-500 mt-1">
@@ -2294,8 +2315,8 @@ export function DashboardView({
                             <span>Pelapor: <strong className={cust.extractedPendingReporter && cust.extractedPendingReporter !== '-' ? "text-slate-700 font-bold" : "text-slate-400 font-normal italic"}>{cust.extractedPendingReporter && cust.extractedPendingReporter !== '-' ? cust.extractedPendingReporter : '-'}</strong></span>
                           </div>
 
-                          <div className="mt-2 text-[10px] text-blue-700 bg-blue-50/80 p-2.5 rounded-lg border border-blue-100/80 leading-relaxed break-words">
-                            <span className="font-bold block mb-0.5 text-blue-800 text-[9px] uppercase tracking-wider">Keterangan Pending:</span>
+                          <div className="mt-1.5 text-[10px] text-blue-700 bg-blue-50/80 p-2 rounded-lg border border-blue-100/80 leading-snug break-words">
+                            <span className="font-bold mr-1 text-blue-800 text-[9px] uppercase">Pending:</span>
                             {cust.extractedPendingNote || 'Menunggu jadwal pasang'}
                           </div>
                         </div>
@@ -2345,16 +2366,10 @@ export function DashboardView({
             <div className="p-3 sm:p-4 border-t border-slate-100 flex justify-end items-center bg-white shrink-0">
               <button onClick={() => setShowPendingModal(false)} className="w-full sm:w-auto px-5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold text-white bg-slate-800 hover:bg-slate-900 rounded-xl shadow-md transition-all active:scale-95">Tutup</button>
             </div>
-          </div>
-        </div>,
-        document.body
-      )}
+      </MobileBottomSheet>
 
       {/* --- MODAL VISIT / GANGGUAN --- */}
-      {showVisitModal && ReactDOM.createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2.5 sm:p-6">
-          <div className="absolute inset-0 bg-slate-950/70 animate-fade" onClick={() => setShowVisitModal(false)}></div>
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-6xl xl:max-w-[85vw] relative z-10 animate-modal flex flex-col max-h-[85vh] sm:max-h-[90vh] overflow-hidden">
+      <MobileBottomSheet isOpen={showVisitModal} onClose={() => setShowVisitModal(false)}>
             <div className="flex items-center justify-between p-3.5 sm:p-5 border-b border-slate-100 bg-slate-50/50 shrink-0">
               <div>
                 <h2 className="text-sm sm:text-lg font-bold text-slate-800 flex items-center">
@@ -2382,42 +2397,43 @@ export function DashboardView({
               {filteredVisitList.length > 0 ? (
                 <>
                   {/* TAMPILAN MOBILE: KARTU LIST VISIT KHUSUS MOBILE */}
-                  <div className="sm:hidden space-y-2.5">
+                  <div className="sm:hidden space-y-1.5">
                     {filteredVisitList.map((ticket, idx) => {
                       const isDone = ['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(String(ticket.status || '').toUpperCase());
                       const ttrString = isDone ? calculateTTR(ticket.timestamp, ticket.waktuClose) : null;
                       return (
-                        <div key={idx} className="bg-white p-3 rounded-xl border border-slate-100 shadow-sm flex gap-2.5">
-                          <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${isDone ? 'bg-emerald-50 text-emerald-500' : 'bg-purple-50 text-purple-500'}`}>
-                            <Icon name="headset" size={14} />
+                        <div key={idx} className="bg-white p-2.5 rounded-xl border border-slate-100 shadow-xs flex gap-2">
+                          <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${isDone ? 'bg-emerald-50 text-emerald-500' : 'bg-purple-50 text-purple-500'}`}>
+                            <Icon name="headset" size={13} />
                           </div>
                           <div className="flex-1 min-w-0">
-                            <div className="flex justify-between items-start gap-1.5 mb-1">
+                            <div className="flex justify-between items-start gap-1.5">
                               <div className="min-w-0">
-                                <h4 className="text-xs font-bold text-slate-800 truncate">{ticket.namaPelanggan || 'Tanpa Nama'}</h4>
-                                <div className="text-[10px] text-slate-500 font-mono mt-0.5">
-                                  {ticket.idPelanggan || '-'} | {toProperCase(ticket.stasiun)}
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <h4 className="text-xs font-bold text-slate-800 truncate leading-tight">{ticket.namaPelanggan || 'Tanpa Nama'}</h4>
+                                  <span className="text-[9px] font-mono font-bold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded shrink-0">{ticket.idPelanggan || '-'}</span>
                                 </div>
-                                <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                                <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                  <span className="text-[8.5px] uppercase font-bold text-slate-400">{toProperCase(ticket.stasiun)}</span>
                                   {(() => {
                                     const woNum = ticket.noWo || ticket.no_wo || '';
                                     const isWo = Boolean(woNum) || String(ticket.tipeVisit || ticket.tipe_visit || '').toUpperCase().includes('WO');
                                     return isWo ? (
-                                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[8.5px] font-bold font-mono bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
+                                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[8px] font-bold font-mono bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
                                         {woNum ? `WO: ${woNum}` : 'WO'}
                                       </span>
                                     ) : (
-                                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[8.5px] font-bold font-mono uppercase bg-purple-50 text-purple-700 border border-purple-200 shrink-0">
+                                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[8px] font-bold font-mono uppercase bg-purple-50 text-purple-700 border border-purple-200 shrink-0">
                                         PROAKTIF
                                       </span>
                                     );
                                   })()}
                                 </div>
                               </div>
-                              <div className="flex items-center gap-1.5 shrink-0">
+                              <div className="flex items-center gap-1 shrink-0">
                                 {isDone && ttrString && (
-                                  <span className="px-1.5 py-0.5 rounded text-[8px] font-bold bg-emerald-100/90 text-emerald-800 border border-emerald-300/80 flex items-center gap-1">
-                                    <Icon name="clock" size={9} className="text-emerald-600" /> TTR: {ttrString}
+                                  <span className="px-1.5 py-0.5 rounded text-[8px] font-bold bg-emerald-100/90 text-emerald-800 border border-emerald-300/80 flex items-center gap-0.5">
+                                    <Icon name="clock" size={8} className="text-emerald-600" /> {ttrString}
                                   </span>
                                 )}
                                 <span className={`px-2 py-0.5 rounded text-[8px] font-bold uppercase tracking-wider shrink-0 ${isDone ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'}`}>
@@ -2426,28 +2442,28 @@ export function DashboardView({
                               </div>
                             </div>
 
-                            <div className="flex items-center justify-between text-[9px] text-slate-500 mt-1.5">
-                              <div className="flex items-center gap-1">
-                                <Icon name="user" size={10} className="text-purple-400" />
-                                <span>Teknisi: <strong className="text-slate-700">{ticket.petugas || '-'}</strong></span>
+                            <div className="flex items-center justify-between text-[9px] text-slate-500 mt-1">
+                              <div className="flex items-center gap-1 truncate">
+                                <Icon name="user" size={10} className="text-purple-400 shrink-0" />
+                                <span className="truncate">Teknisi: <strong className="text-slate-700">{ticket.petugas || '-'}</strong></span>
                               </div>
-                              <div className="flex items-center gap-1">
+                              <div className="flex items-center gap-1 shrink-0">
                                 <Icon name="clock" size={10} className="text-slate-400" />
                                 <span>{ticket.timestamp ? String(ticket.timestamp).split(/[T ]/)[1]?.substring(0, 5) + ' WIB' : '-'}</span>
                               </div>
                             </div>
 
-                            <div className="mt-2 space-y-1.5">
-                              <div className="text-[10px] text-slate-600 bg-slate-50 p-2 rounded-lg border border-slate-100">
+                            <div className="mt-1.5 space-y-1">
+                              <div className="text-[10px] text-slate-600 bg-slate-50 p-2 rounded-lg border border-slate-100 leading-snug break-words">
                                 <span className="font-bold text-rose-600 mr-1">[{ticket.keluhan || 'Gangguan'}]</span>
                                 {ticket.catatan || '-'}
                               </div>
 
                               {ticket.tindakan && (
-                                <div className="text-[10px] text-emerald-700 bg-emerald-50/70 p-2 rounded-lg border border-emerald-100">
-                                  <span className="font-bold block mb-0.5 text-[8.5px] uppercase tracking-wider text-emerald-800">Tindakan:</span>
+                                <div className="text-[10px] text-emerald-700 bg-emerald-50/70 p-2 rounded-lg border border-emerald-100 leading-snug break-words">
+                                  <span className="font-bold mr-1 text-[9px] uppercase text-emerald-800">Tindakan:</span>
                                   {ticket.tindakan}
-                                  {ticket.material && <span className="block mt-1 text-[9px] text-slate-500 border-t border-emerald-100 pt-1">Material: {ticket.material}</span>}
+                                  {ticket.material && ticket.material !== '-' && <span className="block mt-0.5 text-[9px] text-slate-500">Material: {ticket.material}</span>}
                                 </div>
                               )}
                             </div>
@@ -2581,16 +2597,10 @@ export function DashboardView({
             <div className="p-3 sm:p-4 border-t border-slate-100 flex justify-end items-center bg-white shrink-0">
               <button onClick={() => setShowVisitModal(false)} className="w-full sm:w-auto px-5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold text-white bg-slate-800 hover:bg-slate-900 rounded-xl shadow-md transition-all active:scale-95">Tutup</button>
             </div>
-          </div>
-        </div>,
-        document.body
-      )}
+      </MobileBottomSheet>
 
       {/* --- MODAL DAFTAR REGISTRASI STASIUN --- */}
-      {selectedRegStation && ReactDOM.createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2.5 sm:p-6">
-          <div className="absolute inset-0 bg-slate-950/70 animate-fade" onClick={() => setSelectedRegStation(null)}></div>
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-6xl xl:max-w-[85vw] relative z-10 animate-modal flex flex-col max-h-[85vh] sm:max-h-[90vh] overflow-hidden">
+      <MobileBottomSheet isOpen={Boolean(selectedRegStation)} onClose={() => setSelectedRegStation(null)}>
             <div className="flex items-center justify-between p-3.5 sm:p-5 border-b border-slate-100 bg-slate-50/50 shrink-0">
               <div>
                 <h2 className="text-sm sm:text-lg font-bold text-slate-800 flex items-center">
@@ -2720,16 +2730,10 @@ export function DashboardView({
             <div className="p-3 sm:p-4 border-t border-slate-100 flex justify-end items-center bg-white shrink-0">
               <button onClick={() => setSelectedRegStation(null)} className="w-full sm:w-auto px-5 py-2 sm:py-2.5 text-xs sm:text-sm font-bold text-white bg-slate-800 hover:bg-slate-900 rounded-xl shadow-md transition-all active:scale-95">Tutup</button>
             </div>
-          </div>
-        </div>,
-        document.body
-      )}
+      </MobileBottomSheet>
 
       {/* --- MODAL DAFTAR DISMANTLED --- */}
-      {showDismantledModal && ReactDOM.createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2.5 sm:p-6">
-          <div className="absolute inset-0 bg-slate-950/70 animate-fade" onClick={() => setShowDismantledModal(false)}></div>
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-6xl xl:max-w-[85vw] relative z-10 animate-modal flex flex-col max-h-[95vh] overflow-hidden">
+      <MobileBottomSheet isOpen={showDismantledModal} onClose={() => setShowDismantledModal(false)} desktopMaxHeightClass="sm:max-h-[95vh]">
             <div className="flex items-center justify-between p-3.5 sm:p-5 border-b border-slate-100 bg-slate-50/50 shrink-0">
               <div>
                 <h2 className="text-sm sm:text-lg font-bold text-slate-800 flex items-center">
@@ -2748,7 +2752,7 @@ export function DashboardView({
 
 
             {/* Filter Search & Stasiun Summary */}
-            <div className="p-3 sm:p-4 bg-white border-b border-slate-100 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between shrink-0">
+            <div className="p-2.5 sm:p-4 bg-white border-b border-slate-100 flex flex-col sm:flex-row gap-2 sm:gap-3 items-stretch sm:items-center justify-between shrink-0">
               <div className="relative flex-1">
                 <Icon name="search" size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
@@ -2774,39 +2778,48 @@ export function DashboardView({
               {filteredDismantledList.length > 0 ? (
                 <>
                   {/* TAMPILAN MOBILE: KARTU KHUSUS MOBILE */}
-                  <div className="sm:hidden space-y-2.5">
+                  <div className="sm:hidden space-y-1.5">
                     {filteredDismantledList.map((cust, idx) => {
                       const disDate = getCustomerDismantleDate(cust);
                       return (
-                        <div key={idx} className="bg-white p-3 rounded-xl border border-slate-100 shadow-sm space-y-2">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <h4 className="text-xs font-bold text-slate-800 truncate">{cust.namaPelanggan || 'Tanpa Nama'}</h4>
-                              <div className="flex items-center gap-1.5 mt-0.5">
-                                <span className="text-[9px] font-mono font-bold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">{cust.idPelanggan || '-'}</span>
-                                <span className="text-[8.5px] uppercase font-bold text-slate-400">{toProperCase(cust.stasiun)}</span>
+                        <div key={idx} className="bg-white p-2.5 rounded-xl border border-slate-100 shadow-xs flex gap-2">
+                          <div className="w-7 h-7 rounded-lg bg-rose-50 text-rose-500 flex items-center justify-center shrink-0">
+                            <Icon name="x-circle" size={13} />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-start justify-between gap-1.5">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <h4 className="text-xs font-bold text-slate-800 truncate leading-tight">{cust.namaPelanggan || 'Tanpa Nama'}</h4>
+                                  <span className="text-[9px] font-mono font-bold bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded shrink-0">{cust.idPelanggan || '-'}</span>
+                                </div>
+                                <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                  <span className="text-[8.5px] uppercase font-bold text-slate-400">{toProperCase(cust.stasiun)}</span>
+                                </div>
+                              </div>
+                              <span className="px-2 py-0.5 rounded text-[8px] font-bold uppercase tracking-wider border border-slate-300 bg-slate-100 text-slate-700 shrink-0">
+                                DISMANTLED
+                              </span>
+                            </div>
+
+                            <div className="flex items-center justify-between text-[9px] text-slate-500 mt-1 gap-2">
+                              <div className="flex items-center gap-1 truncate">
+                                <Icon name="server" size={10} className="text-slate-400 shrink-0" />
+                                <span className="truncate">{cust.odpAktual || '-'}{cust.portOdp ? ` / P.${cust.portOdp}` : ''}</span>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <Icon name="calendar" size={10} className="text-slate-400" />
+                                <span>{disDate || '-'}</span>
                               </div>
                             </div>
-                            <span className="px-2 py-0.5 rounded text-[8.5px] font-bold uppercase tracking-wider border border-slate-300 bg-slate-100 text-slate-700 shrink-0">
-                              DISMANTLED
-                            </span>
-                          </div>
 
-                          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-50 text-[10px]">
-                            <div className="bg-slate-50 p-2 rounded-lg border border-slate-100">
-                              <span className="text-slate-400 font-bold text-[8px] uppercase block">ODP / Port</span>
-                              <span className="font-semibold text-slate-700">{cust.odpAktual || '-'}{cust.portOdp ? ` / Port ${cust.portOdp}` : ''}</span>
-                            </div>
-                            <div className="bg-slate-50 p-2 rounded-lg border border-slate-100">
-                              <span className="text-slate-400 font-bold text-[8px] uppercase block">Tanggal Dismantle</span>
-                              <span className="font-semibold text-slate-700 truncate block">{disDate || '-'}</span>
-                            </div>
+                            {cust.catatan && (
+                              <div className="mt-1.5 text-[10px] text-slate-600 bg-slate-50 p-2 rounded-lg border border-slate-100 leading-snug break-words">
+                                <span className="font-bold mr-1 text-slate-700 text-[9px] uppercase">Dismantle:</span>
+                                {cust.catatan}
+                              </div>
+                            )}
                           </div>
-                          {cust.catatan && (
-                            <div className="text-[9.5px] text-slate-500 bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-100">
-                              Catatan: {cust.catatan}
-                            </div>
-                          )}
                         </div>
                       );
                     })}
@@ -2870,10 +2883,7 @@ export function DashboardView({
             <div className="p-3 sm:p-4 border-t border-slate-100 flex justify-end items-center bg-white shrink-0">
               <button onClick={() => setShowDismantledModal(false)} className="w-full sm:w-auto px-5 py-2 text-xs font-bold text-white bg-slate-800 hover:bg-slate-900 rounded-lg shadow-md transition-all active:scale-95">Tutup</button>
             </div>
-          </div>
-        </div>,
-        document.body
-      )}
+      </MobileBottomSheet>
 
       {/* --- MODAL DETAIL PO RELEASE PER STASIUN (SUPABASE INTEGRATED) --- */}
       <PoReleaseModal
@@ -2912,4 +2922,4 @@ export function DashboardView({
   );
 }
 
-export default DashboardView;
+export default React.memo(DashboardView);

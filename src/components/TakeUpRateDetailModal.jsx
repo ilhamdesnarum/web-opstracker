@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import ReactDOM from 'react-dom';
+import MobileBottomSheet from './MobileBottomSheet';
 import {
   X,
   Search,
@@ -304,35 +304,31 @@ export const TakeUpRateDetailModal = ({
     }
   };
 
-  if (!isOpen) return null;
-
-  return ReactDOM.createPortal(
-    <div className="fixed inset-0 z-[10000] flex items-center justify-center p-2.5 sm:p-5">
-      {/* Backdrop Blur */}
-      <div
-        className="absolute inset-0 bg-slate-950/75 animate-fade"
-        onClick={onClose}
-      />
-
-      {/* Modal Container */}
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-6xl relative z-10 flex flex-col max-h-[92vh] overflow-hidden border border-slate-200 animate-modal">
-
+  return (
+    <MobileBottomSheet
+      isOpen={isOpen}
+      onClose={onClose}
+      maxWidthClass="max-w-6xl"
+      desktopMaxHeightClass="sm:max-h-[92vh]"
+      borderClass="border-slate-200"
+      zIndexClass="z-[10000]"
+    >
         {/* MODAL HEADER */}
-        <div className="p-4 sm:p-5 border-b border-slate-100 bg-slate-50/90 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 shrink-0 shadow-xs">
-              <TrendingUp size={20} />
+        <div className="px-4 py-3 sm:p-5 border-b border-slate-100 bg-slate-50/90 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 shrink-0 shadow-xs">
+              <TrendingUp size={18} />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base sm:text-lg font-bold text-slate-800 tracking-tight truncate">
-                  Rincian Take-Up Rate & Akumulasi Potensi Homeconnect (HC)
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                <h2 className="text-sm sm:text-lg font-bold text-slate-800 tracking-tight truncate">
+                  Rincian Take-Up Rate & Potensi HC
                 </h2>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                  {dynamicStationData.length} Stasiun • {globalSummary.totalRfsCapacity.toLocaleString('id-ID')} HP RFS
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200 whitespace-nowrap">
+                  {dynamicStationData.length} Stasiun • {globalSummary.totalRfsCapacity.toLocaleString('id-ID')} RFS
                 </span>
               </div>
-              <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 truncate">
+              <p className="hidden sm:block text-xs text-slate-500 mt-0.5 truncate">
                 Tingkat penetrasi aktivasi dan akumulasi kapasitas Homepass Ready For Sale (RFS) yang siap dipasarkan.
               </p>
             </div>
@@ -347,8 +343,10 @@ export const TakeUpRateDetailModal = ({
           </button>
         </div>
 
+        {/* Scrollable Body di Mobile, Split Fixed+Scroll di Desktop */}
+        <div className="flex-1 min-h-0 overflow-y-auto sm:overflow-hidden sm:flex sm:flex-col custom-scrollbar">
         {/* 4 KPI SUMMARY CARDS BANNER */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 p-4 sm:p-5 bg-white border-b border-slate-100 shrink-0">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 p-3 sm:p-5 bg-white border-b border-slate-100 shrink-0">
           {/* Card 1: Realisasi Take-Up Rate */}
           <div className="p-3.5 rounded-xl border border-slate-200/80 bg-slate-50/60 flex flex-col justify-between shadow-2xs">
             <div className="flex items-center justify-between mb-1">
@@ -573,8 +571,51 @@ export const TakeUpRateDetailModal = ({
         </div>
 
         {/* TABEL DETAIL SEBARAN POTENSI HC PER STASIUN */}
-        <div className="overflow-x-auto overflow-y-auto flex-1 max-h-[46vh]">
-          <table className="w-full text-left border-collapse text-xs whitespace-nowrap min-w-[850px]">
+        <div className="sm:overflow-x-auto sm:overflow-y-auto sm:flex-1 sm:max-h-[46vh]">
+          {/* Mobile Cards */}
+          <div className="sm:hidden p-3 space-y-2.5">
+            {filteredAndSortedRows.length === 0 ? (
+              <div className="py-10 text-center text-slate-400">
+                <p className="text-xs font-medium">Tidak ada data stasiun yang sesuai dengan filter pencarian.</p>
+              </div>
+            ) : (
+              filteredAndSortedRows.map((row, idx) => (
+                <div key={row.stasiun} className="p-3 rounded-xl border border-slate-200/80 bg-white shadow-2xs space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-[10px] font-bold text-slate-400 w-4 shrink-0">#{idx + 1}</span>
+                      <span className="font-extrabold text-slate-800 text-xs truncate">{toProperCase(row.stasiun)}</span>
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200 whitespace-nowrap shrink-0">
+                        {row.poCount} PO
+                      </span>
+                    </div>
+                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-extrabold border shrink-0 ${row.healthColor}`}>
+                      <span className={`w-1.5 h-1.5 rounded-full ${row.dotColor}`}></span>
+                      {row.healthLabel}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5 text-[10px] pt-1.5 border-t border-slate-100">
+                    <div className="bg-slate-50 rounded-lg px-2 py-1">
+                      <span className="block text-[9px] text-slate-500">Kapasitas RFS</span>
+                      <strong className="text-slate-800 font-bold">{row.stationRfs.toLocaleString('id-ID')}</strong>
+                    </div>
+                    <div className="bg-blue-50/50 rounded-lg px-2 py-1">
+                      <span className="block text-[9px] text-slate-500">Realisasi HC</span>
+                      <strong className="text-blue-700 font-bold">{row.totAkt.toLocaleString('id-ID')} ({row.takeUpRateStr}%)</strong>
+                    </div>
+                    <div className="bg-emerald-50/70 rounded-lg px-2 py-1 border border-emerald-100">
+                      <span className="block text-[9px] text-emerald-700 font-bold">Potensi HC</span>
+                      <strong className="text-emerald-800 font-black">{row.potensiHcVal.toLocaleString('id-ID')} HP</strong>
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* Desktop Table */}
+          <table className="hidden sm:table w-full text-left border-collapse text-xs whitespace-nowrap min-w-[850px]">
             <thead className="bg-slate-50 text-slate-500 font-bold border-b border-slate-200 sticky top-0 z-10 text-[11px]">
               <tr>
                 <th className="px-3.5 py-3 text-center w-10">NO</th>
@@ -715,10 +756,11 @@ export const TakeUpRateDetailModal = ({
             </tfoot>
           </table>
         </div>
+        </div>
 
         {/* MODAL FOOTER & BUSINESS INSIGHT BOX */}
-        <div className="p-3.5 sm:px-5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs shrink-0">
-          <div className="flex items-center gap-2 text-slate-600 text-xs">
+        <div className="p-3 sm:p-3.5 sm:px-5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-3 text-xs shrink-0">
+          <div className="hidden sm:flex items-center gap-2 text-slate-600 text-xs">
             <Info size={15} className="text-emerald-600 shrink-0" />
             <span className="leading-tight text-[11px] text-slate-600">
               <strong>Penjelasan Bisnis:</strong> Target <strong>{DEFAULT_TARGET_TAKE_UP_RATE}%</strong> adalah tolok ukur standar industri FTTH. Akumulasi <strong>{globalSummary.totalPotensiHc.toLocaleString('id-ID')} HP ({globalSummary.potensiHcPctStr}%)</strong> merupakan port RFS yang siap dipasarkan secara agresif tanpa modal pembangunan baru.
@@ -727,14 +769,11 @@ export const TakeUpRateDetailModal = ({
 
           <button
             onClick={onClose}
-            className="px-4 py-2 rounded-xl font-bold bg-slate-200 hover:bg-slate-300 text-slate-700 transition-colors shadow-xs cursor-pointer shrink-0 self-end sm:self-auto"
+            className="w-full sm:w-auto px-5 py-2.5 sm:py-2 rounded-xl font-bold bg-slate-800 hover:bg-slate-900 sm:bg-slate-200 sm:hover:bg-slate-300 text-white sm:text-slate-700 transition-colors shadow-xs cursor-pointer shrink-0"
           >
             Tutup
           </button>
         </div>
-
-      </div>
-    </div>,
-    document.body
+    </MobileBottomSheet>
   );
 };

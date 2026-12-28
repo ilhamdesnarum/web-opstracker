@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import ReactDOM from 'react-dom';
 import XLSX from 'xlsx-js-style';
+import MobileBottomSheet from './MobileBottomSheet';
 import { toProperCase, getGlobalStatusStr } from '../utils';
 
 import Icon from './Icon';
@@ -120,6 +120,11 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
   const [currentMonth, setCurrentMonth] = useState(() => new Date().getMonth()); // 0-11
   const [selectedCell, setSelectedCell] = useState(null); // Modal detail sel
   const [searchQuery, setSearchQuery] = useState('');
+  const [mobileViewMode, setMobileViewMode] = useState('calendar'); // 'calendar' | 'summary'
+  const [mobileSelectedDate, setMobileSelectedDate] = useState(() => {
+    const t = new Date();
+    return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+  });
 
   // Navigasi bulan
   const handlePrevMonth = () => {
@@ -251,6 +256,18 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
       maxCellCount: maxCell
     };
   }, [preIndexedActiveCustomers, daysList, currentYear, currentMonth]);
+
+  // Sinkronkan tanggal terpilih mobile saat bulan/tahun diganti
+  useEffect(() => {
+    const monthPrefix = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-`;
+    if (mobileSelectedDate.startsWith(monthPrefix)) return;
+    if (todayStr.startsWith(monthPrefix)) {
+      setMobileSelectedDate(todayStr);
+      return;
+    }
+    const latestActiveDay = [...daysList].reverse().find(d => (dailyTotals[d.dateStr] || 0) > 0);
+    setMobileSelectedDate(latestActiveDay ? latestActiveDay.dateStr : (daysList[0]?.dateStr || ''));
+  }, [currentYear, currentMonth, daysList, dailyTotals, todayStr, mobileSelectedDate]);
 
   // Kalkulasi data visualisasi grafik batang samar pada background tabel
   const bgChartData = useMemo(() => {
@@ -458,18 +475,18 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
   return (
     <div className="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden flex flex-col mb-6">
       {/* HEADER CARD KALENDER */}
-      <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-start sm:items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shrink-0 shadow-xs">
-            <Icon name="calendar" size={20} />
+      <div className="p-3.5 sm:p-5 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
+        <div className="flex items-center gap-2.5 sm:gap-3">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shrink-0 shadow-xs">
+            <Icon name="calendar" size={18} />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-sm sm:text-base font-bold text-slate-800 tracking-tight">
+              <h2 className="text-sm sm:text-base font-bold text-slate-800 tracking-tight truncate">
                 Rekap Aktivasi Harian per Stasiun
               </h2>
             </div>
-            <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5">
+            <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
               Matriks sebaran aktivasi harian untuk seluruh stasiun di sepanjang jalur operasional
             </p>
           </div>
@@ -547,8 +564,8 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
         </div>
       </div>
 
-      {/* SUB-HEADER / LEGEND */}
-      <div className="px-4 py-2 bg-slate-50/60 border-b border-slate-100 flex items-center justify-between flex-wrap gap-2 text-[11px] text-slate-500">
+      {/* SUB-HEADER / LEGEND (DESKTOP) */}
+      <div className="hidden sm:flex px-4 py-2 bg-slate-50/60 border-b border-slate-100 items-center justify-between flex-wrap gap-2 text-[11px] text-slate-500">
         <div className="flex items-center gap-1.5">
           <Icon name="info" size={13} className="text-slate-400" />
           <span>Geser tabel ke kanan untuk melihat tanggal hingga akhir bulan.</span>
@@ -570,8 +587,184 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
         </div>
       </div>
 
-      {/* KONTEN UTAMA: TABEL MATRIKS */}
-      <div className="overflow-x-auto max-h-[560px] overflow-y-auto relative">
+      {/* KONTEN MOBILE (< sm): KALENDER 7 KOLOM + RINCIAN PER TANGGAL / RINGKASAN BULANAN */}
+      <div className="sm:hidden p-3 space-y-3 bg-white">
+        {/* Toggle Mode Mobile */}
+        <div className="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-xl">
+          <button
+            type="button"
+            onClick={() => setMobileViewMode('calendar')}
+            className={`py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${mobileViewMode === 'calendar' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600'}`}
+          >
+            Kalender Harian
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileViewMode('summary')}
+            className={`py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${mobileViewMode === 'summary' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600'}`}
+          >
+            Total Bulan ({STATIONS_ORDER.length} Stasiun)
+          </button>
+        </div>
+
+        {mobileViewMode === 'calendar' ? (
+          <>
+            {/* Grid Kalender 7 Kolom (Senin - Minggu) */}
+            <div className="border border-slate-200/80 rounded-xl p-2 bg-slate-50/40">
+              <div className="grid grid-cols-7 gap-1 mb-1.5 text-center">
+                {['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'].map((dn, i) => (
+                  <div key={dn} className={`text-[10px] font-bold uppercase tracking-wider py-1 ${i === 6 ? 'text-rose-500' : i === 5 ? 'text-amber-600' : 'text-slate-500'}`}>
+                    {dn}
+                  </div>
+                ))}
+              </div>
+              <div className="grid grid-cols-7 gap-1">
+                {Array.from({ length: (new Date(currentYear, currentMonth, 1).getDay() + 6) % 7 }).map((_, padIdx) => (
+                  <div key={`pad-${padIdx}`} className="h-12" />
+                ))}
+                {daysList.map((d) => {
+                  const count = dailyTotals[d.dateStr] || 0;
+                  const isSelected = mobileSelectedDate === d.dateStr;
+                  const badgeClass = count === 0
+                    ? 'text-slate-300'
+                    : count <= 10
+                      ? 'bg-blue-50 text-blue-700 border border-blue-200/80'
+                      : count <= 25
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
+                        : 'bg-emerald-600 text-white';
+
+                  return (
+                    <button
+                      key={d.day}
+                      type="button"
+                      onClick={() => setMobileSelectedDate(d.dateStr)}
+                      className={`h-12 rounded-lg flex flex-col items-center justify-between py-1 px-0.5 transition-all cursor-pointer border ${
+                        isSelected
+                          ? 'bg-blue-50/90 border-blue-500 ring-2 ring-blue-500/20 shadow-2xs'
+                          : d.isToday
+                            ? 'bg-white border-blue-300'
+                            : 'bg-white border-slate-100 hover:border-slate-300'
+                      }`}
+                    >
+                      <span className={`text-[10px] font-bold leading-none ${isSelected ? 'text-blue-700' : d.isSunday ? 'text-rose-600' : 'text-slate-700'}`}>
+                        {d.day}
+                      </span>
+                      <span className={`text-[9px] font-extrabold leading-none px-1.5 py-0.5 rounded-md min-w-[22px] text-center ${badgeClass}`}>
+                        {count > 0 ? count : '-'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Rincian Stasiun pada Tanggal Terpilih */}
+            {(() => {
+              const selectedDayObj = daysList.find(d => d.dateStr === mobileSelectedDate);
+              const dayTotal = dailyTotals[mobileSelectedDate] || 0;
+              const activeStations = STATIONS_ORDER
+                .map(st => ({
+                  station: st,
+                  items: (matrixData[st] && matrixData[st][mobileSelectedDate]) || []
+                }))
+                .filter(x => x.items.length > 0)
+                .sort((a, b) => b.items.length - a.items.length);
+
+              return (
+                <div className="border border-slate-200/80 rounded-xl overflow-hidden bg-white">
+                  <div className="px-3 py-2.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-800">
+                      {selectedDayObj ? `${selectedDayObj.dayName}, ${selectedDayObj.day} ${MONTH_NAMES[currentMonth]} ${currentYear}` : mobileSelectedDate}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-100 text-blue-700">
+                      {dayTotal} Aktivasi
+                    </span>
+                  </div>
+
+                  {activeStations.length === 0 ? (
+                    <div className="py-6 text-center text-xs text-slate-400">
+                      Belum ada aktivasi pada tanggal ini.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-100">
+                      {activeStations.map(({ station, items }) => (
+                        <button
+                          key={station}
+                          type="button"
+                          onClick={() => {
+                            if (selectedDayObj) {
+                              setSelectedCell({
+                                station,
+                                dateStr: selectedDayObj.dateStr,
+                                dayName: selectedDayObj.dayName,
+                                dayNumber: selectedDayObj.day,
+                                items
+                              });
+                              setSearchQuery('');
+                            }
+                          }}
+                          className="w-full px-3 py-2.5 flex items-center justify-between gap-2 hover:bg-slate-50 transition-colors text-left cursor-pointer"
+                        >
+                          <div className="flex-1 min-w-0">
+                            <div className="text-xs font-bold text-slate-800 truncate">{station}</div>
+                            <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden mt-1">
+                              <div
+                                className="h-full bg-emerald-500 rounded-full"
+                                style={{ width: `${Math.min((items.length / Math.max(dayTotal, 1)) * 100, 100)}%` }}
+                              />
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="px-2 py-0.5 rounded-md text-xs font-black bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              {items.length}
+                            </span>
+                            <Icon name="chevron-right" size={14} className="text-slate-400" />
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+          </>
+        ) : (
+          /* Ringkasan Total Bulanan per Stasiun di Mobile */
+          <div className="border border-slate-200/80 rounded-xl overflow-hidden divide-y divide-slate-100 bg-white">
+            {(() => {
+              const sortedStations = [...STATIONS_ORDER]
+                .map(st => ({ st, total: stationTotals[st] || 0 }))
+                .sort((a, b) => b.total - a.total);
+              const maxTotal = Math.max(...sortedStations.map(s => s.total), 1);
+
+              return sortedStations.map(({ st, total }, idx) => (
+                <div key={st} className="px-3 py-2.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-600 font-bold text-[10px] flex items-center justify-center shrink-0">
+                      {idx + 1}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold text-slate-800 truncate">{st}</div>
+                      <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden mt-1">
+                        <div
+                          className="h-full bg-blue-500 rounded-full"
+                          style={{ width: `${Math.min((total / maxTotal) * 100, 100)}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-md text-xs font-black bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
+                    {total}
+                  </span>
+                </div>
+              ));
+            })()}
+          </div>
+        )}
+      </div>
+
+      {/* KONTEN UTAMA DESKTOP (>= sm): TABEL MATRIKS */}
+      <div className="hidden sm:block overflow-x-auto max-h-[560px] overflow-y-auto relative">
         {/* VISUALISASI GRAFIK BATANG SAMAR DI BACKGROUND TABEL */}
         <svg
           className="absolute top-0 left-0 pointer-events-none select-none z-0"
@@ -620,21 +813,21 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
         >
           {/* KOLOM LEBAR PASTI */}
           <colgroup>
-            <col style={{ width: '170px', minWidth: '170px' }} />
+            <col className="w-[112px] min-w-[112px] sm:w-[170px] sm:min-w-[170px]" />
             {daysList.map(d => (
               <col key={d.day} style={{ width: '42px', minWidth: '42px' }} />
             ))}
-            <col style={{ width: '70px', minWidth: '70px' }} />
+            <col className="w-[52px] min-w-[52px] sm:w-[70px] sm:min-w-[70px]" />
           </colgroup>
 
           {/* HEADER ROW */}
           <thead>
             <tr className="h-[44px]">
               {/* Kolom Stasiun (FROZEN / STICKY LEFT) */}
-              <th className="sticky left-0 top-0 z-30 bg-slate-100 text-slate-700 font-bold px-4 py-3 min-w-[170px] max-w-[170px] border-b border-r border-slate-200 shadow-[3px_0_6px_-2px_rgba(0,0,0,0.08)]">
+              <th className="sticky left-0 top-0 z-30 bg-slate-100 text-slate-700 font-bold px-2.5 sm:px-4 py-3 w-[112px] min-w-[112px] max-w-[112px] sm:w-[170px] sm:min-w-[170px] sm:max-w-[170px] border-b border-r border-slate-200 shadow-[3px_0_6px_-2px_rgba(0,0,0,0.08)]">
                 <div className="flex items-center justify-between">
                   <span>STASIUN</span>
-                  <span className="text-[9px] font-normal text-slate-400 uppercase tracking-widest">(11 ST)</span>
+                  <span className="hidden sm:inline text-[9px] font-normal text-slate-400 uppercase tracking-widest">(11 ST)</span>
                 </div>
               </th>
 
@@ -665,7 +858,7 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
 
               {/* Kolom Total Stasiun (STICKY RIGHT - SOLID OPAQUE) */}
               <th
-                className="sticky right-0 top-0 z-30 bg-[#eff6ff] text-blue-900 font-extrabold px-3 py-3 min-w-[70px] text-center border-l-2 border-blue-200"
+                className="sticky right-0 top-0 z-30 bg-[#eff6ff] text-blue-900 font-extrabold px-2 sm:px-3 py-3 min-w-[54px] sm:min-w-[70px] text-center border-l-2 border-blue-200"
                 style={{
                   boxShadow: 'inset 0 -1px 0 #cbd5e1, -4px 0 6px -2px rgba(0,0,0,0.1)'
                 }}
@@ -682,13 +875,13 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
               return (
                 <tr key={st} className="group hover:bg-slate-50/80 transition-colors h-[36px]">
                   {/* KOLOM STASIUN (FROZEN / STICKY LEFT) */}
-                  <td className="sticky left-0 z-20 bg-white group-hover:bg-slate-50 text-slate-800 font-semibold px-4 py-2 border-b border-r border-slate-200 shadow-[3px_0_6px_-2px_rgba(0,0,0,0.08)]">
+                  <td className="sticky left-0 z-20 bg-white group-hover:bg-slate-50 text-slate-800 font-semibold px-2.5 sm:px-4 py-2 w-[112px] min-w-[112px] max-w-[112px] sm:w-[170px] sm:min-w-[170px] sm:max-w-[170px] border-b border-r border-slate-200 shadow-[3px_0_6px_-2px_rgba(0,0,0,0.08)]">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 truncate">
-                        <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px] flex items-center justify-center shrink-0">
+                        <span className="hidden sm:flex w-5 h-5 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px] items-center justify-center shrink-0">
                           {sIdx + 1}
                         </span>
-                        <span className="truncate text-xs font-bold text-slate-700" title={st}>
+                        <span className="truncate text-[11px] sm:text-xs font-bold text-slate-700" title={st}>
                           {st}
                         </span>
                       </div>
@@ -747,7 +940,7 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
           <tfoot>
             <tr className="sticky bottom-0 z-20 bg-slate-100 border-t-2 border-slate-300 font-bold h-[42px]">
               {/* CELL TOTAL HARIAN (STICKY LEFT & BOTTOM) */}
-              <td className="sticky left-0 bottom-0 z-40 bg-slate-200 text-slate-800 px-4 py-2 border-r border-slate-300 font-black text-xs shadow-[3px_0_6px_-2px_rgba(0,0,0,0.12)]">
+              <td className="sticky left-0 bottom-0 z-40 bg-slate-200 text-slate-800 px-2.5 sm:px-4 py-2 border-r border-slate-300 font-black text-[11px] sm:text-xs shadow-[3px_0_6px_-2px_rgba(0,0,0,0.12)]">
                 TOTAL HARIAN
               </td>
 
@@ -777,31 +970,31 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
       </div>
 
       {/* FOOTER STATS INFO */}
-      <div className="p-3 sm:px-5 bg-white border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
-        <div className="flex items-center gap-4 flex-wrap">
+      <div className="p-3 sm:px-5 bg-white border-t border-slate-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-1.5 sm:gap-2 text-xs text-slate-500">
+        <div className="flex items-center justify-between sm:justify-start w-full sm:w-auto gap-3 sm:gap-4 flex-wrap">
           <span>
             Total Bulan Ini: <strong className="text-slate-800">{grandTotal} Pelanggan</strong>
           </span>
-          <span className="text-slate-300">•</span>
+          <span className="hidden sm:inline text-slate-300">•</span>
           <span>
             Rata-rata: <strong className="text-slate-800">{(grandTotal / daysInMonth).toFixed(1)} / hari</strong>
           </span>
         </div>
-        <div className="text-[11px] text-slate-400">
+        <div className="text-[10px] sm:text-[11px] text-slate-400">
           *Data bersumber dari pelanggan berstatus AKTIF pada tanggal aktivasi terkait.
         </div>
       </div>
 
-      {/* MODAL POPUP RINCIAN AKTIVASI HARIAN PER STASIUN (PORTAL KE BODY DENGAN BACKDROP BLUR PENUH & TERKUNCI) */}
-      {selectedCell && ReactDOM.createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2.5 sm:p-6">
-          {/* Backdrop Blur Menyeluruh ke Seluruh Halaman (Sidebar, Header & Konten) */}
-          <div
-            className="fixed inset-0 bg-slate-950/75 animate-fade"
-            onClick={() => { setSelectedCell(null); setSearchQuery(''); }}
-          />
-
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-6xl lg:max-w-[85vw] overflow-hidden flex flex-col max-h-[85vh] sm:max-h-[90vh] relative z-10 animate-modal">
+      {/* MODAL POPUP RINCIAN AKTIVASI HARIAN PER STASIUN */}
+      <MobileBottomSheet
+        isOpen={Boolean(selectedCell)}
+        onClose={() => { setSelectedCell(null); setSearchQuery(''); }}
+        maxWidthClass="max-w-6xl lg:max-w-[85vw]"
+        desktopMaxHeightClass="sm:max-h-[90vh]"
+        borderClass="border-slate-200"
+      >
+        {selectedCell && (
+          <>
             {/* Modal Header */}
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/90">
               <div className="flex items-center gap-3">
@@ -984,10 +1177,9 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
                 </button>
               </div>
             </div>
-          </div>
-        </div>,
-        document.body
-      )}
+          </>
+        )}
+      </MobileBottomSheet>
     </div>
   );
 }

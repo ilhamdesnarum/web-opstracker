@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import MobileBottomSheet from './MobileBottomSheet';
 import { supabase } from '../supabaseClient';
 import { parseKmlOrKmz } from '../utils/kmlHelper';
 import { logActivity, getCurrentAuthUser } from '../services/activityLogService';
@@ -424,8 +425,6 @@ export default function MasterKmlModal({ isOpen, onClose, onPlotToMap, currentUs
     }
   };
 
-  if (!isOpen) return null;
-
   // Filter file sesuai pencarian
   const filteredFiles = files.filter(f => {
     if (!searchQuery.trim()) return true;
@@ -433,13 +432,13 @@ export default function MasterKmlModal({ isOpen, onClose, onPlotToMap, currentUs
   });
 
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5">
-      {/* Backdrop */}
-      <div 
-        className="absolute inset-0 bg-slate-950/70 animate-fade"
-        onClick={() => !uploadProgress && onClose()} 
-      />
-
+    <MobileBottomSheet
+      isOpen={isOpen}
+      onClose={() => !uploadProgress && onClose()}
+      maxWidthClass="max-w-4xl"
+      desktopMaxHeightClass="sm:max-h-[90vh]"
+      borderClass="border-slate-200"
+    >
       {/* Hidden File Inputs */}
       <input 
         type="file" 
@@ -456,9 +455,6 @@ export default function MasterKmlModal({ isOpen, onClose, onPlotToMap, currentUs
         className="hidden" 
       />
 
-      {/* Modal Card */}
-      <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-4xl relative z-10 flex flex-col max-h-[90vh] overflow-hidden animate-modal">
-        
         {/* HEADER MODAL */}
         <div className="p-5 sm:p-6 border-b border-slate-100 flex items-start justify-between bg-gradient-to-r from-slate-50 via-white to-blue-50/40 shrink-0">
           <div className="flex items-center gap-3">
@@ -757,8 +753,6 @@ export default function MasterKmlModal({ isOpen, onClose, onPlotToMap, currentUs
             </button>
           </div>
         </div>
-
-      </div>
-    </div>
+    </MobileBottomSheet>
   );
 }

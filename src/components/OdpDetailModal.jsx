@@ -1,7 +1,7 @@
 import { cleanOdpStr, isStationMatch, normalizeTahapStr } from '../utils';
 import { getGlobalStatusStr } from '../utils/customerHelpers';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import ReactDOM from 'react-dom';
+import MobileBottomSheet from './MobileBottomSheet';
 import Icon from './Icon';
 
 // ==========================================
@@ -292,12 +292,14 @@ function OdpDetailModal({ odp, pelangganData, allOdps = [], onClose }) {
     return realCustomers.filter(c => c.statusLabel === 'DISMANTLED').length;
   }, [realCustomers]);
 
-  const modalContent = (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 sm:p-6">
-      <div className="absolute inset-0 bg-slate-900/60 animate-fade" onClick={onClose}></div>
-
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl relative z-10 animate-modal flex flex-col max-h-[90vh] overflow-hidden">
-
+  return (
+    <MobileBottomSheet
+      isOpen={true}
+      onClose={onClose}
+      maxWidthClass="max-w-4xl"
+      desktopMaxHeightClass="sm:max-h-[90vh]"
+      borderClass="border-slate-200"
+    >
         <div className="flex items-center justify-between p-5 border-b border-slate-100 bg-white shrink-0">
           <div>
             <h2 className="text-lg font-bold text-slate-800 flex items-center">
@@ -395,12 +397,8 @@ function OdpDetailModal({ odp, pelangganData, allOdps = [], onClose }) {
           </div>
           <button onClick={onClose} className="px-6 py-2.5 text-sm font-bold text-white bg-slate-800 hover:bg-slate-900 rounded-xl shadow-md transition-all active:scale-95">Tutup</button>
         </div>
-
-      </div>
-    </div>
+    </MobileBottomSheet>
   );
-
-  return ReactDOM.createPortal(modalContent, document.body);
 }
 
 export { MiniOdpMap, OdpDetailModal };

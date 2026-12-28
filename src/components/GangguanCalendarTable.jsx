@@ -4,6 +4,7 @@ import XLSX from 'xlsx-js-style';
 import { toProperCase, calculateTTR, standardizeDate } from '../utils';
 
 import Icon from './Icon';
+import MobileBottomSheet from './MobileBottomSheet';
 
 // Urutan stasiun spesifik jalur operasional dari Wadu ke Krengseng
 const STATIONS_ORDER = [
@@ -45,12 +46,17 @@ const MONTH_NAMES = [
 
 const DAY_NAMES = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 
-export default function GangguanCalendarTable({ visitData = [], onFilterTicketList }) {
+export default function GangguanCalendarTable({ visitData = [], onFilterTicketList, onPreviewEvidence }) {
   const now = new Date();
   const [currentYear, setCurrentYear] = useState(() => now.getFullYear());
   const [currentMonth, setCurrentMonth] = useState(() => now.getMonth()); // 0-11
   const [selectedCell, setSelectedCell] = useState(null); // Modal detail sel
   const [searchQuery, setSearchQuery] = useState('');
+  const [mobileViewMode, setMobileViewMode] = useState('calendar');
+  const [mobileSelectedDate, setMobileSelectedDate] = useState(() => {
+    const t = new Date();
+    return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+  });
 
   // Navigasi bulan
   const handlePrevMonth = () => {
@@ -107,6 +113,15 @@ export default function GangguanCalendarTable({ visitData = [], onFilterTicketLi
     }
     return days;
   }, [currentYear, currentMonth, daysInMonth, todayStr]);
+
+  useEffect(() => {
+    if (daysList.length === 0) return;
+    if (daysList.some(d => d.dateStr === todayStr)) {
+      setMobileSelectedDate(todayStr);
+    } else if (!daysList.some(d => d.dateStr === mobileSelectedDate)) {
+      setMobileSelectedDate(daysList[0].dateStr);
+    }
+  }, [daysList, todayStr]);
 
   const monthPrefix = useMemo(() => {
     return `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}`;
@@ -435,7 +450,7 @@ export default function GangguanCalendarTable({ visitData = [], onFilterTicketLi
                 Rekap Gangguan Harian per Stasiun
               </h2>
             </div>
-            <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5">
+            <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
               Matriks sebaran gangguan harian untuk seluruh stasiun di sepanjang jalur operasional
             </p>
           </div>
@@ -512,8 +527,8 @@ export default function GangguanCalendarTable({ visitData = [], onFilterTicketLi
         </div>
       </div>
 
-      {/* PETUNJUK & LEGEND INTENSITAS GANGGUAN */}
-      <div className="px-4 py-2 bg-slate-50/60 border-b border-slate-100 flex items-center justify-between flex-wrap gap-2 text-[11px] text-slate-500">
+      {/* PETUNJUK & LEGEND INTENSITAS GANGGUAN (DESKTOP) */}
+      <div className="hidden sm:flex px-4 py-2 bg-slate-50/60 border-b border-slate-100 items-center justify-between flex-wrap gap-2 text-[11px] text-slate-500">
         <div className="flex items-center gap-1.5">
           <Icon name="info" size={13} className="text-slate-400" />
           <span>Geser tabel ke kanan untuk melihat tanggal hingga akhir bulan.</span>
@@ -535,8 +550,193 @@ export default function GangguanCalendarTable({ visitData = [], onFilterTicketLi
         </div>
       </div>
 
-      {/* WADAH TABEL (SCROLLABLE & STICKY COLUMN) */}
-      <div className="overflow-x-auto max-h-[560px] overflow-y-auto relative">
+      {/* KONTEN MOBILE (< sm): KALENDER 7 KOLOM + RINCIAN PER TANGGAL / RINGKASAN BULANAN */}
+      <div className="sm:hidden p-3 space-y-3 bg-white">
+        <div className="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-xl">
+          <button
+            type="button"
+            onClick={() => setMobileViewMode('calendar')}
+            className={`py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${mobileViewMode === 'calendar' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600'}`}
+          >
+            Kalender Harian
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileViewMode('summary')}
+            className={`py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${mobileViewMode === 'summary' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600'}`}
+          >
+            Total Bulan ({STATIONS_ORDER.length} Stasiun)
+          </button>
+        </div>
+
+        {mobileViewMode === 'calendar' ? (
+          <>
+            <div className="border border-slate-200/80 rounded-xl p-2 bg-slate-50/40">
+              <div className="grid grid-cols-7 gap-1 mb-1.5 text-center">
+                {['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'].map((dn, i) => (
+                  <div key={dn} className={`text-[10px] font-bold uppercase tracking-wider py-1 ${i === 6 ? 'text-rose-500' : i === 5 ? 'text-amber-600' : 'text-slate-500'}`}>
+                    {dn}
+                  </div>
+                ))}
+              </div>
+              <div className="grid grid-cols-7 gap-1">
+                {Array.from({ length: (new Date(currentYear, currentMonth, 1).getDay() + 6) % 7 }).map((_, padIdx) => (
+                  <div key={`pad-${padIdx}`} className="h-12" />
+                ))}
+                {daysList.map((d) => {
+                  const count = dailyTotals[d.dateStr] || 0;
+                  const isSelected = mobileSelectedDate === d.dateStr;
+                  const badgeClass = count === 0
+                    ? 'text-slate-300'
+                    : count <= 2
+                      ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                      : count <= 5
+                        ? 'bg-orange-100 text-orange-800 border border-orange-300'
+                        : 'bg-rose-600 text-white';
+
+                  return (
+                    <button
+                      key={d.day}
+                      type="button"
+                      onClick={() => setMobileSelectedDate(d.dateStr)}
+                      className={`h-12 rounded-lg flex flex-col items-center justify-between py-1 px-0.5 transition-all cursor-pointer border ${
+                        isSelected
+                          ? 'bg-blue-50/90 border-blue-500 ring-2 ring-blue-500/20 shadow-2xs'
+                          : d.isToday
+                            ? 'bg-white border-blue-300'
+                            : 'bg-white border-slate-100 hover:border-slate-300'
+                      }`}
+                    >
+                      <span className={`text-[10px] font-bold leading-none ${isSelected ? 'text-blue-700' : d.isSunday ? 'text-rose-600' : 'text-slate-700'}`}>
+                        {d.day}
+                      </span>
+                      <span className={`text-[9px] font-extrabold leading-none px-1.5 py-0.5 rounded-md min-w-[22px] text-center tabular-nums ${badgeClass}`}>
+                        {count > 0 ? count : '-'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {(() => {
+              const selectedDayObj = daysList.find(d => d.dateStr === mobileSelectedDate);
+              const dayTotal = dailyTotals[mobileSelectedDate] || 0;
+              const activeStations = STATIONS_ORDER
+                .map(st => ({
+                  station: st,
+                  items: (matrixData[st] && matrixData[st][mobileSelectedDate]) || []
+                }))
+                .filter(x => x.items.length > 0)
+                .sort((a, b) => b.items.length - a.items.length);
+
+              return (
+                <div className="border border-slate-200/80 rounded-xl overflow-hidden bg-white">
+                  <div className="px-3 py-2.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-800">
+                      {selectedDayObj ? `${selectedDayObj.dayName}, ${selectedDayObj.day} ${MONTH_NAMES[currentMonth]} ${currentYear}` : mobileSelectedDate}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">
+                      {dayTotal} Gangguan
+                    </span>
+                  </div>
+
+                  {activeStations.length === 0 ? (
+                    <div className="py-6 text-center text-xs text-slate-400">
+                      Tidak ada gangguan pada tanggal ini.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-100">
+                      {activeStations.map(({ station, items }) => {
+                        const pillStyle = items.length >= 3
+                          ? 'bg-rose-50 text-rose-700 border-rose-200'
+                          : items.length === 2
+                            ? 'bg-orange-50 text-orange-800 border-orange-200'
+                            : 'bg-amber-50 text-amber-700 border-amber-200';
+                        const barStyle = items.length >= 3
+                          ? 'bg-rose-500'
+                          : items.length === 2
+                            ? 'bg-orange-400'
+                            : 'bg-amber-400';
+
+                        return (
+                          <button
+                            key={station}
+                            type="button"
+                            onClick={() => {
+                              if (selectedDayObj) {
+                                setSelectedCell({
+                                  station,
+                                  date: selectedDayObj.dateStr,
+                                  dayName: selectedDayObj.dayName,
+                                  dayNumber: selectedDayObj.day,
+                                  items
+                                });
+                                setSearchQuery('');
+                              }
+                            }}
+                            className="w-full px-3 py-2.5 flex items-center justify-between gap-2 hover:bg-slate-50 transition-colors text-left cursor-pointer"
+                          >
+                            <div className="flex-1 min-w-0">
+                              <div className="text-xs font-bold text-slate-800 truncate">{station}</div>
+                              <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden mt-1">
+                                <div
+                                  className={`h-full rounded-full ${barStyle}`}
+                                  style={{ width: `${Math.min((items.length / Math.max(dayTotal, 1)) * 100, 100)}%` }}
+                                />
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className={`px-2 py-0.5 rounded-md text-xs font-black border tabular-nums ${pillStyle}`}>
+                                {items.length}
+                              </span>
+                              <Icon name="chevron-right" size={14} className="text-slate-400" />
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+          </>
+        ) : (
+          <div className="border border-slate-200/80 rounded-xl overflow-hidden divide-y divide-slate-100 bg-white">
+            {(() => {
+              const sortedStations = [...STATIONS_ORDER]
+                .map(st => ({ st, total: stationTotals[st] || 0 }))
+                .sort((a, b) => b.total - a.total);
+              const maxTotal = Math.max(...sortedStations.map(s => s.total), 1);
+
+              return sortedStations.map(({ st, total }, idx) => (
+                <div key={st} className="px-3 py-2.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-600 font-bold text-[10px] flex items-center justify-center shrink-0">
+                      {idx + 1}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold text-slate-800 truncate">{st}</div>
+                      <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden mt-1">
+                        <div
+                          className="h-full bg-blue-500 rounded-full"
+                          style={{ width: `${Math.min((total / maxTotal) * 100, 100)}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-md text-xs font-black bg-blue-50 text-blue-700 border border-blue-200 shrink-0 tabular-nums">
+                    {total}
+                  </span>
+                </div>
+              ));
+            })()}
+          </div>
+        )}
+      </div>
+
+      {/* WADAH TABEL (DESKTOP: SCROLLABLE & STICKY COLUMN) */}
+      <div className="hidden sm:block overflow-x-auto max-h-[560px] overflow-y-auto relative">
         {/* VISUALISASI GRAFIK BATANG SAMAR DI BACKGROUND TABEL */}
         <svg
           className="absolute top-0 left-0 pointer-events-none select-none z-0"
@@ -763,19 +963,19 @@ export default function GangguanCalendarTable({ visitData = [], onFilterTicketLi
         </div>
       </div>
 
-      {/* MODAL POPUP RINCIAN TIKET GANGGUAN (PORTAL KE BODY DENGAN TABEL ENTERPRISE & BACKDROP BLUR PENUH) */}
-      {selectedCell && ReactDOM.createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2.5 sm:p-6">
-          {/* Backdrop Blur Menyeluruh ke Seluruh Halaman (Sidebar, Header & Konten) */}
-          <div
-            className="fixed inset-0 bg-slate-950/75 animate-fade"
-            onClick={() => {
-              setSelectedCell(null);
-              setSearchQuery('');
-            }}
-          />
-
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-7xl xl:max-w-[85vw] overflow-hidden flex flex-col max-h-[85vh] sm:max-h-[90vh] relative z-10 animate-modal">
+      {/* MODAL POPUP RINCIAN TIKET GANGGUAN */}
+      <MobileBottomSheet
+        isOpen={!!selectedCell}
+        onClose={() => {
+          setSelectedCell(null);
+          setSearchQuery('');
+        }}
+        maxWidthClass="max-w-7xl xl:max-w-[85vw]"
+        desktopMaxHeightClass="sm:max-h-[90vh]"
+        borderClass="border border-slate-200"
+      >
+        {selectedCell && (
+          <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
             {/* Modal Header */}
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/90">
               <div className="flex items-center gap-3">
@@ -851,7 +1051,7 @@ export default function GangguanCalendarTable({ visitData = [], onFilterTicketLi
             </div>
 
             {/* Modal Search Bar & Toolbar */}
-            <div className="px-5 py-3 border-b border-slate-100 bg-white flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="px-4 sm:px-5 py-2.5 sm:py-3 border-b border-slate-100 bg-white flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3 shrink-0">
               <div className="relative w-full sm:w-80">
                 <input
                   type="text"
@@ -874,30 +1074,183 @@ export default function GangguanCalendarTable({ visitData = [], onFilterTicketLi
                 )}
               </div>
 
-              <div className="flex items-center gap-2.5 w-full sm:w-auto justify-between sm:justify-end">
-                {onFilterTicketList && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onFilterTicketList(selectedCell.station, selectedCell.date);
-                      setSelectedCell(null);
-                      setSearchQuery('');
-                    }}
-                    className="sm:hidden inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-blue-50 border border-blue-200 text-blue-700 rounded-xl cursor-pointer"
-                  >
-                    <Icon name="filter" size={13} />
-                    <span>Filter di Tabel</span>
-                  </button>
-                )}
+              <div className={`flex items-center gap-2.5 w-full sm:w-auto justify-end ${searchQuery ? 'flex' : 'hidden sm:flex'}`}>
                 <div className="text-xs text-slate-500 font-medium">
                   Menampilkan <strong className="text-slate-800 font-bold">{filteredModalItems.length}</strong> dari {selectedCell.items.length} tiket
                 </div>
               </div>
             </div>
 
-            {/* Modal Body: Tabel Data Tiket Gangguan Resmi (Fit 100% tanpa scroll horizontal) */}
-            <div className="overflow-y-auto max-h-[56vh] flex-1">
-              <table className="w-full text-left border-collapse text-xs">
+            {/* Modal Body */}
+            <div className="overflow-y-auto flex-1 min-h-0">
+              {/* Mobile Card List (< sm) */}
+              <div className="sm:hidden p-3 space-y-2.5 bg-slate-50/50">
+                {filteredModalItems.length === 0 ? (
+                  <div className="px-4 py-10 text-center text-xs text-slate-400 bg-white rounded-xl border border-slate-100">
+                    Tidak ada tiket gangguan yang cocok dengan kata kunci pencarian.
+                  </div>
+                ) : (
+                  filteredModalItems.map((ticket, idx) => {
+                    const isDone = ['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(String(ticket.status || '').toUpperCase());
+                    const cleanTindakan = getCleanTindakan(ticket.tindakan || ticket.perbaikan || ticket.tindakan_perbaikan);
+                    const ttrString = ticket.ttr || (isDone ? calculateTTR(ticket.timestampOpen || ticket.timestamp, ticket.waktuClose || ticket.waktuSelesai || ticket.closedAt || ticket.timestampClose) : null);
+                    const odpLabel = ticket.kodeOdp || ticket.odpAktual || ticket.odp;
+                    const portLabel = ticket.port || ticket.portOdp;
+                    const woNum = ticket.noWo || ticket.no_wo || ticket._noWo || '';
+                    const tipeUpper = String(ticket.tipeVisit || ticket.tipe_visit || '').toUpperCase();
+                    const isWo = Boolean(woNum) || tipeUpper.includes('WO');
+
+                    let displayTime = '';
+                    if (ticket.timestamp) {
+                      const str = String(ticket.timestamp);
+                      if (str.includes(' ')) {
+                        displayTime = str.split(' ')[1].substring(0, 5) + ' WIB';
+                      } else if (str.includes('T')) {
+                        displayTime = str.split('T')[1].substring(0, 5) + ' WIB';
+                      } else {
+                        displayTime = str;
+                      }
+                    }
+
+                    return (
+                      <div key={ticket.idPelanggan || idx} className="bg-white rounded-xl border border-slate-200/80 p-3 shadow-2xs space-y-2">
+                        {/* Header: Nama + ID + Jenis Visit + Status */}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs font-bold text-slate-800 truncate">
+                                {ticket.namaPelanggan || 'Tanpa Nama'}
+                              </span>
+                              <span className="font-mono font-bold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded text-[10px] shrink-0">
+                                {ticket.idPelanggan || '-'}
+                              </span>
+                              {isWo ? (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold font-mono bg-blue-50 text-blue-700 border border-blue-200/80 shrink-0">
+                                  {woNum ? `WO: ${woNum}` : 'WO'}
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold font-mono uppercase bg-purple-50 text-purple-700 border border-purple-200/80 shrink-0">
+                                  PROAKTIF
+                                </span>
+                              )}
+                            </div>
+                            {odpLabel && (
+                              <div className="mt-1 text-[10.5px] font-mono font-semibold text-slate-500">
+                                {odpLabel}{portLabel ? ` (P.${portLabel})` : ''}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex flex-col items-end gap-1 shrink-0">
+                            {isDone ? (
+                              <span className="px-2 py-0.5 rounded text-[9.5px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                DONE
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded text-[9.5px] font-bold uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200">
+                                OPEN
+                              </span>
+                            )}
+                            {ttrString ? (
+                              <span className="text-[9.5px] font-semibold text-emerald-700">
+                                TTR: {ttrString}
+                              </span>
+                            ) : !isDone ? (
+                              <span className="text-[9.5px] text-amber-600 font-semibold">Dalam Proses</span>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        {/* Keluhan & Tindakan (UI selaras dengan Daftar Tiket di Beranda) */}
+                        <div className="space-y-1.5">
+                          <div className="bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-1.5 text-[11px] leading-snug break-words space-y-1.5">
+                            <div>
+                              <span className="font-bold text-rose-600">
+                                [{ticket.keluhan || 'Gangguan'}]
+                              </span>
+                              {(ticket.catatan || ticket.deskripsi) && (
+                                <span className="text-slate-600 ml-1">
+                                  {ticket.catatan || ticket.deskripsi}
+                                </span>
+                              )}
+                            </div>
+                            {ticket.evidenceLaporan && onPreviewEvidence && (
+                              <div className="pt-1.5 border-t border-slate-200/70 flex items-center justify-between gap-2">
+                                <span className="text-[9.5px] text-blue-700 font-bold uppercase tracking-wider">Evidence Laporan:</span>
+                                <button
+                                  type="button"
+                                  onClick={() => onPreviewEvidence({
+                                    url: ticket.evidenceLaporan,
+                                    type: 'laporan',
+                                    title: `Evidence Laporan - ${ticket.namaPelanggan || 'Pelanggan'}`
+                                  })}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10px] font-bold rounded border border-blue-200 transition-colors cursor-pointer"
+                                >
+                                  <Icon name="image" size={11} className="text-blue-500" />
+                                  <span>Lihat Foto Laporan</span>
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
+                          {cleanTindakan || ticket.evidencePerbaikan ? (
+                            <div className="bg-emerald-50/70 border border-emerald-100 rounded-lg px-2.5 py-1.5 text-[11px] text-emerald-800 leading-snug break-words space-y-1.5">
+                              {cleanTindakan && (
+                                <div>
+                                  <span className="font-bold">TINDAKAN:</span> {cleanTindakan}
+                                </div>
+                              )}
+                              {ticket.evidencePerbaikan && onPreviewEvidence && (
+                                <div className={`${cleanTindakan ? 'pt-1.5 border-t border-emerald-200/70' : ''} flex items-center justify-between gap-2`}>
+                                  <span className="text-[9.5px] text-emerald-700 font-bold uppercase tracking-wider">Evidence Perbaikan:</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => onPreviewEvidence({
+                                      url: ticket.evidencePerbaikan,
+                                      type: 'perbaikan',
+                                      title: `Evidence Perbaikan - ${ticket.namaPelanggan || 'Pelanggan'}`
+                                    })}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 bg-white hover:bg-emerald-100 text-emerald-800 text-[10px] font-bold rounded border border-emerald-300 transition-colors cursor-pointer"
+                                  >
+                                    <Icon name="image" size={11} className="text-emerald-600" />
+                                    <span>Lihat Foto Perbaikan</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="text-[10.5px] text-slate-400 italic px-0.5">
+                              Belum ada tindakan
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Footer Kartu: Petugas di kiri, Waktu di kanan */}
+                        {(ticket.petugas || displayTime) && (
+                          <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100/80 text-[10.5px]">
+                            <div className="flex items-center gap-1 min-w-0 truncate">
+                              <Icon name="user" size={11} className="text-purple-500 shrink-0" />
+                              <span className="text-slate-500 shrink-0">Teknisi:</span>
+                              <span className="font-bold text-slate-700 truncate">
+                                {ticket.petugas ? String(ticket.petugas).replace(/^@/, '') : '-'}
+                              </span>
+                            </div>
+                            {displayTime && (
+                              <div className="flex items-center gap-1 text-slate-500 shrink-0 font-mono">
+                                <Icon name="clock" size={11} className="text-slate-400 shrink-0" />
+                                <span>{displayTime}</span>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Desktop Table (>= sm) */}
+              <table className="hidden sm:table w-full text-left border-collapse text-xs">
                 <thead className="bg-slate-50 text-slate-500 font-bold border-b border-slate-200 sticky top-0 z-10 text-[11px]">
                   <tr>
                     <th className="px-2.5 py-2.5 text-center w-10">NO</th>
@@ -1043,17 +1396,17 @@ export default function GangguanCalendarTable({ visitData = [], onFilterTicketLi
             </div>
 
             {/* Modal Footer */}
-            <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/80 flex items-center justify-between text-xs">
-              <div className="flex items-center gap-2 text-slate-500 text-xs">
+            <div className="px-4 sm:px-5 py-3 sm:py-3.5 border-t border-slate-100 bg-slate-50/80 flex items-center justify-end sm:justify-between text-xs shrink-0">
+              <div className="hidden sm:flex items-center gap-2 text-slate-500 text-xs">
                 <span>Stasiun: <strong className="text-slate-700 font-bold">{selectedCell.station}</strong></span>
                 <span className="text-slate-300">•</span>
                 <span>Total: <strong className="text-blue-600 font-bold">{selectedCell.items.length} Tiket</strong></span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 w-full sm:w-auto">
                 <button
                   type="button"
                   onClick={handleExportModalExcel}
-                  className="sm:hidden px-3 py-1.5 rounded-xl font-bold bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 text-xs cursor-pointer"
+                  className="sm:hidden px-3.5 py-2.5 rounded-xl font-bold bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 text-xs cursor-pointer shrink-0"
                 >
                   Excel
                 </button>
@@ -1063,16 +1416,15 @@ export default function GangguanCalendarTable({ visitData = [], onFilterTicketLi
                     setSelectedCell(null);
                     setSearchQuery('');
                   }}
-                  className="px-4 py-2 rounded-xl font-bold bg-slate-200 hover:bg-slate-300 text-slate-700 transition-colors shadow-xs cursor-pointer"
+                  className="flex-1 sm:flex-none px-4 py-2.5 sm:py-2 rounded-xl font-bold bg-slate-900 hover:bg-slate-800 sm:bg-slate-200 sm:hover:bg-slate-300 text-white sm:text-slate-700 transition-colors shadow-xs cursor-pointer"
                 >
                   Tutup
                 </button>
               </div>
             </div>
           </div>
-        </div>,
-        document.body
-      )}
+        )}
+      </MobileBottomSheet>
     </div>
   );
 }

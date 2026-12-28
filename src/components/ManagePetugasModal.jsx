@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import ReactDOM from 'react-dom';
+import MobileBottomSheet from './MobileBottomSheet';
 import Icon from './Icon';
 import { supabase } from '../supabaseClient';
 import { logActivity } from '../services/activityLogService';
@@ -833,48 +834,38 @@ export default function ManagePetugasModal({
     return `https://wa.me/${digits}`;
   };
 
-  if (!isOpen) return null;
-
-  return ReactDOM.createPortal(
-    <div className="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-      {/* Backdrop Gelap Menyeluruh Tanpa Blur */}
-      <div className="fixed inset-0 bg-slate-950/75 transition-opacity" onClick={onClose} />
-
-      {/* Toast */}
-      {toast && (
-        <div className={`fixed top-5 right-5 z-[10001] px-4 py-2.5 rounded-xl shadow-md border text-xs font-bold flex items-center gap-2 ${toast.type === 'error'
-          ? 'bg-rose-600 text-white border-rose-700'
-          : 'bg-emerald-600 text-white border-emerald-700'
-          }`}>
-          <Icon name={toast.type === 'error' ? 'alert-triangle' : 'check-circle-2'} size={15} className="shrink-0" />
-          <span>{toast.message}</span>
-        </div>
-      )}
-
-      {/* Dialog Card Modal */}
-      <div className="relative z-10 bg-white rounded-2xl shadow-2xl w-[96vw] max-w-[1280px] max-h-[92vh] flex flex-col overflow-hidden border border-slate-200 animate-in zoom-in-95 duration-150 my-auto">
+  return (
+    <>
+      <MobileBottomSheet
+        isOpen={isOpen}
+        onClose={onClose}
+        maxWidthClass="max-w-[1280px]"
+        desktopMaxHeightClass="sm:max-h-[92vh]"
+        borderClass="border-slate-200"
+        zIndexClass="z-[10000]"
+      >
         {/* MODAL HEADER */}
-        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 bg-white flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 border border-blue-100">
-              <Icon name="user-check" size={18} />
+        <div className="px-3.5 sm:px-6 py-3 sm:py-4 border-b border-slate-100 bg-white flex items-center justify-between gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 border border-blue-100">
+              <Icon name="user-check" size={17} />
             </div>
             <div className="min-w-0">
               <h3 className="font-bold text-slate-900 text-sm sm:text-base leading-tight truncate">
                 Kelola Master Data Petugas
               </h3>
-              <p className="text-slate-500 text-xs mt-0.5 truncate">
+              <p className="hidden sm:block text-slate-500 text-xs mt-0.5 truncate">
                 Database teknisi &amp; piket operasional lapangan PT DESNARUM JAYA AKASHA
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={handleSyncStarliteIkrs}
               disabled={isSyncingStarliteIkr || isLoading}
-              className="px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 disabled:opacity-50"
+              className="p-2 sm:px-3 sm:py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 disabled:opacity-50"
               title="Sinkronkan akun_ikr & partner_ikr_id dari API Starlite (GET /mitra/ikr)"
             >
               <Icon name="refresh-cw" size={13} className={isSyncingStarliteIkr ? 'animate-spin' : ''} />
@@ -884,19 +875,20 @@ export default function ManagePetugasModal({
             <button
               type="button"
               onClick={showForm ? () => { setShowForm(false); setIsProcessingPending(false); } : handleOpenAdd}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 ${showForm
+              className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1 sm:gap-1.5 transition-all cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 ${showForm
                 ? 'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200'
                 : 'bg-blue-600 text-white hover:bg-blue-700 shadow-xs'
                 }`}
             >
               <Icon name={showForm ? "x" : "plus"} size={14} />
-              <span>{showForm ? "Tutup Form" : "Tambah Petugas"}</span>
+              <span className="sm:hidden">{showForm ? "Tutup" : "Tambah"}</span>
+              <span className="hidden sm:inline">{showForm ? "Tutup Form" : "Tambah Petugas"}</span>
             </button>
 
             <button
               type="button"
               onClick={onClose}
-              className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              className="p-1.5 sm:p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               title="Tutup Modal"
               aria-label="Tutup modal petugas"
             >
@@ -905,71 +897,74 @@ export default function ManagePetugasModal({
           </div>
         </div>
 
-        {/* KPI STATS STRIP (COMPACT HORIZONTAL) */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 px-4 sm:px-6 py-3 bg-slate-50/70 border-b border-slate-100 shrink-0">
-          <div className="bg-white px-3.5 py-2.5 rounded-xl border border-slate-200/80 flex items-center gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
-              <Icon name="users" size={15} />
+        {/* KPI STATS STRIP (1-ROW HORIZONTAL SCROLL ON MOBILE, 4-COL GRID ON DESKTOP) */}
+        <div className="flex overflow-x-auto no-scrollbar lg:grid lg:grid-cols-4 gap-2 sm:gap-3 px-3.5 sm:px-6 py-2.5 sm:py-3 bg-slate-50/70 border-b border-slate-100 shrink-0">
+          <div className="bg-white px-2.5 sm:px-3.5 py-2 sm:py-2.5 rounded-xl border border-slate-200/80 flex items-center gap-2 sm:gap-3 shrink-0 lg:shrink min-w-[155px] sm:min-w-[180px] lg:min-w-0">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+              <Icon name="users" size={14} />
             </div>
             <div className="min-w-0">
               <div className="flex items-baseline gap-1.5">
-                <span className="text-lg font-bold text-slate-900 tabular-nums leading-none">{totalCount}</span>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">Total Petugas</span>
+                <span className="text-base sm:text-lg font-bold text-slate-900 tabular-nums leading-none">{totalCount}</span>
+                <span className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">Petugas</span>
               </div>
-              <span className="text-[11px] text-slate-500 truncate block mt-0.5 tabular-nums">
+              <span className="sm:hidden text-[10px] text-slate-500 block mt-0.5 tabular-nums">
+                {provCount} Prov · {assuranceCount} Assur
+              </span>
+              <span className="hidden sm:block text-[11px] text-slate-500 truncate mt-0.5 tabular-nums">
                 {provCount} Provisioning · {assuranceCount} Assurance
               </span>
             </div>
           </div>
 
-          <div className="bg-white px-3.5 py-2.5 rounded-xl border border-slate-200/80 flex items-center gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-              <Icon name="check-circle-2" size={15} />
+          <div className="bg-white px-2.5 sm:px-3.5 py-2 sm:py-2.5 rounded-xl border border-slate-200/80 flex items-center gap-2 sm:gap-3 shrink-0 lg:shrink min-w-[135px] sm:min-w-[160px] lg:min-w-0">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+              <Icon name="check-circle-2" size={14} />
             </div>
             <div className="min-w-0">
               <div className="flex items-baseline gap-1.5">
-                <span className="text-lg font-bold text-emerald-700 tabular-nums leading-none">{activeCount}</span>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">Aktif</span>
+                <span className="text-base sm:text-lg font-bold text-emerald-700 tabular-nums leading-none">{activeCount}</span>
+                <span className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">Aktif</span>
               </div>
               {pendingCount > 0 ? (
                 <button
                   type="button"
                   onClick={() => setStatusFilter(statusFilter === 'Pending' ? 'ALL' : 'Pending')}
-                  className="text-[11px] font-bold text-amber-700 hover:underline truncate block mt-0.5 cursor-pointer text-left"
+                  className="text-[10px] sm:text-[11px] font-bold text-amber-700 hover:underline truncate block mt-0.5 cursor-pointer text-left"
                 >
-                  {pendingCount} Menunggu Persetujuan
+                  {pendingCount} Pending
                 </button>
               ) : (
-                <span className="text-[11px] text-slate-500 truncate block mt-0.5">Siap Bertugas</span>
+                <span className="text-[10px] sm:text-[11px] text-slate-500 truncate block mt-0.5">Siap Bertugas</span>
               )}
             </div>
           </div>
 
-          <div className="bg-white px-3.5 py-2.5 rounded-xl border border-slate-200/80 flex items-center gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-              <Icon name="user-check" size={15} />
+          <div className="bg-white px-2.5 sm:px-3.5 py-2 sm:py-2.5 rounded-xl border border-slate-200/80 flex items-center gap-2 sm:gap-3 shrink-0 lg:shrink min-w-[155px] sm:min-w-[175px] lg:min-w-0">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+              <Icon name="user-check" size={14} />
             </div>
             <div className="min-w-0">
               <div className="flex items-baseline gap-1.5">
-                <span className="text-lg font-bold text-blue-700 tabular-nums leading-none">{leaderCount}</span>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">Leader</span>
+                <span className="text-base sm:text-lg font-bold text-blue-700 tabular-nums leading-none">{leaderCount}</span>
+                <span className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">Leader</span>
               </div>
-              <span className="text-[11px] text-slate-500 truncate block mt-0.5 tabular-nums">
+              <span className="text-[10px] sm:text-[11px] text-slate-500 truncate block mt-0.5 tabular-nums">
                 {spvCount} SPV · {tlOnlyCount} TL Stasiun
               </span>
             </div>
           </div>
 
-          <div className="bg-white px-3.5 py-2.5 rounded-xl border border-slate-200/80 flex items-center gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-              <Icon name="map-pin" size={15} />
+          <div className="bg-white px-2.5 sm:px-3.5 py-2 sm:py-2.5 rounded-xl border border-slate-200/80 flex items-center gap-2 sm:gap-3 shrink-0 lg:shrink min-w-[140px] sm:min-w-[160px] lg:min-w-0">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+              <Icon name="map-pin" size={14} />
             </div>
             <div className="min-w-0">
               <div className="flex items-baseline gap-1.5">
-                <span className="text-lg font-bold text-indigo-700 tabular-nums leading-none">{uniqueStasiunCount}</span>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">Stasiun</span>
+                <span className="text-base sm:text-lg font-bold text-indigo-700 tabular-nums leading-none">{uniqueStasiunCount}</span>
+                <span className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">Stasiun</span>
               </div>
-              <span className="text-[11px] text-slate-500 truncate block mt-0.5">Area Kerja Aktif</span>
+              <span className="text-[10px] sm:text-[11px] text-slate-500 truncate block mt-0.5">Area Kerja Aktif</span>
             </div>
           </div>
         </div>
@@ -1410,8 +1405,8 @@ export default function ManagePetugasModal({
         )}
 
         {/* SEARCH & FILTERS TOOLBAR */}
-        <div className="relative z-30 p-3 bg-white border-b border-slate-100 flex flex-wrap items-center justify-between gap-2.5 text-xs">
-          <div className="relative flex-1 min-w-[220px]">
+        <div className="relative z-30 px-3.5 sm:px-6 py-2.5 sm:py-3 bg-white border-b border-slate-100 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2 sm:gap-2.5 text-xs shrink-0">
+          <div className="relative w-full sm:flex-1 sm:min-w-[220px]">
             <Icon name="search" size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <input
               type="text"
@@ -1431,9 +1426,9 @@ export default function ManagePetugasModal({
             )}
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="grid grid-cols-2 sm:flex sm:items-center sm:flex-wrap gap-2 w-full sm:w-auto">
             {/* Filter Stasiun */}
-            <div className="min-w-[148px]">
+            <div className="min-w-0 sm:min-w-[148px]">
               <CustomSelect
                 variant="filter"
                 value={stasiunFilter}
@@ -1450,9 +1445,10 @@ export default function ManagePetugasModal({
             </div>
 
             {/* Filter Sektor */}
-            <div className="min-w-[132px]">
+            <div className="min-w-0 sm:min-w-[132px]">
               <CustomSelect
                 variant="filter"
+                align="right"
                 value={sektorFilter}
                 onChange={setSektorFilter}
                 menuMinWidth="min-w-[155px]"
@@ -1467,10 +1463,9 @@ export default function ManagePetugasModal({
             </div>
 
             {/* Filter Jabatan */}
-            <div className="min-w-[148px]">
+            <div className="min-w-0 sm:min-w-[148px]">
               <CustomSelect
                 variant="filter"
-                align="right"
                 value={roleFilter}
                 onChange={setRoleFilter}
                 menuMinWidth="min-w-[185px]"
@@ -1482,7 +1477,7 @@ export default function ManagePetugasModal({
             </div>
 
             {/* Filter Status */}
-            <div className="min-w-[130px]">
+            <div className="min-w-0 sm:min-w-[130px]">
               <CustomSelect
                 variant="filter"
                 align="right"
@@ -1517,9 +1512,153 @@ export default function ManagePetugasModal({
           </div>
         </div>
 
-        {/* LIST TABLE (SCROLLABLE) */}
+        {/* LIST BODY (MOBILE CARDS + DESKTOP TABLE) */}
         <div className="flex-1 min-h-0 overflow-auto custom-scrollbar scroll-pt-10">
-          <table className="w-full text-left text-xs border-separate border-spacing-0 min-w-[920px]">
+          {/* Mobile Card List (< sm) */}
+          <div className="sm:hidden p-2.5 space-y-2 bg-slate-50/50">
+            {isLoading ? (
+              <div className="py-12 text-center text-slate-400 bg-white rounded-xl border border-slate-200/80">
+                <Icon name="refresh-cw" size={22} className="animate-spin mx-auto mb-2 text-blue-600" />
+                <span className="text-xs">Memuat master data petugas...</span>
+              </div>
+            ) : filteredList.length === 0 ? (
+              <div className="py-12 px-4 text-center text-slate-400 bg-white rounded-xl border border-slate-200/80">
+                <Icon name="users" size={26} className="mx-auto mb-1.5 text-slate-300" />
+                <p className="font-semibold text-xs text-slate-600">Tidak ada petugas ditemukan</p>
+                <p className="text-[11px] text-slate-400 mt-0.5">Coba ubah kata kunci pencarian atau filter di atas.</p>
+              </div>
+            ) : (
+              filteredList.map((p) => {
+                const statusLower = String(p.status || 'Aktif').trim().toLowerCase();
+                const isPending = statusLower === 'pending';
+                const isActive = statusLower === 'aktif';
+                const roleBadge = getRoleBadge(p.role);
+                const waUrl = formatWaLink(p.kontak_hp);
+
+                return (
+                  <div
+                    key={p.id}
+                    className={`rounded-xl border p-3 shadow-2xs space-y-2 ${isPending ? 'bg-amber-50/60 border-amber-200/80' : 'bg-white border-slate-200/80'}`}
+                  >
+                    {/* Header Kartu: Avatar + Nama + NIK + Status */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-700 font-bold text-xs flex items-center justify-center shrink-0 border border-blue-100">
+                          {(p.nick_name || p.full_name || '?').charAt(0).toUpperCase()}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-baseline gap-1.5 min-w-0">
+                            <span className="font-bold text-slate-800 text-xs leading-snug truncate">
+                              {p.full_name || '-'}
+                            </span>
+                            {p.nick_name && (
+                              <span className="text-[10.5px] font-medium text-slate-400 shrink-0">
+                                ({p.nick_name})
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                            <span className="px-1.5 py-0 rounded bg-blue-50 text-blue-700 text-[10px] font-mono font-bold border border-blue-200/70 tabular-nums">
+                              {p.nik || '-'}
+                            </span>
+                            <span className={`inline-flex items-center gap-1 px-1.5 py-0 rounded text-[10px] font-semibold border ${roleBadge.bg}`}>
+                              {roleBadge.label}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleToggleStatus(p)}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border cursor-pointer shrink-0 ${
+                          isPending
+                            ? 'bg-amber-50 text-amber-800 border-amber-300'
+                            : isActive
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-rose-50 text-rose-700 border-rose-200'
+                        }`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full ${isPending ? 'bg-amber-500 animate-pulse' : isActive ? 'bg-emerald-500' : 'bg-rose-500'}`}></span>
+                        <span>{isPending ? 'Pending' : isActive ? 'Aktif' : 'Non-Aktif'}</span>
+                      </button>
+                    </div>
+
+                    {/* Area Kerja, Sektor, Kontak & Akun IKR */}
+                    <div className="flex items-center justify-between gap-2 text-[10.5px] pt-1.5 border-t border-slate-100 flex-wrap">
+                      <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                        <span className="font-semibold text-slate-700">{p.area_kerja || '-'}</span>
+                        {p.sektor && (
+                          <span className={`px-1.5 py-0 rounded text-[9.5px] font-semibold border ${getSektorBadge(p.sektor)}`}>
+                            {p.sektor === 'Semua Area' ? 'Semua Area' : `Sektor ${p.sektor}`}
+                          </span>
+                        )}
+                      </div>
+                      {p.kontak_hp && (
+                        waUrl ? (
+                          <a href={waUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-emerald-700 font-mono font-semibold">
+                            <Icon name="phone" size={10} />
+                            <span>{p.kontak_hp}</span>
+                          </a>
+                        ) : (
+                          <span className="font-mono text-slate-600">{p.kontak_hp}</span>
+                        )
+                      )}
+                    </div>
+
+                    {/* Footer Kartu: Email / Akun IKR + Aksi */}
+                    <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        {p.akun_ikr && (
+                          <div className="flex items-center gap-1 text-[10px] font-mono text-slate-600 truncate">
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${p.partner_ikr_id ? 'bg-emerald-500' : 'bg-amber-400'}`}></span>
+                            <span className="truncate">{p.akun_ikr}</span>
+                          </div>
+                        )}
+                        {p.email && (
+                          <div className="text-[10px] font-mono text-slate-400 truncate">
+                            {p.email}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {isPending ? (
+                          <button
+                            type="button"
+                            onClick={() => handleProcessPending(p)}
+                            className="h-7 px-2.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 flex items-center gap-1 text-[11px] font-bold cursor-pointer"
+                          >
+                            <Icon name="user-check" size={12} />
+                            <span>Proses</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleEdit(p)}
+                            className="h-7 px-2.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 flex items-center gap-1 text-[11px] font-bold cursor-pointer"
+                          >
+                            <Icon name="edit" size={12} />
+                            <span>Edit</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(p)}
+                          className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 flex items-center justify-center cursor-pointer"
+                          title={isPending ? "Tolak & Hapus Registrasi" : "Hapus Petugas"}
+                        >
+                          <Icon name="trash-2" size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <table className="hidden sm:table w-full text-left text-xs border-separate border-spacing-0 min-w-[920px]">
             <thead className="bg-slate-50 text-[10.5px] font-bold uppercase text-slate-500 sticky top-0 z-10 tracking-wider">
               <tr className="[&>th]:border-b [&>th]:border-slate-200">
                 <th className="py-2.5 pl-4 sm:pl-6 pr-3 text-left min-w-[330px]">Nama &amp; NIK</th>
@@ -1722,7 +1861,7 @@ export default function ManagePetugasModal({
         </div>
 
         {/* MODAL FOOTER */}
-        <div className="p-3.5 bg-slate-50/90 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+        <div className="p-3.5 bg-slate-50/90 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500 shrink-0">
           <span>
             Menampilkan <strong className="text-slate-700">{filteredList.length}</strong> dari{' '}
             <strong className="text-slate-700">{totalCount}</strong> petugas
@@ -1735,10 +1874,22 @@ export default function ManagePetugasModal({
             Tutup
           </button>
         </div>
-      </div>
+      </MobileBottomSheet>
+
+      {/* Toast */}
+      {isOpen && toast && ReactDOM.createPortal(
+        <div className={`fixed top-5 right-5 z-[10001] px-4 py-2.5 rounded-xl shadow-md border text-xs font-bold flex items-center gap-2 ${toast.type === 'error'
+          ? 'bg-rose-600 text-white border-rose-700'
+          : 'bg-emerald-600 text-white border-emerald-700'
+          }`}>
+          <Icon name={toast.type === 'error' ? 'alert-triangle' : 'check-circle-2'} size={15} className="shrink-0" />
+          <span>{toast.message}</span>
+        </div>,
+        document.body
+      )}
 
       {/* CONFIRM DELETE MODAL */}
-      {deleteTarget && (
+      {deleteTarget && ReactDOM.createPortal(
         <div className="fixed inset-0 z-[10002] flex justify-center items-center p-4">
           <div className="fixed inset-0 bg-slate-950/75 transition-opacity" onClick={() => setDeleteTarget(null)} />
           <div className="relative z-10 bg-white rounded-2xl shadow-xl w-full max-w-sm p-5 border border-slate-200 text-center animate-in zoom-in-95 duration-150 my-auto">
@@ -1766,9 +1917,9 @@ export default function ManagePetugasModal({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
-    </div>,
-    document.body
+    </>
   );
 }

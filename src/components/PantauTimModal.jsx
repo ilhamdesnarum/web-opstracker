@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import ReactDOM from 'react-dom';
+import MobileBottomSheet from './MobileBottomSheet';
 import Icon from './Icon';
 import { supabase } from '../supabaseClient';
 import { fetchLiveCoverageBoundaries } from '../services/coverageService.js';
@@ -575,21 +575,14 @@ export default function PantauTimModal({
     }
   };
 
-  if (!isOpen) return null;
-
-  return ReactDOM.createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 select-none font-sans">
-      {/* Backdrop */}
-      <div
-        className="absolute inset-0 bg-slate-950/70 animate-fade"
-        onClick={onClose}
-      />
-
-      {/* Main Modal Box: Clean Light House Style */}
-      <div
-        className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl w-full max-w-7xl h-[92vh] relative z-10 flex flex-col overflow-hidden border border-slate-100"
-        onClick={(e) => e.stopPropagation()}
-      >
+  return (
+    <MobileBottomSheet
+      isOpen={isOpen}
+      onClose={onClose}
+      maxWidthClass="max-w-7xl"
+      desktopMaxHeightClass="sm:h-[92vh]"
+      borderClass="border-slate-100"
+    >
         {/* ========================================================= */}
         {/* MODAL HEADER: CLEAN LIGHT HOUSE STYLE */}
         {/* ========================================================= */}
@@ -892,8 +885,6 @@ export default function PantauTimModal({
             </div>
           )}
         </div>
-      </div>
-    </div>,
-    document.body
+    </MobileBottomSheet>
   );
 }
