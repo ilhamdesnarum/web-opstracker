@@ -32,7 +32,6 @@ import GamasDashboardView from './components/GamasDashboardView';
 import PreRegisterPortalView from './components/PreRegisterPortalView';
 import UserManagementView from './components/UserManagementView';
 import AiDeceView from './components/AiDeceView';
-import WhatsNewModal from './components/WhatsNewModal';
 import { VersionUpdateNotifier } from './components/VersionUpdateNotifier';
 import OpsAiChatWidget from './components/OpsAiChatWidget';
 
@@ -398,45 +397,6 @@ function App({ currentUser: propCurrentUser, onLogout }) {
     };
   }, [syncOntReplacementsAuto]);
 
-  // SISTEM INFORMASI FITUR BARU (WHAT'S NEW)
-  const CURRENT_APP_VERSION = 'v2.8.0';
-  const [isWhatsNewOpen, setIsWhatsNewOpen] = useState(false);
-  const [hasUnseenFeatures, setHasUnseenFeatures] = useState(false);
-
-  useEffect(() => {
-    try {
-      const lastSeen = localStorage.getItem('opstracker_last_seen_version');
-      if (lastSeen !== CURRENT_APP_VERSION) {
-        setHasUnseenFeatures(true);
-        // Munculkan otomatis satu kali setelah 1 detik
-        const timer = setTimeout(() => {
-          setIsWhatsNewOpen(true);
-        }, 1000);
-        return () => clearTimeout(timer);
-      }
-    } catch (e) {
-      console.warn('Gagal membaca local storage versi fitur', e);
-    }
-  }, []);
-
-  const handleCloseWhatsNew = (dontShowAgain = true) => {
-    setIsWhatsNewOpen(false);
-    if (dontShowAgain) {
-      try {
-        localStorage.setItem('opstracker_last_seen_version', CURRENT_APP_VERSION);
-        setHasUnseenFeatures(false);
-      } catch (e) { }
-    }
-  };
-
-  const handleTryFeatureFromWhatsNew = (targetTab = 'team', dontShowAgain = true) => {
-    handleCloseWhatsNew(dontShowAgain);
-    if (['team', 'gamas', 'coverage', 'peta-pelanggan', 'dashboard', 'database', 'gangguan', 'overview', 'okupansi'].includes(targetTab)) {
-      setActiveTab(targetTab);
-    } else {
-      setActiveTab('team');
-    }
-  };
   const [isSidebarOpen, setIsSidebarOpen] = useState(() => typeof window !== 'undefined' ? window.innerWidth >= 1024 : false);
   const [isLoading, setIsLoading] = useState(true);
   const [isBackgroundSyncing, setIsBackgroundSyncing] = useState(false);
@@ -2301,14 +2261,6 @@ function App({ currentUser: propCurrentUser, onLogout }) {
             )}
           </div>
         </div>
-
-        {/* POPUP INFORMASI FITUR BARU (WHAT'S NEW) */}
-        {isWhatsNewOpen && (
-          <WhatsNewModal
-            onClose={handleCloseWhatsNew}
-            onTryFeature={handleTryFeatureFromWhatsNew}
-          />
-        )}
       </main>
 
       {/* TOAST POP-UP STATUS SINKRONISASI DATA & SALES PARTNER */}
