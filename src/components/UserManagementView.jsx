@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useDeferredValue, useCallback } from 'react';
 import ReactDOM from 'react-dom';
 import Icon from './Icon';
+import MobileBottomSheet from './MobileBottomSheet';
 import { supabase } from '../supabaseClient';
 import { logActivity as recordActivityLog } from '../services/activityLogService';
 import { formatHumanErrorMessage } from '../utils';
@@ -744,21 +745,21 @@ export default function UserManagementView({ currentUser }) {
       )}
 
       {/* HEADER BANNER */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 sm:p-5 space-y-3.5 sm:space-y-4">
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-3.5 sm:p-5 space-y-3 sm:space-y-4">
         {/* JUDUL & DESKRIPSI */}
-        <div className="space-y-1">
-          <h2 className="text-lg sm:text-xl font-extrabold text-slate-800 tracking-tight">
-            Management User & Hak Akses
+        <div className="space-y-0.5 sm:space-y-1">
+          <h2 className="text-base sm:text-xl font-extrabold text-slate-800 tracking-tight">
+            Management User &amp; Hak Akses
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500">
+          <p className="hidden sm:block text-xs sm:text-sm text-slate-500">
             Kelola data akun pengguna, kredensial password login, hak akses role, pembagian sektor kerja, dan audit log aktivitas.
           </p>
         </div>
 
         {/* BARIS KONTROL BAWAH: TAB SWITCHER (KIRI) & TOMBOL AKSI (KANAN) */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-slate-100 pt-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 border-t border-slate-100 pt-3 sm:pt-3.5">
           {/* TAB MENU SWITCHER: DAFTAR PENGGUNA & LOG ACTIVITY */}
-          <div className="inline-flex p-1 bg-slate-100/90 rounded-xl border border-slate-200/80 gap-1 w-fit">
+          <div className="grid grid-cols-2 sm:inline-flex p-1 bg-slate-100/90 rounded-xl border border-slate-200/80 gap-1 w-full sm:w-fit">
             <button
               type="button"
               onMouseDown={(e) => e.preventDefault()}
@@ -767,15 +768,15 @@ export default function UserManagementView({ currentUser }) {
                 setActiveMainTab('users');
               }}
               style={{ outline: 'none', WebkitTapHighlightColor: 'transparent' }}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer outline-none focus:outline-none focus-visible:outline-none focus:ring-0 select-none ${
+              className={`inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg text-[11px] sm:text-xs font-bold transition-all cursor-pointer outline-none focus:outline-none focus-visible:outline-none focus:ring-0 select-none ${
                 activeMainTab === 'users'
                   ? 'bg-white text-blue-600 shadow-2xs border border-slate-200/60'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50 border border-transparent'
               }`}
             >
-              <Icon name="users" size={15} />
-              <span>Daftar Pengguna</span>
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+              <Icon name="users" size={14} />
+              <span>Pengguna</span>
+              <span className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
                 activeMainTab === 'users' ? 'bg-blue-50 text-blue-600' : 'bg-slate-200/80 text-slate-600'
               }`}>
                 {usersData.length}
@@ -790,15 +791,15 @@ export default function UserManagementView({ currentUser }) {
                 setActiveMainTab('logs');
               }}
               style={{ outline: 'none', WebkitTapHighlightColor: 'transparent' }}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer outline-none focus:outline-none focus-visible:outline-none focus:ring-0 select-none ${
+              className={`inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg text-[11px] sm:text-xs font-bold transition-all cursor-pointer outline-none focus:outline-none focus-visible:outline-none focus:ring-0 select-none ${
                 activeMainTab === 'logs'
                   ? 'bg-white text-blue-600 shadow-2xs border border-slate-200/60'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50 border border-transparent'
               }`}
             >
-              <Icon name="history" size={15} />
+              <Icon name="history" size={14} />
               <span>Log Activity</span>
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+              <span className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
                 activeMainTab === 'logs' ? 'bg-blue-50 text-blue-600' : 'bg-slate-200/80 text-slate-600'
               }`}>
                 {totalLogsCount || activityLogs.length}
@@ -807,26 +808,26 @@ export default function UserManagementView({ currentUser }) {
           </div>
 
           {/* TOMBOL AKSI UTAMA */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
             {activeMainTab === 'users' ? (
               <>
                 <button
                   type="button"
                   onClick={fetchUsers}
                   disabled={isLoading}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200/80 transition-all cursor-pointer disabled:opacity-50 outline-none focus:outline-none focus:ring-0"
+                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 sm:py-2 min-h-[36px] sm:min-h-[38px] rounded-xl text-[11px] sm:text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200/80 transition-all cursor-pointer disabled:opacity-50 outline-none focus:outline-none focus:ring-0 whitespace-nowrap"
                   title="Perbarui daftar pengguna terbaru"
                 >
-                  <Icon name="refresh-cw" size={14} className={isLoading ? 'animate-spin text-blue-600' : 'text-slate-600'} />
+                  <Icon name="refresh-cw" size={13} className={isLoading ? 'animate-spin text-blue-600' : 'text-slate-600'} />
                   <span>Muat Ulang</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={handleOpenCreateModal}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 shadow-2xs transition-all cursor-pointer active:scale-95 outline-none focus:outline-none focus:ring-0"
+                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 sm:py-2 min-h-[36px] sm:min-h-[38px] rounded-xl text-[11px] sm:text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 shadow-2xs transition-all cursor-pointer active:scale-95 outline-none focus:outline-none focus:ring-0 whitespace-nowrap"
                 >
-                  <Icon name="user-plus" size={15} />
+                  <Icon name="user-plus" size={14} />
                   <span>Tambah Pengguna</span>
                 </button>
               </>
@@ -835,10 +836,10 @@ export default function UserManagementView({ currentUser }) {
                 type="button"
                 onClick={() => fetchActivityLogs(true)}
                 disabled={isLogsLoading}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200/80 transition-all cursor-pointer disabled:opacity-50 outline-none focus:outline-none focus:ring-0"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 sm:py-2 min-h-[36px] sm:min-h-[38px] rounded-xl text-[11px] sm:text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200/80 transition-all cursor-pointer disabled:opacity-50 outline-none focus:outline-none focus:ring-0"
                 title="Perbarui log aktivitas terbaru"
               >
-                <Icon name="refresh-cw" size={14} className={isLogsLoading ? 'animate-spin text-blue-600' : 'text-slate-600'} />
+                <Icon name="refresh-cw" size={13} className={isLogsLoading ? 'animate-spin text-blue-600' : 'text-slate-600'} />
                 <span>Muat Ulang Log</span>
               </button>
             )}
@@ -848,29 +849,29 @@ export default function UserManagementView({ currentUser }) {
 
       {activeMainTab === 'users' ? (
         <>
-          {/* KARTU KPI INTERAKTIF (KLIK UNTUK FILTER) */}
-          <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          {/* KARTU KPI INTERAKTIF (1-ROW HORIZONTAL SCROLL ON MOBILE, 4-COL GRID ON DESKTOP) */}
+          <div className="flex overflow-x-auto no-scrollbar lg:grid lg:grid-cols-4 gap-2 sm:gap-3.5">
         {/* 1. Total Pengguna */}
         <button
           type="button"
           onClick={() => { setUserRoleFilter('all'); setUserStatusFilter('all'); setUserSektorFilter('all'); setUserStasiunFilter('all'); }}
-          className={`text-left bg-white p-4 rounded-2xl border transition-all cursor-pointer ${userRoleFilter === 'all' && userStatusFilter === 'all' && userSektorFilter === 'all' && userStasiunFilter === 'all'
+          className={`shrink-0 lg:shrink min-w-[130px] sm:min-w-[155px] lg:min-w-0 text-left bg-white px-3 py-2.5 sm:p-4 rounded-xl sm:rounded-2xl border transition-all cursor-pointer ${userRoleFilter === 'all' && userStatusFilter === 'all' && userSektorFilter === 'all' && userStasiunFilter === 'all'
             ? 'border-blue-500 ring-2 ring-blue-500/15 shadow-sm'
             : 'border-slate-200/80 hover:border-slate-300 shadow-2xs'
             }`}
         >
           <div className="flex items-center justify-between gap-2">
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Pengguna</p>
-              <p className="text-2xl font-extrabold text-slate-800 mt-1">
+              <p className="text-[9.5px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-400">Total User</p>
+              <p className="text-lg sm:text-2xl font-extrabold text-slate-800 mt-0.5 sm:mt-1 tabular-nums leading-tight">
                 {kpiStats.total}
               </p>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shrink-0">
-              <Icon name="users" size={20} />
+            <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shrink-0">
+              <Icon name="users" size={16} />
             </div>
           </div>
-          <p className="text-[11px] text-slate-500 mt-2 font-medium">
+          <p className="hidden sm:block text-[11px] text-slate-500 mt-2 font-medium">
             Seluruh akun terdaftar di sistem
           </p>
         </button>
@@ -882,23 +883,23 @@ export default function UserManagementView({ currentUser }) {
             setUserRoleFilter(userRoleFilter === 'leader' ? 'all' : 'leader');
             setUserPage(1);
           }}
-          className={`text-left bg-white p-4 rounded-2xl border transition-all cursor-pointer ${userRoleFilter === 'leader'
+          className={`shrink-0 lg:shrink min-w-[125px] sm:min-w-[150px] lg:min-w-0 text-left bg-white px-3 py-2.5 sm:p-4 rounded-xl sm:rounded-2xl border transition-all cursor-pointer ${userRoleFilter === 'leader'
             ? 'border-blue-500 ring-2 ring-blue-500/15 shadow-sm'
             : 'border-slate-200/80 hover:border-slate-300 shadow-2xs'
             }`}
         >
           <div className="flex items-center justify-between gap-2">
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Leader</p>
-              <p className="text-2xl font-extrabold text-blue-600 mt-1">
+              <p className="text-[9.5px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-400">Leader</p>
+              <p className="text-lg sm:text-2xl font-extrabold text-blue-600 mt-0.5 sm:mt-1 tabular-nums leading-tight">
                 {kpiStats.leader}
               </p>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shrink-0">
-              <Icon name="user-check" size={20} />
+            <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shrink-0">
+              <Icon name="user-check" size={16} />
             </div>
           </div>
-          <p className="text-[11px] text-slate-500 mt-2 font-medium">
+          <p className="hidden sm:block text-[11px] text-slate-500 mt-2 font-medium">
             {kpiStats.spv} SPV • {kpiStats.tl} TL Stasiun
           </p>
         </button>
@@ -910,23 +911,23 @@ export default function UserManagementView({ currentUser }) {
             setUserRoleFilter(userRoleFilter === 'helpdesk' ? 'all' : 'helpdesk');
             setUserPage(1);
           }}
-          className={`text-left bg-white p-4 rounded-2xl border transition-all cursor-pointer ${userRoleFilter === 'helpdesk'
+          className={`shrink-0 lg:shrink min-w-[125px] sm:min-w-[150px] lg:min-w-0 text-left bg-white px-3 py-2.5 sm:p-4 rounded-xl sm:rounded-2xl border transition-all cursor-pointer ${userRoleFilter === 'helpdesk'
             ? 'border-amber-500 ring-2 ring-amber-500/15 shadow-sm'
             : 'border-slate-200/80 hover:border-slate-300 shadow-2xs'
             }`}
         >
           <div className="flex items-center justify-between gap-2">
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Helpdesk</p>
-              <p className="text-2xl font-extrabold text-amber-600 mt-1">
+              <p className="text-[9.5px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-400">Helpdesk</p>
+              <p className="text-lg sm:text-2xl font-extrabold text-amber-600 mt-0.5 sm:mt-1 tabular-nums leading-tight">
                 {kpiStats.helpdesk}
               </p>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-600 shrink-0">
-              <Icon name="headphones" size={20} />
+            <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-600 shrink-0">
+              <Icon name="headphones" size={16} />
             </div>
           </div>
-          <p className="text-[11px] text-slate-500 mt-2 font-medium">
+          <p className="hidden sm:block text-[11px] text-slate-500 mt-2 font-medium">
             {kpiStats.helpdesk} Helpdesk • {kpiStats.admin} Super Admin
           </p>
         </button>
@@ -938,40 +939,40 @@ export default function UserManagementView({ currentUser }) {
             setUserStatusFilter(userStatusFilter === 'active' ? 'all' : 'active');
             setUserPage(1);
           }}
-          className={`text-left bg-white p-4 rounded-2xl border transition-all cursor-pointer ${userStatusFilter === 'active'
+          className={`shrink-0 lg:shrink min-w-[125px] sm:min-w-[150px] lg:min-w-0 text-left bg-white px-3 py-2.5 sm:p-4 rounded-xl sm:rounded-2xl border transition-all cursor-pointer ${userStatusFilter === 'active'
             ? 'border-emerald-500 ring-2 ring-emerald-500/15 shadow-sm'
             : 'border-slate-200/80 hover:border-slate-300 shadow-2xs'
             }`}
         >
           <div className="flex items-center justify-between gap-2">
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Pengguna Aktif</p>
-              <p className="text-2xl font-extrabold text-emerald-600 mt-1">
+              <p className="text-[9.5px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-400">Aktif</p>
+              <p className="text-lg sm:text-2xl font-extrabold text-emerald-600 mt-0.5 sm:mt-1 tabular-nums leading-tight">
                 {kpiStats.active}
               </p>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600 shrink-0">
-              <Icon name="check-circle-2" size={20} />
+            <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600 shrink-0">
+              <Icon name="check-circle-2" size={16} />
             </div>
           </div>
-          <p className="text-[11px] text-emerald-700 mt-2 font-bold">
+          <p className="hidden sm:block text-[11px] text-emerald-700 mt-2 font-bold">
             {kpiStats.inactive > 0 ? `${kpiStats.inactive} user non-aktif` : '100% akun aktif dapat login'}
           </p>
         </button>
       </div>
 
       {/* FILTER & PENCARIAN TOOLBAR */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-3.5 sm:p-4 space-y-3">
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-3 sm:p-4 space-y-2.5 sm:space-y-3">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2 sm:gap-2.5">
           {/* Input Pencarian */}
           <div className="relative flex-1 min-w-[200px] w-full xl:w-auto">
-            <Icon name="search" size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+            <Icon name="search" size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <input
               type="text"
               value={userSearch}
               onChange={(e) => { setUserSearch(e.target.value); setUserPage(1); }}
               placeholder="Cari nama, username, stasiun, atau sektor..."
-              className="w-full pl-9 pr-8 py-2.5 min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:bg-white focus:border-blue-500 focus:outline-none transition-all"
+              className="w-full pl-8 pr-8 py-2 min-h-[36px] sm:min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:bg-white focus:border-blue-500 focus:outline-none transition-all"
             />
             {userSearch && (
               <button
@@ -986,13 +987,13 @@ export default function UserManagementView({ currentUser }) {
           </div>
 
           {/* Dropdown Filters */}
-          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full xl:w-auto">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-1.5 sm:gap-2.5 w-full xl:w-auto">
             {/* Filter Role */}
             <select
               value={userRoleFilter}
               onChange={(e) => { setUserRoleFilter(e.target.value); setUserPage(1); }}
               aria-label="Filter berdasarkan Role"
-              className="w-full sm:w-auto px-3 py-2.5 min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer max-w-full sm:max-w-[170px]"
+              className="w-full sm:w-auto px-2.5 sm:px-3 py-1.5 sm:py-2.5 h-9 sm:h-auto sm:min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl text-[11px] sm:text-sm font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer sm:max-w-[170px]"
             >
               <option value="all">Semua Role</option>
               <option value="leader">Leader (SPV & TL)</option>
@@ -1007,7 +1008,7 @@ export default function UserManagementView({ currentUser }) {
               value={userSektorFilter}
               onChange={(e) => { setUserSektorFilter(e.target.value); setUserPage(1); }}
               aria-label="Filter berdasarkan Sektor"
-              className="w-full sm:w-auto px-3 py-2.5 min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer max-w-full sm:max-w-[160px]"
+              className="w-full sm:w-auto px-2.5 sm:px-3 py-1.5 sm:py-2.5 h-9 sm:h-auto sm:min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl text-[11px] sm:text-sm font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer sm:max-w-[160px]"
             >
               <option value="all">Semua Sektor</option>
               {SEKTOR_OPTIONS.map(s => (
@@ -1020,7 +1021,7 @@ export default function UserManagementView({ currentUser }) {
               value={userStasiunFilter}
               onChange={(e) => { setUserStasiunFilter(e.target.value); setUserPage(1); }}
               aria-label="Filter berdasarkan Stasiun"
-              className="w-full sm:w-auto px-3 py-2.5 min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer max-w-full sm:max-w-[190px]"
+              className="w-full sm:w-auto px-2.5 sm:px-3 py-1.5 sm:py-2.5 h-9 sm:h-auto sm:min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl text-[11px] sm:text-sm font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer sm:max-w-[190px]"
             >
               <option value="all">Semua Stasiun</option>
               {STASIUN_LIST.map(st => (
@@ -1033,7 +1034,7 @@ export default function UserManagementView({ currentUser }) {
               value={userStatusFilter}
               onChange={(e) => { setUserStatusFilter(e.target.value); setUserPage(1); }}
               aria-label="Filter berdasarkan Status"
-              className="w-full sm:w-auto px-3 py-2.5 min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer max-w-full sm:max-w-[150px]"
+              className="w-full sm:w-auto px-2.5 sm:px-3 py-1.5 sm:py-2.5 h-9 sm:h-auto sm:min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl text-[11px] sm:text-sm font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer sm:max-w-[150px]"
             >
               <option value="all">Semua Status</option>
               <option value="active">Aktif</option>
@@ -1096,9 +1097,126 @@ export default function UserManagementView({ currentUser }) {
         </div>
       </div>
 
-      {/* TABLE VIEW */}
+      {/* TABLE VIEW (DESKTOP) & CARD LIST (MOBILE) */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Mobile Card List (< sm) */}
+        <div className="sm:hidden p-2.5 space-y-2.5 bg-slate-50/50">
+          {isLoading ? (
+            <div className="py-12 text-center text-slate-400 bg-white rounded-xl border border-slate-200/80">
+              <Icon name="refresh-cw" size={24} className="animate-spin mx-auto mb-2 text-blue-600" />
+              <span className="text-xs">Memuat data pengguna...</span>
+            </div>
+          ) : paginatedUsers.length === 0 ? (
+            <div className="py-12 px-4 text-center text-slate-400 bg-white rounded-xl border border-slate-200/80">
+              <Icon name="users" size={28} className="mx-auto mb-2 text-slate-300" />
+              <p className="font-semibold text-xs text-slate-600">Tidak ada pengguna ditemukan</p>
+              <p className="text-[11px] text-slate-400 mt-0.5">Coba ubah kata kunci pencarian atau filter.</p>
+            </div>
+          ) : (
+            paginatedUsers.map((user) => {
+              const uid = user.id;
+              const isPasswordRevealed = revealedPasswords[uid];
+              const isActive = (user.status || 'active') === 'active';
+              const roleBadge = getRoleBadge(user.role);
+
+              return (
+                <div key={uid} className="bg-white rounded-xl border border-slate-200/80 p-3 shadow-2xs space-y-2">
+                  {/* Baris Atas: Avatar + Nama + Username + Status */}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      <div className="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 font-extrabold text-xs flex items-center justify-center shrink-0 border border-blue-200">
+                        {(user.name || user.username || '?').charAt(0).toUpperCase()}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold text-slate-800 text-xs leading-snug truncate">
+                          {user.name || '-'}
+                        </div>
+                        <div className="text-[10.5px] text-slate-400 font-mono truncate">@{user.username}</div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleToggleUserStatus(user)}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border cursor-pointer shrink-0 ${isActive
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-rose-50 text-rose-700 border-rose-200'
+                        }`}
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-emerald-500' : 'bg-rose-500'}`}></span>
+                      <span>{isActive ? 'Aktif' : 'Non-Aktif'}</span>
+                    </button>
+                  </div>
+
+                  {/* Role, Sektor & Stasiun */}
+                  <div className="flex items-center gap-1.5 flex-wrap pt-1.5 border-t border-slate-100 text-[10.5px]">
+                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border whitespace-nowrap ${roleBadge.className}`}>
+                      <Icon name={user.role === 'admin' ? 'shield-check' : user.role === 'supervisor' ? 'shield' : user.role === 'helpdesk' ? 'headphones' : 'user'} size={10} className="shrink-0" />
+                      <span>{roleBadge.label}</span>
+                    </span>
+                    <span className={`inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold border ${getSektorBadge(user.sektor)}`}>
+                      {user.sektor || 'Semua'}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-slate-600 font-medium">
+                      <Icon name="map-pin" size={10} className="text-slate-400 shrink-0" />
+                      <span>{user.stasiun || 'Semua'}</span>
+                    </span>
+                  </div>
+
+                  {/* Baris Bawah: Password + Aksi */}
+                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
+                    <div className="flex items-center gap-1 font-mono text-slate-600 bg-slate-50 px-2 py-1 rounded-lg border border-slate-200 text-[11px]">
+                      <span className="font-semibold tracking-wider">
+                        {isPasswordRevealed ? (user.password || '-') : '••••••••'}
+                      </span>
+                      {user.password && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => toggleRevealPassword(uid)}
+                            className="p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                            title={isPasswordRevealed ? "Sembunyikan password" : "Lihat password"}
+                          >
+                            <Icon name={isPasswordRevealed ? "eye-off" : "eye"} size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyPassword(user.password, uid)}
+                            className="p-0.5 text-slate-400 hover:text-blue-600 cursor-pointer"
+                            title="Salin password"
+                          >
+                            <Icon name={copiedId === uid ? "check" : "copy"} size={12} className={copiedId === uid ? "text-emerald-600" : ""} />
+                          </button>
+                        </>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleEditUser(user)}
+                        className="h-7 px-2.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 flex items-center gap-1 text-[11px] font-bold cursor-pointer"
+                      >
+                        <Icon name="edit" size={12} />
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteUser(user)}
+                        className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 flex items-center justify-center cursor-pointer"
+                        title="Hapus Pengguna"
+                      >
+                        <Icon name="trash-2" size={13} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <div className="hidden sm:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-bold uppercase text-slate-500 tracking-wider">
               <tr>
@@ -1250,7 +1368,7 @@ export default function UserManagementView({ currentUser }) {
 
         {/* PAGINATION FOOTER */}
         {totalPages > 1 && (
-          <div className="px-3.5 py-2.5 bg-slate-50/80 border-t border-slate-200/80 flex flex-wrap items-center justify-start gap-2.5 text-xs text-slate-500">
+          <div className="px-3.5 py-2.5 bg-slate-50/80 border-t border-slate-200/80 flex items-center justify-between gap-2 text-xs text-slate-500">
             <span>
               <strong className="text-slate-700">{paginatedUsers.length}</strong> dari{' '}
               <strong className="text-slate-700">{filteredUsers.length}</strong> pengguna
@@ -1282,9 +1400,77 @@ export default function UserManagementView({ currentUser }) {
     </>
   ) : (
     <>
-      {/* TABLE VIEW ACTIVITY LOGS */}
+      {/* TABLE VIEW ACTIVITY LOGS (DESKTOP) & CARD LIST (MOBILE) */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Mobile Log Card List (< sm) */}
+        <div className="sm:hidden p-2.5 space-y-2 bg-slate-50/50">
+          {isLogsLoading ? (
+            <div className="py-12 text-center text-slate-400 bg-white rounded-xl border border-slate-200/80">
+              <Icon name="refresh-cw" size={24} className="animate-spin mx-auto mb-2 text-blue-600" />
+              <span className="text-xs">Memuat data log aktivitas...</span>
+            </div>
+          ) : paginatedLogs.length === 0 ? (
+            <div className="py-12 text-center text-slate-400 bg-white rounded-xl border border-slate-200/80">
+              <Icon name="history" size={28} className="mx-auto mb-2 text-slate-300" />
+              <p className="font-semibold text-xs text-slate-600">Tidak ada log aktivitas ditemukan</p>
+            </div>
+          ) : (
+            paginatedLogs.map((log) => {
+              const timeInfo = formatLogTime(log.created_at);
+              const actionBadge = getLogActionBadge(log.action);
+              const roleBadge = getRoleBadge(log.role);
+              const hasMetadata = Boolean(
+                log.metadata &&
+                (typeof log.metadata === 'object'
+                  ? Object.keys(log.metadata).length > 0
+                  : String(log.metadata).trim().length > 0)
+              );
+
+              return (
+                <div key={log.id} className="bg-white rounded-xl border border-slate-200/80 p-3 shadow-2xs space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-bold text-slate-800">{timeInfo.formatted}</div>
+                      {timeInfo.relative && (
+                        <div className="text-[10px] text-slate-400">{timeInfo.relative}</div>
+                      )}
+                    </div>
+                    <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border shrink-0 ${actionBadge.className}`}>
+                      {actionBadge.label}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 flex-wrap text-[10.5px]">
+                    <span className="font-mono font-bold text-slate-700">@{log.username || 'system'}</span>
+                    <span className={`px-1.5 py-0 rounded text-[9.5px] font-bold border ${roleBadge.className}`}>{roleBadge.label}</span>
+                    {log.module && (
+                      <span className="px-1.5 py-0 rounded bg-slate-100 text-slate-600 font-semibold text-[9.5px]">{log.module}</span>
+                    )}
+                  </div>
+
+                  <p className="text-[11px] text-slate-600 leading-snug break-words">
+                    {log.description || '-'}
+                  </p>
+
+                  {hasMetadata && (
+                    <div className="pt-1.5 border-t border-slate-100 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedLogModal(log)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-600 text-[10.5px] font-bold cursor-pointer"
+                      >
+                        <Icon name="code" size={11} />
+                        <span>Detail JSON</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <div className="hidden sm:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-bold uppercase text-slate-500 tracking-wider">
               <tr>
@@ -1469,18 +1655,18 @@ export default function UserManagementView({ currentUser }) {
       </div>
 
       {/* MODAL POP UP DETAIL LOG & TAMPILAN FILE CODE JSON */}
-      {selectedLogModal && ReactDOM.createPortal(
-        <div className="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          {/* Backdrop Gelap Menyeluruh Tanpa Blur */}
-          <div
-            className="fixed inset-0 bg-slate-950/75 transition-opacity"
-            onClick={() => setSelectedLogModal(null)}
-          />
-
-          {/* Dialog Card Modal */}
-          <div className="relative z-10 bg-white rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden border border-slate-200 animate-in zoom-in-95 duration-150 my-auto">
+      <MobileBottomSheet
+        isOpen={!!selectedLogModal}
+        onClose={() => setSelectedLogModal(null)}
+        maxWidthClass="max-w-2xl"
+        desktopMaxHeightClass="sm:max-h-[90vh]"
+        borderClass="border border-slate-200"
+        zIndexClass="z-[10000]"
+      >
+        {selectedLogModal && (
+          <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
             {/* Modal Header */}
-            <div className="px-5 py-4 border-b border-slate-100 bg-slate-50/90 flex justify-between items-center">
+            <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-100 bg-slate-50/90 flex justify-between items-center shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center shrink-0">
                   <Icon name="file-code-2" size={18} />
@@ -1584,34 +1770,33 @@ export default function UserManagementView({ currentUser }) {
             </div>
 
             {/* Modal Footer */}
-            <div className="px-5 py-3 border-t border-slate-100 bg-slate-50 flex justify-end">
+            <div className="px-4 sm:px-5 py-3 border-t border-slate-100 bg-slate-50 flex justify-end shrink-0">
               <button
                 type="button"
                 onClick={() => setSelectedLogModal(null)}
-                className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl font-bold text-xs cursor-pointer transition-all"
+                className="w-full sm:w-auto px-4 py-2 bg-slate-900 sm:bg-slate-200 hover:bg-slate-800 sm:hover:bg-slate-300 text-white sm:text-slate-700 rounded-xl font-bold text-xs cursor-pointer transition-all"
               >
                 Tutup
               </button>
             </div>
           </div>
-        </div>,
-        document.body
-      )}
+        )}
+      </MobileBottomSheet>
     </>
   )}
 
       {/* MODAL FORM TAMBAH / EDIT USER */}
-      {showUserForm && ReactDOM.createPortal(
-        <div className="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          {/* Backdrop Gelap Menyeluruh Tanpa Blur */}
-          <div
-            className="fixed inset-0 bg-slate-950/75 transition-opacity"
-            onClick={() => setShowUserForm(false)}
-          />
-
-          {/* Dialog Card Modal */}
-          <div className="relative z-10 bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden border border-slate-200 animate-in zoom-in-95 duration-150 my-auto">
-            <div className="px-5 py-4 border-b border-slate-100 bg-slate-50/90 flex justify-between items-center">
+      <MobileBottomSheet
+        isOpen={showUserForm}
+        onClose={() => setShowUserForm(false)}
+        maxWidthClass="max-w-lg"
+        desktopMaxHeightClass="sm:max-h-[90vh]"
+        borderClass="border border-slate-200"
+        zIndexClass="z-[10000]"
+      >
+        {showUserForm && (
+          <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+            <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-100 bg-slate-50/90 flex justify-between items-center shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center shrink-0">
                   <Icon name="shield-check" size={18} />
@@ -1778,21 +1963,20 @@ export default function UserManagementView({ currentUser }) {
               </div>
             </form>
           </div>
-        </div>,
-        document.body
-      )}
+        )}
+      </MobileBottomSheet>
 
       {/* CONFIRM DELETE MODAL */}
-      {confirmModal.isOpen && ReactDOM.createPortal(
-        <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4">
-          {/* Backdrop Gelap Menyeluruh Tanpa Blur */}
-          <div
-            className="fixed inset-0 bg-slate-950/75 transition-opacity"
-            onClick={() => setConfirmModal({ isOpen: false, title: '', message: '', onConfirm: null })}
-          />
-
-          {/* Dialog Card Modal */}
-          <div className="relative z-10 bg-white rounded-2xl shadow-xl w-full max-w-sm p-5 border border-slate-200 text-center animate-in zoom-in-95 duration-150 my-auto">
+      <MobileBottomSheet
+        isOpen={confirmModal.isOpen}
+        onClose={() => setConfirmModal({ isOpen: false, title: '', message: '', onConfirm: null })}
+        maxWidthClass="max-w-sm"
+        desktopMaxHeightClass="sm:max-h-[90vh]"
+        borderClass="border border-slate-200"
+        zIndexClass="z-[10010]"
+      >
+        {confirmModal.isOpen && (
+          <div className="p-5 text-center">
             <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-3">
               <Icon name="trash-2" size={22} />
             </div>
@@ -1802,22 +1986,21 @@ export default function UserManagementView({ currentUser }) {
               <button
                 type="button"
                 onClick={() => setConfirmModal({ isOpen: false, title: '', message: '', onConfirm: null })}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs cursor-pointer transition-all"
+                className="flex-1 sm:flex-initial px-4 py-2.5 sm:py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs cursor-pointer transition-all"
               >
                 Batal
               </button>
               <button
                 type="button"
                 onClick={confirmModal.onConfirm}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold text-xs cursor-pointer shadow-2xs hover:shadow transition-all"
+                className="flex-1 sm:flex-initial px-4 py-2.5 sm:py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold text-xs cursor-pointer shadow-2xs hover:shadow transition-all"
               >
                 Hapus
               </button>
             </div>
           </div>
-        </div>,
-        document.body
-      )}
+        )}
+      </MobileBottomSheet>
     </div>
   );
 }

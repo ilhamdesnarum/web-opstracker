@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom';
 import XLSX from 'xlsx-js-style';
 import * as fflate from 'fflate';
 import Icon from './Icon';
+import MobileBottomSheet from './MobileBottomSheet';
 import { supabase } from '../supabaseClient.js';
 import coverageBoundaries from '../data/coverageBoundaries.json';
 import { fetchLiveCoverageBoundaries } from '../services/coverageService.js';
@@ -536,7 +537,11 @@ function CoverageMapPopupModal({
   const [selectedOdp, setSelectedOdp] = useState(null);
   const [routeDistance, setRouteDistance] = useState(null);
 
-  const { item, coords, matchedCustomer } = modalData || {};
+  const lastModalDataRef = useRef(modalData);
+  if (modalData && modalData.coords) lastModalDataRef.current = modalData;
+  const activeData = modalData || lastModalDataRef.current;
+
+  const { item = {}, coords, matchedCustomer } = activeData || {};
   const primaryStatus = getRowPrimaryStatus(activeSubTab, item || {});
   const portalBadge = getStatusBadgeStyle(primaryStatus);
   const opsInfo = getOpsTrackerStatusInfo(matchedCustomer);
@@ -622,7 +627,7 @@ function CoverageMapPopupModal({
       mapInstanceRef.current = null;
     }
 
-    const map = window.L.map(mapContainerRef.current, { preferCanvas: true }).setView(
+    const map = window.L.map(mapContainerRef.current).setView(
       [coords.lat, coords.lng],
       17
     );
@@ -649,12 +654,16 @@ function CoverageMapPopupModal({
       { position: 'topright' }
     ).addTo(map);
 
-    const timer = setTimeout(() => {
+    const timer1 = setTimeout(() => {
       if (mapInstanceRef.current) mapInstanceRef.current.invalidateSize();
-    }, 200);
+    }, 150);
+    const timer2 = setTimeout(() => {
+      if (mapInstanceRef.current) mapInstanceRef.current.invalidateSize();
+    }, 400);
 
     return () => {
-      clearTimeout(timer);
+      clearTimeout(timer1);
+      clearTimeout(timer2);
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
@@ -831,20 +840,28 @@ function CoverageMapPopupModal({
 
   const nearestAvailableOdp = nearbyOdps.find(o => !o.isFull);
 
-  return ReactDOM.createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2.5 sm:p-6">
-      <div className="absolute inset-0 bg-slate-950/70 animate-fade" onClick={onClose}></div>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl relative z-10 animate-modal flex flex-col max-h-[92vh] overflow-hidden">
+  if (!activeData || !coords) return null;
+
+  return (
+    <MobileBottomSheet
+      isOpen={!!(modalData && modalData.coords)}
+      onClose={onClose}
+      maxWidthClass="max-w-5xl"
+      desktopMaxHeightClass="sm:max-h-[92vh]"
+      borderClass="border border-slate-200"
+      zIndexClass="z-[9999]"
+    >
+      <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
         {/* HEADER POP-UP PETA */}
-        <div className="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-[#1e3a8a] to-[#172554] text-white flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="px-4 sm:px-5 py-3 sm:py-3.5 bg-gradient-to-r from-[#1e3a8a] to-[#172554] text-white flex items-center justify-between gap-2.5 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <div className="p-2 rounded-xl bg-white/10 border border-white/15 shrink-0">
-              <Icon name="map" size={18} className="text-sky-300" />
+              <Icon name="map" size={16} className="text-sky-300" />
             </div>
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm sm:text-base font-extrabold truncate">
-                  Cek Lokasi & ODP Coverage: {item.nama || item.namaMember || '-'}
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <h3 className="text-xs sm:text-base font-extrabold truncate">
+                  Cek Lokasi &amp; ODP: {item.nama || item.namaMember || '-'}
                 </h3>
                 {opsInfo && (
                   <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${opsInfo.bg}`}>
@@ -853,7 +870,7 @@ function CoverageMapPopupModal({
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-blue-200 truncate mt-0.5">
+              <p className="text-[10.5px] sm:text-[11px] text-blue-200 truncate mt-0.5">
                 {item.alamat || '-'} ({coords.lat}, {coords.lng})
               </p>
             </div>
@@ -870,20 +887,20 @@ function CoverageMapPopupModal({
         </div>
 
         {/* ISI UTAMA: PETA KIRI & PANEL ODP KANAN */}
-        <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
+        <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-y-auto lg:overflow-hidden">
           {/* AREA PETA LEAFLET */}
-          <div className="relative flex-1 min-h-[300px] sm:min-h-[420px] lg:min-h-[480px] bg-slate-100">
+          <div className="relative h-[240px] sm:h-[340px] lg:h-auto lg:min-h-[480px] lg:flex-1 bg-slate-100 shrink-0">
             <div ref={mapContainerRef} className="w-full h-full z-10" />
 
             {/* Toolbar Kontrol Cepat di Atas Peta */}
-            <div className="absolute bottom-3 left-3 z-[500] flex flex-wrap items-center gap-1.5 bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-lg text-xs">
-              <span className="font-bold text-slate-600 mr-1">Radius:</span>
+            <div className="absolute bottom-2.5 left-2.5 sm:bottom-3 sm:left-3 z-[500] flex flex-wrap items-center gap-1 sm:gap-1.5 bg-white/95 px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-xl border border-slate-200 shadow-lg text-[11px] sm:text-xs">
+              <span className="font-bold text-slate-600 mr-0.5">Radius:</span>
               {[250, 500, 1000].map(r => (
                 <button
                   key={r}
                   type="button"
                   onClick={() => setRadius(r)}
-                  className={`px-2.5 py-1 rounded-lg font-bold transition-all cursor-pointer ${radius === r
+                  className={`px-2 sm:px-2.5 py-1 rounded-lg font-bold transition-all cursor-pointer ${radius === r
                     ? 'bg-blue-600 text-white shadow-2xs'
                     : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                     }`}
@@ -894,7 +911,7 @@ function CoverageMapPopupModal({
               <button
                 type="button"
                 onClick={() => setShowBoundaries(v => !v)}
-                className={`ml-1 px-2.5 py-1 rounded-lg font-bold border transition-all cursor-pointer ${showBoundaries
+                className={`ml-0.5 sm:ml-1 px-2 sm:px-2.5 py-1 rounded-lg font-bold border transition-all cursor-pointer ${showBoundaries
                   ? 'bg-sky-50 text-sky-800 border-sky-300'
                   : 'bg-slate-100 text-slate-600 border-slate-200'
                   }`}
@@ -905,7 +922,7 @@ function CoverageMapPopupModal({
           </div>
 
           {/* PANEL KANAN: REKOMENDASI ODP & TOMBOL TINDAK LANJUT CEPAT */}
-          <div className="w-full lg:w-[370px] border-t lg:border-t-0 lg:border-l border-slate-200 bg-slate-50/70 flex flex-col max-h-[46vh] lg:max-h-none">
+          <div className="w-full lg:w-[370px] border-t lg:border-t-0 lg:border-l border-slate-200 bg-slate-50/70 flex flex-col lg:max-h-none">
             {/* Ringkasan Jangkauan */}
             <div className="p-3.5 bg-white border-b border-slate-200/80 space-y-2 shrink-0">
               <div className="flex items-center justify-between">
@@ -1066,8 +1083,7 @@ function CoverageMapPopupModal({
           </div>
         </div>
       </div>
-    </div>,
-    document.body
+    </MobileBottomSheet>
   );
 }
 
@@ -3481,19 +3497,19 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
       )}
 
       {/* BANNER HEADER & SUB-TAB NAVIGATION */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 sm:p-5">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div className="space-y-1 min-w-0">
-            <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-3.5 sm:p-5">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 sm:gap-4">
+          <div className="space-y-0.5 sm:space-y-1 min-w-0">
+            <h2 className="text-base sm:text-xl font-bold text-slate-900 tracking-tight">
               {currentTabInfo.label}
             </h2>
-            <p className="text-xs sm:text-sm text-slate-500">
+            <p className="hidden sm:block text-xs sm:text-sm text-slate-500">
               {currentTabInfo.desc}
             </p>
           </div>
 
           {/* TOMBOL AKSI UTAMA */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="grid grid-cols-3 sm:flex sm:flex-wrap sm:items-center gap-1.5 sm:gap-2 w-full sm:w-auto shrink-0">
             <input
               ref={excelUploadInputRef}
               type="file"
@@ -3510,61 +3526,64 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
               type="button"
               onClick={() => excelUploadInputRef.current?.click()}
               disabled={currentTabData.loading}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 transition-colors cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2.5 min-h-[34px] sm:min-h-[40px] rounded-xl text-[11px] sm:text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
               title="Tambah atau perbarui data pelanggan ke database dari file Excel (.xlsx, .xls, .csv)"
             >
-              <Icon name="upload" size={14} />
-              <span>Upload Data Excel</span>
+              <Icon name="upload" size={13} />
+              <span className="sm:hidden">Upload</span>
+              <span className="hidden sm:inline">Upload Data Excel</span>
             </button>
 
             <button
               type="button"
               onClick={handleExportKmz}
               disabled={currentTabData.loading || !filteredItems.length}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[40px] rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition-colors cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2.5 min-h-[34px] sm:min-h-[40px] rounded-xl text-[11px] sm:text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
               title="Unduh titik koordinat pelanggan saat ini dalam format Google Earth (.kmz)"
             >
-              <Icon name="map-pin" size={14} />
-              <span>Export KMZ</span>
+              <Icon name="map-pin" size={13} />
+              <span className="sm:hidden">KMZ</span>
+              <span className="hidden sm:inline">Export KMZ</span>
             </button>
 
             <button
               type="button"
               onClick={handleExportExcel}
               disabled={currentTabData.loading || !filteredItems.length}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[40px] rounded-xl text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200/80 transition-colors cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2.5 min-h-[34px] sm:min-h-[40px] rounded-xl text-[11px] sm:text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200/80 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
               title="Unduh data saat ini dalam format Excel (.xlsx)"
             >
-              <Icon name="file-spreadsheet" size={14} />
-              <span>Export Excel</span>
+              <Icon name="file-spreadsheet" size={13} />
+              <span className="sm:hidden">Excel</span>
+              <span className="hidden sm:inline">Export Excel</span>
             </button>
           </div>
         </div>
       </div>
 
-      {/* KARTU KPI INTERAKTIF (KLIK UNTUK FILTER) */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+      {/* KARTU KPI INTERAKTIF (1-ROW HORIZONTAL SCROLL ON MOBILE, 5-COL GRID ON DESKTOP) */}
+      <div className="flex overflow-x-auto no-scrollbar lg:grid lg:grid-cols-5 gap-2 sm:gap-3.5">
         {/* 1. Total Data Pelanggan */}
         <button
           type="button"
           onClick={() => { setKpiFilter('ALL'); setOpsSubFilter('ALL'); setCoverageFilter('ALL'); }}
-          className={`text-left bg-white p-4 rounded-2xl border transition-colors cursor-pointer ${kpiFilter === 'ALL' && opsSubFilter === 'ALL' && coverageFilter === 'ALL'
+          className={`shrink-0 lg:shrink min-w-[128px] sm:min-w-[155px] lg:min-w-0 text-left bg-white px-3 py-2.5 sm:p-4 rounded-xl sm:rounded-2xl border transition-colors cursor-pointer ${kpiFilter === 'ALL' && opsSubFilter === 'ALL' && coverageFilter === 'ALL'
             ? 'border-blue-500 ring-2 ring-blue-500/15'
             : 'border-slate-200/80 hover:border-slate-300'
             }`}
         >
           <div className="flex items-center justify-between gap-2">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Total Data Pelanggan</p>
-              <p className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
+              <p className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-400">Total Data</p>
+              <p className="text-lg sm:text-2xl font-bold text-slate-900 mt-0.5 sm:mt-1 tabular-nums leading-tight">
                 {kpiStats.total.toLocaleString('id-ID')}
               </p>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shrink-0">
-              <Icon name="users" size={20} />
+            <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shrink-0">
+              <Icon name="users" size={16} />
             </div>
           </div>
-          <p className="text-[11px] text-slate-500 mt-2 font-medium">
+          <p className="hidden sm:block text-[11px] text-slate-500 mt-2 font-medium">
             Seluruh data tersimpan di database
           </p>
         </button>
@@ -3581,23 +3600,23 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
               setOpsSubFilter('ALL');
             }
           }}
-          className={`text-left bg-white p-4 rounded-2xl border transition-colors cursor-pointer ${kpiFilter === 'MATCHED' && opsSubFilter === 'ALL'
+          className={`shrink-0 lg:shrink min-w-[138px] sm:min-w-[165px] lg:min-w-0 text-left bg-white px-3 py-2.5 sm:p-4 rounded-xl sm:rounded-2xl border transition-colors cursor-pointer ${kpiFilter === 'MATCHED' && opsSubFilter === 'ALL'
             ? 'border-indigo-500 ring-2 ring-indigo-500/15'
             : 'border-slate-200/80 hover:border-slate-300'
             }`}
         >
           <div className="flex items-center justify-between gap-2">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Terdaftar di OpsTracker</p>
-              <p className="text-2xl font-bold text-indigo-600 mt-1 tabular-nums">
+              <p className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-400">Di OpsTracker</p>
+              <p className="text-lg sm:text-2xl font-bold text-indigo-600 mt-0.5 sm:mt-1 tabular-nums leading-tight">
                 {kpiStats.matchedOps.toLocaleString('id-ID')}
               </p>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 shrink-0">
-              <Icon name="database" size={20} />
+            <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 shrink-0">
+              <Icon name="database" size={16} />
             </div>
           </div>
-          <p className="text-[11px] text-indigo-700 mt-2 font-semibold tabular-nums">
+          <p className="hidden sm:block text-[11px] text-indigo-700 mt-2 font-semibold tabular-nums">
             {kpiStats.total > 0 ? Math.round((kpiStats.matchedOps / kpiStats.total) * 100) : 0}% cocok dengan database
           </p>
         </button>
@@ -3614,23 +3633,23 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
               setOpsSubFilter('AKTIF');
             }
           }}
-          className={`text-left bg-white p-4 rounded-2xl border transition-colors cursor-pointer ${kpiFilter === 'MATCHED' && opsSubFilter === 'AKTIF'
+          className={`shrink-0 lg:shrink min-w-[125px] sm:min-w-[155px] lg:min-w-0 text-left bg-white px-3 py-2.5 sm:p-4 rounded-xl sm:rounded-2xl border transition-colors cursor-pointer ${kpiFilter === 'MATCHED' && opsSubFilter === 'AKTIF'
             ? 'border-emerald-500 ring-2 ring-emerald-500/15'
             : 'border-slate-200/80 hover:border-slate-300'
             }`}
         >
           <div className="flex items-center justify-between gap-2">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Pelanggan Aktif</p>
-              <p className="text-2xl font-bold text-emerald-600 mt-1 tabular-nums">
+              <p className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-400">Aktif</p>
+              <p className="text-lg sm:text-2xl font-bold text-emerald-600 mt-0.5 sm:mt-1 tabular-nums leading-tight">
                 {kpiStats.matchedOpsAktif.toLocaleString('id-ID')}
               </p>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600 shrink-0">
-              <Icon name="user-check" size={20} />
+            <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600 shrink-0">
+              <Icon name="user-check" size={16} />
             </div>
           </div>
-          <p className="text-[11px] text-emerald-700 mt-2 font-semibold">
+          <p className="hidden sm:block text-[11px] text-emerald-700 mt-2 font-semibold">
             Status aktif di OpsTracker
           </p>
         </button>
@@ -3647,23 +3666,23 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
               setOpsSubFilter('KENDALA');
             }
           }}
-          className={`text-left bg-white p-4 rounded-2xl border transition-colors cursor-pointer ${kpiFilter === 'MATCHED' && opsSubFilter === 'KENDALA'
+          className={`shrink-0 lg:shrink min-w-[125px] sm:min-w-[155px] lg:min-w-0 text-left bg-white px-3 py-2.5 sm:p-4 rounded-xl sm:rounded-2xl border transition-colors cursor-pointer ${kpiFilter === 'MATCHED' && opsSubFilter === 'KENDALA'
             ? 'border-rose-500 ring-2 ring-rose-500/15'
             : 'border-slate-200/80 hover:border-slate-300'
             }`}
         >
           <div className="flex items-center justify-between gap-2">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Pelanggan Kendala</p>
-              <p className="text-2xl font-bold text-rose-600 mt-1 tabular-nums">
+              <p className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-400">Kendala</p>
+              <p className="text-lg sm:text-2xl font-bold text-rose-600 mt-0.5 sm:mt-1 tabular-nums leading-tight">
                 {kpiStats.matchedOpsKendala.toLocaleString('id-ID')}
               </p>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600 shrink-0">
-              <Icon name="alert-triangle" size={20} />
+            <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600 shrink-0">
+              <Icon name="alert-triangle" size={16} />
             </div>
           </div>
-          <p className="text-[11px] text-slate-500 mt-2 font-medium tabular-nums">
+          <p className="hidden sm:block text-[11px] text-slate-500 mt-2 font-medium tabular-nums">
             {kpiStats.matchedOpsProses > 0 ? `${kpiStats.matchedOpsProses} antrian / proses IKR` : 'Terkendala di OpsTracker'}
           </p>
         </button>
@@ -3680,40 +3699,40 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
               setOpsSubFilter('DISMANTLED');
             }
           }}
-          className={`col-span-2 sm:col-span-1 text-left bg-white p-4 rounded-2xl border transition-colors cursor-pointer ${kpiFilter === 'MATCHED' && opsSubFilter === 'DISMANTLED'
+          className={`shrink-0 lg:shrink min-w-[138px] sm:min-w-[165px] lg:min-w-0 text-left bg-white px-3 py-2.5 sm:p-4 rounded-xl sm:rounded-2xl border transition-colors cursor-pointer ${kpiFilter === 'MATCHED' && opsSubFilter === 'DISMANTLED'
             ? 'border-amber-500 ring-2 ring-amber-500/15'
             : 'border-slate-200/80 hover:border-slate-300'
             }`}
         >
           <div className="flex items-center justify-between gap-2">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Pelanggan Jatuh Tempo</p>
-              <p className="text-2xl font-bold text-amber-600 mt-1 tabular-nums">
+              <p className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-400">Jatuh Tempo</p>
+              <p className="text-lg sm:text-2xl font-bold text-amber-600 mt-0.5 sm:mt-1 tabular-nums leading-tight">
                 {kpiStats.matchedOpsDismantled.toLocaleString('id-ID')}
               </p>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-600 shrink-0">
-              <Icon name="clock" size={20} />
+            <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-600 shrink-0">
+              <Icon name="clock" size={16} />
             </div>
           </div>
-          <p className="text-[11px] text-slate-500 mt-2 font-medium truncate" title="Suspend / Ready Dismantle / Dismantled">
+          <p className="hidden sm:block text-[11px] text-slate-500 mt-2 font-medium truncate" title="Suspend / Ready Dismantle / Dismantled">
             Suspend / Ready Dismantle / Dismantled
           </p>
         </button>
       </div>
 
       {/* BAR FILTER & PENCARIAN */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-3.5 sm:p-4 space-y-3">
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-3 sm:p-4 space-y-2.5 sm:space-y-3">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2 sm:gap-2.5">
           {/* Input Pencarian */}
           <div className="relative flex-1 min-w-[200px] w-full xl:w-auto">
-            <Icon name="search" size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+            <Icon name="search" size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari nama pelanggan, nomor telepon, alamat, kelurahan, atau ID..."
-              className="w-full pl-9 pr-8 py-2.5 min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl text-base sm:text-sm text-slate-800 placeholder:text-slate-400 focus:bg-white focus:border-blue-500 focus:outline-none transition-colors"
+              placeholder="Cari nama pelanggan, telepon, alamat, ID..."
+              className="w-full pl-8 pr-8 py-2 min-h-[36px] sm:min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:bg-white focus:border-blue-500 focus:outline-none transition-colors"
             />
             {searchQuery && (
               <button
@@ -3728,13 +3747,13 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
           </div>
 
           {/* Grup Filter Dropdown & Toggle Tampilan */}
-          <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2 sm:gap-2.5 w-full xl:w-auto">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-1.5 sm:gap-2.5 w-full xl:w-auto">
             {/* Filter Status Remark */}
             <select
               value={remarkFilter}
               onChange={(e) => { setRemarkFilter(e.target.value); setCurrentPage(1); }}
               aria-label="Filter berdasarkan status remark"
-              className="w-full sm:w-auto px-3 py-2.5 min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer max-w-full sm:max-w-[185px]"
+              className="w-full sm:w-auto px-2.5 sm:px-3 py-1.5 sm:py-2.5 h-9 sm:h-auto sm:min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl text-[11px] sm:text-sm font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer sm:max-w-[185px]"
             >
               <option value="">Semua Status</option>
               <option value="BELUM">Belum Diupdate</option>
@@ -3746,7 +3765,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
               value={kotaFilter}
               onChange={(e) => setKotaFilter(e.target.value)}
               aria-label="Filter berdasarkan kota"
-              className="w-full sm:w-auto px-3 py-2.5 min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer max-w-full sm:max-w-[170px]"
+              className="w-full sm:w-auto px-2.5 sm:px-3 py-1.5 sm:py-2.5 h-9 sm:h-auto sm:min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl text-[11px] sm:text-sm font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer sm:max-w-[170px]"
             >
               <option value="">Semua Kota ({filterOptions.kotas.length})</option>
               {filterOptions.kotas.map(k => (
@@ -3760,7 +3779,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
                 value={stasiunFilter}
                 onChange={(e) => setStasiunFilter(e.target.value)}
                 aria-label="Filter berdasarkan stasiun"
-                className="w-full sm:w-auto px-3 py-2.5 min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer max-w-full sm:max-w-[190px]"
+                className="col-span-2 sm:col-span-1 w-full sm:w-auto px-2.5 sm:px-3 py-1.5 sm:py-2.5 h-9 sm:h-auto sm:min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl text-[11px] sm:text-sm font-medium text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer sm:max-w-[190px]"
               >
                 <option value="">Semua Stasiun ({filterOptions.stasiuns.length})</option>
                 {filterOptions.stasiuns.map(s => (
@@ -3773,19 +3792,19 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
 
         {/* SUB-FILTER RINCIAN STATUS DI OPSTRACKER (Muncul saat filter Cocok di OpsTracker aktif atau setiap saat jika ada data cocok) */}
         {kpiStats.matchedOps > 0 && (kpiFilter === 'MATCHED' || opsSubFilter !== 'ALL') && (
-          <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200/80 space-y-2">
+          <div className="p-2.5 sm:p-3 rounded-xl bg-indigo-50/70 border border-indigo-200/80 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-950">
+              <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-indigo-950">
                 <Icon name="zap" size={14} className="text-indigo-600 shrink-0" />
-                <span>Filter Berdasarkan Status Pelanggan di Database OpsTracker:</span>
+                <span>Filter Status di Database OpsTracker:</span>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5">
               <button
                 type="button"
                 onClick={() => { setKpiFilter('MATCHED'); setOpsSubFilter('ALL'); }}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${opsSubFilter === 'ALL'
+                className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold border transition-all cursor-pointer shrink-0 whitespace-nowrap ${opsSubFilter === 'ALL'
                   ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
                   : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                   }`}
@@ -3796,26 +3815,26 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
               <button
                 type="button"
                 onClick={() => { setKpiFilter('MATCHED'); setOpsSubFilter(opsSubFilter === 'AKTIF' ? 'ALL' : 'AKTIF'); }}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${opsSubFilter === 'AKTIF'
+                className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold border transition-all cursor-pointer shrink-0 whitespace-nowrap ${opsSubFilter === 'AKTIF'
                   ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
                   : 'bg-white text-emerald-800 border-emerald-200 hover:bg-emerald-50'
                   }`}
               >
                 <span className={`w-2 h-2 rounded-full ${opsSubFilter === 'AKTIF' ? 'bg-white' : 'bg-emerald-500'}`}></span>
-                <span>Sudah Aktif di OpsTracker ({kpiStats.matchedOpsAktif})</span>
+                <span>Sudah Aktif ({kpiStats.matchedOpsAktif})</span>
               </button>
 
               {kpiStats.matchedOpsKendala > 0 && (
                 <button
                   type="button"
                   onClick={() => { setKpiFilter('MATCHED'); setOpsSubFilter(opsSubFilter === 'KENDALA' ? 'ALL' : 'KENDALA'); }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${opsSubFilter === 'KENDALA'
+                  className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold border transition-all cursor-pointer shrink-0 whitespace-nowrap ${opsSubFilter === 'KENDALA'
                     ? 'bg-rose-600 text-white border-rose-600 shadow-2xs'
                     : 'bg-white text-rose-800 border-rose-200 hover:bg-rose-50'
                     }`}
                 >
                   <span className={`w-2 h-2 rounded-full ${opsSubFilter === 'KENDALA' ? 'bg-white' : 'bg-rose-500'}`}></span>
-                  <span>Terkendala di OpsTracker ({kpiStats.matchedOpsKendala})</span>
+                  <span>Terkendala ({kpiStats.matchedOpsKendala})</span>
                 </button>
               )}
 
@@ -3823,7 +3842,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
                 <button
                   type="button"
                   onClick={() => { setKpiFilter('MATCHED'); setOpsSubFilter(opsSubFilter === 'PROSES' ? 'ALL' : 'PROSES'); }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${opsSubFilter === 'PROSES'
+                  className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold border transition-all cursor-pointer shrink-0 whitespace-nowrap ${opsSubFilter === 'PROSES'
                     ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
                     : 'bg-white text-blue-800 border-blue-200 hover:bg-blue-50'
                     }`}
@@ -3837,7 +3856,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
                 <button
                   type="button"
                   onClick={() => { setKpiFilter('MATCHED'); setOpsSubFilter(opsSubFilter === 'DISMANTLED' ? 'ALL' : 'DISMANTLED'); }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${opsSubFilter === 'DISMANTLED'
+                  className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold border transition-all cursor-pointer shrink-0 whitespace-nowrap ${opsSubFilter === 'DISMANTLED'
                     ? 'bg-purple-600 text-white border-purple-600 shadow-2xs'
                     : 'bg-white text-purple-800 border-purple-200 hover:bg-purple-50'
                     }`}
@@ -3852,28 +3871,28 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
 
         {/* PANEL AUTO-CEK COVERAGE AREA PEMBANGUNAN & ODP TERDEKAT (UNTUK SEMUA BARIS TANPA BUKA PETA SATU-SATU) */}
         {rawItems.length > 0 && (
-          <div className="p-3.5 rounded-xl bg-slate-50/90 border border-slate-200/90 space-y-2.5">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+          <div className="p-2.5 sm:p-3.5 rounded-xl bg-slate-50/90 border border-slate-200/90 space-y-2 sm:space-y-2.5">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-1.5 sm:gap-2.5">
               <div className="space-y-0.5">
-                <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-slate-800">
-                  <Icon name="compass" size={15} className="text-blue-600 shrink-0" />
-                  <span>Auto-Cek Area Boundary Pembangunan &amp; ODP Terdekat ({baseFilteredItems.length.toLocaleString('id-ID')} Pelanggan):</span>
+                <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-slate-800">
+                  <Icon name="compass" size={14} className="text-blue-600 shrink-0" />
+                  <span className="truncate">Auto-Cek Boundary &amp; ODP ({baseFilteredItems.length.toLocaleString('id-ID')})</span>
                 </div>
-                <p className="text-[11px] text-slate-500">
+                <p className="hidden sm:block text-[11px] text-slate-500">
                   Hitung otomatis jarak ke ODP terdekat dan batas area boundary.
                 </p>
               </div>
             </div>
 
             {/* Barisan Tombol Filter Kategori Hasil Auto-Cek ODP */}
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5">
               <button
                 type="button"
                 onClick={() => {
                   setCoverageFilter('ALL');
                   if (kpiFilter === 'UNMATCHED') setKpiFilter('ALL');
                 }}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${coverageFilter === 'ALL' && kpiFilter !== 'UNMATCHED'
+                className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold border transition-all cursor-pointer shrink-0 whitespace-nowrap ${coverageFilter === 'ALL' && kpiFilter !== 'UNMATCHED'
                   ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
                   : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                   }`}
@@ -3884,7 +3903,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
               <button
                 type="button"
                 onClick={() => setCoverageFilter(coverageFilter === 'TERCOVER_ODP' ? 'ALL' : 'TERCOVER_ODP')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${coverageFilter === 'TERCOVER_ODP'
+                className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold border transition-all cursor-pointer shrink-0 whitespace-nowrap ${coverageFilter === 'TERCOVER_ODP'
                   ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
                   : 'bg-white text-emerald-800 border-emerald-200 hover:bg-emerald-50'
                   }`}
@@ -3896,7 +3915,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
               <button
                 type="button"
                 onClick={() => setCoverageFilter(coverageFilter === 'ODP_MEDIUM' ? 'ALL' : 'ODP_MEDIUM')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${coverageFilter === 'ODP_MEDIUM'
+                className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold border transition-all cursor-pointer shrink-0 whitespace-nowrap ${coverageFilter === 'ODP_MEDIUM'
                   ? 'bg-sky-600 text-white border-sky-600 shadow-2xs'
                   : 'bg-white text-sky-800 border-sky-200 hover:bg-sky-50'
                   }`}
@@ -3909,7 +3928,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
                 <button
                   type="button"
                   onClick={() => setCoverageFilter(coverageFilter === 'ODP_FULL' ? 'ALL' : 'ODP_FULL')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${coverageFilter === 'ODP_FULL'
+                  className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold border transition-all cursor-pointer shrink-0 whitespace-nowrap ${coverageFilter === 'ODP_FULL'
                     ? 'bg-amber-600 text-white border-amber-600 shadow-2xs'
                     : 'bg-white text-amber-800 border-amber-200 hover:bg-amber-50'
                     }`}
@@ -3923,7 +3942,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
                 <button
                   type="button"
                   onClick={() => setCoverageFilter(coverageFilter === 'IN_BOUNDARY_NO_ODP' ? 'ALL' : 'IN_BOUNDARY_NO_ODP')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${coverageFilter === 'IN_BOUNDARY_NO_ODP'
+                  className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold border transition-all cursor-pointer shrink-0 whitespace-nowrap ${coverageFilter === 'IN_BOUNDARY_NO_ODP'
                     ? 'bg-purple-600 text-white border-purple-600 shadow-2xs'
                     : 'bg-white text-purple-800 border-purple-200 hover:bg-purple-50'
                     }`}
@@ -3936,7 +3955,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
               <button
                 type="button"
                 onClick={() => setCoverageFilter(coverageFilter === 'OUT_OF_RADIUS' ? 'ALL' : 'OUT_OF_RADIUS')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${coverageFilter === 'OUT_OF_RADIUS'
+                className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold border transition-all cursor-pointer shrink-0 whitespace-nowrap ${coverageFilter === 'OUT_OF_RADIUS'
                   ? 'bg-rose-600 text-white border-rose-600 shadow-2xs'
                   : 'bg-white text-rose-800 border-rose-200 hover:bg-rose-50'
                   }`}
@@ -3951,7 +3970,7 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
                   setKpiFilter(kpiFilter === 'UNMATCHED' ? 'ALL' : 'UNMATCHED');
                   setOpsSubFilter('ALL');
                 }}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer tabular-nums ${kpiFilter === 'UNMATCHED'
+                className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold border transition-all cursor-pointer tabular-nums shrink-0 whitespace-nowrap ${kpiFilter === 'UNMATCHED'
                   ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
                   : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                   }`}
@@ -4103,9 +4122,10 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
             </button>
           )}
         </div>
-      ) : densityMode === 'card' ? (
-        /* TAMPILAN KARTU NYAMAN */
-        <div className="space-y-3">
+      ) : (
+        <>
+          {/* TAMPILAN KARTU NYAMAN (SELALU TAMPIL DI MOBILE < sm, ATAU SAAT MODE KARTU) */}
+          <div className={densityMode === 'card' ? 'space-y-3' : 'sm:hidden space-y-2.5'}>
           {paginatedItems.map((item) => {
             const itemKey = `${activeSubTab}_${item.rowId || item.idPelanggan || item.rowNum || item.index}`;
             const primaryStatus = getRowPrimaryStatus(activeSubTab, item);
@@ -4190,21 +4210,6 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
                         </span>
                       )}
                     </div>
-                  </div>
-
-                  {/* Tombol Cek Peta & ODP */}
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {coords && (
-                      <button
-                        type="button"
-                        onClick={() => handleOpenMapModal(item, coords)}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[36px] rounded-xl text-xs font-semibold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 transition-colors cursor-pointer"
-                        title="Buka pop-up peta interaktif & cek ODP terdekat"
-                      >
-                        <Icon name="map" size={13} />
-                        <span>Cek Peta &amp; ODP</span>
-                      </button>
-                    )}
                   </div>
                 </div>
 
@@ -4372,10 +4377,10 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
               </div>
             );
           })}
-        </div>
-      ) : (
-        /* TAMPILAN TABEL PADAT */
-        <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
+          </div>
+
+          {/* TAMPILAN TABEL PADAT (DESKTOP >= sm) */}
+          <div className={`${densityMode === 'card' ? 'hidden' : 'hidden sm:block'} bg-white rounded-2xl border border-slate-200/80 overflow-hidden`}>
           <div className="w-full">
             <table className="w-full text-left border-collapse text-xs" style={{ tableLayout: 'fixed', width: '100%' }}>
               <colgroup>
@@ -4609,32 +4614,35 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
               </tbody>
             </table>
           </div>
-        </div>
+          </div>
+        </>
       )}
 
       {/* PAGINASI */}
       {!currentTabData.loading && filteredItems.length > 0 && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 px-4 py-2.5 flex flex-wrap items-center justify-start gap-3 shadow-2xs">
-          <span className="text-xs text-slate-500">
-            Halaman <strong className="text-slate-800">{currentPage}</strong> dari <strong className="text-slate-800">{totalPages}</strong>
+        <div className="bg-white rounded-2xl border border-slate-200/80 px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-2 shadow-2xs">
+          <span className="text-[11px] sm:text-xs text-slate-500 tabular-nums whitespace-nowrap">
+            Hal <strong className="text-slate-800">{currentPage}</strong> / <strong className="text-slate-800">{totalPages}</strong>
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               disabled={currentPage <= 1}
               onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 disabled:opacity-40 cursor-pointer"
+              className="inline-flex items-center gap-1 px-3 py-1.5 sm:py-2 min-h-[36px] rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 disabled:opacity-40 cursor-pointer"
             >
               <Icon name="chevron-left" size={14} />
-              <span>Sebelumnya</span>
+              <span className="sm:hidden">Prev</span>
+              <span className="hidden sm:inline">Sebelumnya</span>
             </button>
             <button
               type="button"
               disabled={currentPage >= totalPages}
               onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 disabled:opacity-40 cursor-pointer"
+              className="inline-flex items-center gap-1 px-3 py-1.5 sm:py-2 min-h-[36px] rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 disabled:opacity-40 cursor-pointer"
             >
-              <span>Selanjutnya</span>
+              <span className="sm:hidden">Next</span>
+              <span className="hidden sm:inline">Selanjutnya</span>
               <Icon name="chevron-right" size={14} />
             </button>
           </div>
@@ -5194,17 +5202,15 @@ function PreRegisterPortalView({ pelangganData = [], odpData = [], onGoToCoverag
       )}
 
       {/* POP-UP PETA INTERAKTIF & CEK ODP COVERAGE */}
-      {mapModalData && (
-        <CoverageMapPopupModal
-          modalData={mapModalData}
-          odpData={odpData}
-          indexedOdps={indexedOdps}
-          onGoToCoverage={onGoToCoverage}
-          activeSubTab={activeSubTab}
-          onClose={() => setMapModalData(null)}
-          onQuickUpdateFromMap={handleQuickUpdateFromMap}
-        />
-      )}
+      <CoverageMapPopupModal
+        modalData={mapModalData}
+        odpData={odpData}
+        indexedOdps={indexedOdps}
+        onGoToCoverage={onGoToCoverage}
+        activeSubTab={activeSubTab}
+        onClose={() => setMapModalData(null)}
+        onQuickUpdateFromMap={handleQuickUpdateFromMap}
+      />
     </div>
   );
 }

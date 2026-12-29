@@ -48,7 +48,7 @@ export default function MobileBottomSheet({
         setDragY(0);
         closeTimerRef.current = setTimeout(() => {
           setIsMounted(false);
-        }, 260);
+        }, 420);
       } else {
         setIsMounted(false);
       }
@@ -120,8 +120,16 @@ export default function MobileBottomSheet({
 
       <div
         className={`bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border ${borderClass} w-full ${maxWidthClass} relative z-10 flex flex-col ${mobileHeightClass || (isExpanded ? 'h-[94dvh]' : 'h-[82dvh]')} sm:h-auto ${desktopMaxHeightClass} overflow-hidden ${isClosing ? 'animate-sheet-down' : (shouldAnimateEnter ? 'animate-sheet-up' : '')}`}
-        onAnimationEnd={() => {
+        onAnimationEnd={(e) => {
+          if (e.target !== e.currentTarget) return;
           if (shouldAnimateEnter) setShouldAnimateEnter(false);
+          if (isClosing) {
+            if (closeTimerRef.current) {
+              clearTimeout(closeTimerRef.current);
+              closeTimerRef.current = null;
+            }
+            setIsMounted(false);
+          }
         }}
         style={{
           transform: !isClosing && dragY !== 0 ? `translateY(${dragY}px)` : undefined,
