@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useDeferredValue, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useDeferredValue, useCallback, useRef } from 'react';
 import ReactDOM from 'react-dom';
 import Icon from './Icon';
 import MobileBottomSheet from './MobileBottomSheet';
@@ -254,6 +254,31 @@ export default function UserManagementView({ currentUser }) {
   const [logPage, setLogPage] = useState(1);
   const logItemsPerPage = 15;
   const [selectedLogModal, setSelectedLogModal] = useState(null);
+  const [logSearch, setLogSearch] = useState('');
+  const deferredLogSearch = useDeferredValue(logSearch);
+  const [selectedLogRoles, setSelectedLogRoles] = useState([]);
+  const [selectedLogSektors, setSelectedLogSektors] = useState([]);
+  const [selectedLogModules, setSelectedLogModules] = useState([]);
+  const [openLogDropdown, setOpenLogDropdown] = useState(null); // null | 'roleSektor' | 'modul'
+  const logTableHeaderRef = useRef(null);
+
+  useEffect(() => {
+    if (!openLogDropdown) return;
+    const handleClickOutside = (e) => {
+      if (logTableHeaderRef.current && !logTableHeaderRef.current.contains(e.target)) {
+        setOpenLogDropdown(null);
+      }
+    };
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') setOpenLogDropdown(null);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [openLogDropdown]);
 
   // Filters & Search Pengguna
   const [userSearch, setUserSearch] = useState('');
@@ -694,11 +719,58 @@ export default function UserManagementView({ currentUser }) {
   const startIndex = (safePage - 1) * userItemsPerPage;
   const paginatedUsers = filteredUsers.slice(startIndex, startIndex + userItemsPerPage);
 
+  // Filter Options & Filtered Activity Logs
+  const logFilterOptions = useMemo(() => {
+    const roleSet = new Map();
+    const sektorSet = new Set();
+    const moduleSet = new Set();
+
+    (activityLogs || []).forEach((log) => {
+      const roleVal = String(log.role || '').trim();
+      if (roleVal) {
+        roleSet.set(roleVal.toLowerCase(), getRoleBadge(roleVal).label);
+      }
+      const sektorVal = String(log.sektor || 'Semua').trim() || 'Semua';
+      sektorSet.add(sektorVal);
+      const modVal = String(log.module || '').trim();
+      if (modVal) moduleSet.add(modVal);
+    });
+
+    return {
+      roles: Array.from(roleSet.entries()).map(([value, label]) => ({ value, label })),
+      sektors: Array.from(sektorSet).sort((a, b) => a.localeCompare(b)),
+      modules: Array.from(moduleSet).sort((a, b) => a.localeCompare(b))
+    };
+  }, [activityLogs]);
+
+  const filteredLogs = useMemo(() => {
+    const q = deferredLogSearch.trim().toLowerCase();
+    return (activityLogs || []).filter((log) => {
+      if (selectedLogRoles.length > 0) {
+        const rLow = String(log.role || '').trim().toLowerCase();
+        if (!selectedLogRoles.includes(rLow)) return false;
+      }
+      if (selectedLogSektors.length > 0) {
+        const sVal = String(log.sektor || 'Semua').trim() || 'Semua';
+        if (!selectedLogSektors.includes(sVal)) return false;
+      }
+      if (selectedLogModules.length > 0) {
+        const mVal = String(log.module || '').trim();
+        if (!selectedLogModules.includes(mVal)) return false;
+      }
+      if (q) {
+        const haystack = `${log.username || ''} ${log.name || ''} ${log.role || ''} ${log.sektor || ''} ${log.module || ''} ${log.action || ''} ${log.description || ''}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [activityLogs, deferredLogSearch, selectedLogRoles, selectedLogSektors, selectedLogModules]);
+
   // Activity Log Pagination
-  const totalLogPages = Math.ceil(activityLogs.length / logItemsPerPage) || 1;
+  const totalLogPages = Math.ceil(filteredLogs.length / logItemsPerPage) || 1;
   const safeLogPage = Math.min(Math.max(1, logPage), totalLogPages);
   const startLogIndex = (safeLogPage - 1) * logItemsPerPage;
-  const paginatedLogs = activityLogs.slice(startLogIndex, startLogIndex + logItemsPerPage);
+  const paginatedLogs = filteredLogs.slice(startLogIndex, startLogIndex + logItemsPerPage);
 
   // Jika bukan role admin, blokir tampilan dengan pesan Akses Ditolak
   if (!isSuperAdmin) {
@@ -832,16 +904,39 @@ export default function UserManagementView({ currentUser }) {
                 </button>
               </>
             ) : (
-              <button
-                type="button"
-                onClick={() => fetchActivityLogs(true)}
-                disabled={isLogsLoading}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 sm:py-2 min-h-[36px] sm:min-h-[38px] rounded-xl text-[11px] sm:text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200/80 transition-all cursor-pointer disabled:opacity-50 outline-none focus:outline-none focus:ring-0"
-                title="Perbarui log aktivitas terbaru"
-              >
-                <Icon name="refresh-cw" size={13} className={isLogsLoading ? 'animate-spin text-blue-600' : 'text-slate-600'} />
-                <span>Muat Ulang Log</span>
-              </button>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+                <div className="relative w-full sm:w-64 md:w-72">
+                  <Icon name="search" size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={logSearch}
+                    onChange={(e) => { setLogSearch(e.target.value); setLogPage(1); }}
+                    placeholder="Cari pengguna, aksi, deskripsi..."
+                    className="w-full pl-8 pr-8 py-1.5 sm:py-2 min-h-[36px] sm:min-h-[38px] bg-slate-50 border border-slate-200 rounded-xl text-[11px] sm:text-xs text-slate-800 placeholder:text-slate-400 focus:bg-white focus:border-blue-500 focus:outline-none transition-all"
+                  />
+                  {logSearch && (
+                    <button
+                      type="button"
+                      onClick={() => { setLogSearch(''); setLogPage(1); }}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-600 rounded cursor-pointer"
+                      aria-label="Bersihkan pencarian log"
+                    >
+                      <Icon name="x" size={13} />
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => fetchActivityLogs(true)}
+                  disabled={isLogsLoading}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 sm:py-2 min-h-[36px] sm:min-h-[38px] rounded-xl text-[11px] sm:text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200/80 transition-all cursor-pointer disabled:opacity-50 outline-none focus:outline-none focus:ring-0 shrink-0 whitespace-nowrap"
+                  title="Perbarui log aktivitas terbaru"
+                >
+                  <Icon name="refresh-cw" size={13} className={isLogsLoading ? 'animate-spin text-blue-600' : 'text-slate-600'} />
+                  <span>Muat Ulang Log</span>
+                </button>
+              </div>
             )}
           </div>
         </div>
@@ -1401,7 +1496,29 @@ export default function UserManagementView({ currentUser }) {
   ) : (
     <>
       {/* TABLE VIEW ACTIVITY LOGS (DESKTOP) & CARD LIST (MOBILE) */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+      <div ref={logTableHeaderRef} className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-visible">
+        {/* Mobile Log Filter Strip (< sm) */}
+        <div className="sm:hidden px-3 py-2.5 border-b border-slate-100 flex items-center gap-2 overflow-x-auto no-scrollbar">
+          {(selectedLogRoles.length > 0 || selectedLogSektors.length > 0 || selectedLogModules.length > 0 || logSearch) && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedLogRoles([]);
+                setSelectedLogSektors([]);
+                setSelectedLogModules([]);
+                setLogSearch('');
+                setLogPage(1);
+              }}
+              className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 border border-rose-200 text-[10.5px] font-bold shrink-0 whitespace-nowrap cursor-pointer"
+            >
+              Reset Filter
+            </button>
+          )}
+          <span className="text-[10.5px] text-slate-500 font-medium whitespace-nowrap">
+            Menampilkan <strong className="text-slate-700">{filteredLogs.length}</strong> log
+          </span>
+        </div>
+
         {/* Mobile Log Card List (< sm) */}
         <div className="sm:hidden p-2.5 space-y-2 bg-slate-50/50">
           {isLogsLoading ? (
@@ -1470,14 +1587,179 @@ export default function UserManagementView({ currentUser }) {
           )}
         </div>
 
-        <div className="hidden sm:block overflow-x-auto">
+        <div className="hidden sm:block overflow-x-auto overflow-y-visible">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-bold uppercase text-slate-500 tracking-wider">
               <tr>
                 <th className="py-3.5 px-4 min-w-[160px]">Waktu & Tanggal</th>
                 <th className="py-3.5 px-4 min-w-[130px] max-w-[150px]">Pengguna</th>
-                <th className="py-3.5 px-4 min-w-[120px] text-center whitespace-nowrap">Role & Sektor</th>
-                <th className="py-3.5 px-4 min-w-[125px] whitespace-nowrap">Modul</th>
+
+                {/* HEADER FILTER: ROLE & SEKTOR */}
+                <th className="py-3.5 px-4 min-w-[135px] text-center whitespace-nowrap relative">
+                  <button
+                    type="button"
+                    onClick={() => setOpenLogDropdown(prev => prev === 'roleSektor' ? null : 'roleSektor')}
+                    className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg transition-colors cursor-pointer uppercase ${
+                      (selectedLogRoles.length > 0 || selectedLogSektors.length > 0)
+                        ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                        : 'hover:bg-slate-200/60 text-slate-600'
+                    }`}
+                  >
+                    <span>Role &amp; Sektor</span>
+                    {(selectedLogRoles.length + selectedLogSektors.length) > 0 && (
+                      <span className="px-1.5 py-0 rounded-full bg-blue-600 text-white text-[9.5px] font-extrabold leading-tight">
+                        {selectedLogRoles.length + selectedLogSektors.length}
+                      </span>
+                    )}
+                    <Icon name="chevron-down" size={12} className={`transition-transform ${openLogDropdown === 'roleSektor' ? 'rotate-180' : ''}`} />
+                  </button>
+
+                  {openLogDropdown === 'roleSektor' && (
+                    <div className="absolute left-1/2 -translate-x-1/2 top-full mt-1.5 w-60 bg-white rounded-xl shadow-xl border border-slate-200 z-50 text-left normal-case font-normal overflow-hidden">
+                      <div className="px-3 py-2 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-slate-700">Filter Role &amp; Sektor</span>
+                        {(selectedLogRoles.length > 0 || selectedLogSektors.length > 0) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedLogRoles([]);
+                              setSelectedLogSektors([]);
+                              setLogPage(1);
+                            }}
+                            className="text-[10.5px] font-bold text-rose-600 hover:underline cursor-pointer"
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="max-h-72 overflow-y-auto custom-scrollbar p-2 space-y-2.5">
+                        <div>
+                          <div className="px-1.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Role</div>
+                          <div className="space-y-0.5">
+                            {logFilterOptions.roles.map((r) => {
+                              const checked = selectedLogRoles.includes(r.value);
+                              return (
+                                <label
+                                  key={r.value}
+                                  className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-50 cursor-pointer text-xs text-slate-700 font-medium"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => {
+                                      setSelectedLogRoles(prev =>
+                                        checked ? prev.filter(v => v !== r.value) : [...prev, r.value]
+                                      );
+                                      setLogPage(1);
+                                    }}
+                                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                                  />
+                                  <span className="truncate">{r.label}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="border-t border-slate-100 pt-2">
+                          <div className="px-1.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Sektor</div>
+                          <div className="space-y-0.5">
+                            {logFilterOptions.sektors.map((sek) => {
+                              const checked = selectedLogSektors.includes(sek);
+                              return (
+                                <label
+                                  key={sek}
+                                  className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-50 cursor-pointer text-xs text-slate-700 font-medium"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => {
+                                      setSelectedLogSektors(prev =>
+                                        checked ? prev.filter(v => v !== sek) : [...prev, sek]
+                                      );
+                                      setLogPage(1);
+                                    }}
+                                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                                  />
+                                  <span className="truncate">{sek}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </th>
+
+                {/* HEADER FILTER: MODUL */}
+                <th className="py-3.5 px-4 min-w-[135px] whitespace-nowrap relative">
+                  <button
+                    type="button"
+                    onClick={() => setOpenLogDropdown(prev => prev === 'modul' ? null : 'modul')}
+                    className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg transition-colors cursor-pointer uppercase ${
+                      selectedLogModules.length > 0
+                        ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                        : 'hover:bg-slate-200/60 text-slate-600'
+                    }`}
+                  >
+                    <span>Modul</span>
+                    {selectedLogModules.length > 0 && (
+                      <span className="px-1.5 py-0 rounded-full bg-blue-600 text-white text-[9.5px] font-extrabold leading-tight">
+                        {selectedLogModules.length}
+                      </span>
+                    )}
+                    <Icon name="chevron-down" size={12} className={`transition-transform ${openLogDropdown === 'modul' ? 'rotate-180' : ''}`} />
+                  </button>
+
+                  {openLogDropdown === 'modul' && (
+                    <div className="absolute left-0 top-full mt-1.5 w-60 bg-white rounded-xl shadow-xl border border-slate-200 z-50 text-left normal-case font-normal overflow-hidden">
+                      <div className="px-3 py-2 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-slate-700">Filter Modul</span>
+                        {selectedLogModules.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedLogModules([]);
+                              setLogPage(1);
+                            }}
+                            className="text-[10.5px] font-bold text-rose-600 hover:underline cursor-pointer"
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="max-h-64 overflow-y-auto custom-scrollbar p-2 space-y-0.5">
+                        {logFilterOptions.modules.map((mod) => {
+                          const checked = selectedLogModules.includes(mod);
+                          return (
+                            <label
+                              key={mod}
+                              className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-50 cursor-pointer text-xs text-slate-700 font-medium"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => {
+                                  setSelectedLogModules(prev =>
+                                    checked ? prev.filter(v => v !== mod) : [...prev, mod]
+                                  );
+                                  setLogPage(1);
+                                }}
+                                className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                              />
+                              <span className="truncate">{mod}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </th>
+
                 <th className="py-3.5 px-4">Aksi</th>
                 <th className="py-3.5 px-4 min-w-[260px]">Deskripsi Aktivitas</th>
                 <th className="py-3.5 px-4 text-right min-w-[100px]">Detail</th>

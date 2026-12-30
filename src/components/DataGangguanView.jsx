@@ -19,8 +19,8 @@ import {
 import { fetchPartnerVisits, reassignPartnerWorkOrder } from '../services/partnerVisitService';
 import { fetchIkrPartnersForOsp, fetchIkrTechniciansForOsp } from '../services/ospTicketService';
 import { getTodayWibDateString } from '../services/partnerBastService';
+import { sendDispatchPushNotification } from '../services/pushNotificationService';
 import { getCachedData } from '../utils/cacheManager';
-import { sendTelegramVisitDM } from '../services/telegramNotificationService';
 import { deduplicateVisitData } from '../utils/supabaseParsers';
 import {
   parseCoord,
@@ -66,6 +66,40 @@ export default function DataGangguanView({
   const [isStationDropdownOpen, setIsStationDropdownOpen] = useState(false);
   const [isTimeDropdownOpen, setIsTimeDropdownOpen] = useState(false);
   const [isTipeDropdownOpen, setIsTipeDropdownOpen] = useState(false);
+
+  // ========== MAP PENUGASAN DARI ACTIVITY LOGS (FALLBACK DATA LAMA) ==========
+  const [activityAssignedMap, setActivityAssignedMap] = useState(() => new Map());
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data: logs, error } = await supabase
+          .from('activity_logs')
+          .select('created_at, user_name, username, action, metadata')
+          .in('action', ['TUGASKAN_WO_VISIT', 'BUAT_TIKET_GANGGUAN'])
+          .order('created_at', { ascending: false })
+          .limit(1000);
+        if (error || !Array.isArray(logs) || cancelled) return;
+        const map = new Map();
+        logs.forEach((log) => {
+          const actor = String(log.user_name || log.username || '').replace(/^@/, '').trim();
+          if (!actor) return;
+          const meta = log.metadata && typeof log.metadata === 'object' ? log.metadata : {};
+          const rawId = meta.id_pelanggan || meta.idPelanggan || '';
+          const id = String(rawId).trim().toUpperCase();
+          if (!id) return;
+          const tgl = standardizeDate(meta.tanggal_wo || log.created_at || '');
+          // Logs urut terbaru -> simpan entry pertama yang ditemukan (prioritas TUGASKAN_WO_VISIT / terbaru)
+          if (tgl && !map.has(`${id}_${tgl}`)) map.set(`${id}_${tgl}`, actor);
+          if (!map.has(id)) map.set(id, actor);
+        });
+        if (!cancelled) setActivityAssignedMap(map);
+      } catch (err) {
+        console.warn('Gagal memuat log penugasan activity_logs:', err);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [visitData?.length]);
 
   // ========== STATE PARTNER VISIT INTEGRATION (WEB MITRA) ==========
   const [partnerVisits, setPartnerVisits] = useState([]);
@@ -709,6 +743,35 @@ export default function DataGangguanView({
     for (let i = 0; i < pelangganData.length; i++) {
       const p = pelangganData[i];
       if (!p) continue;
+      const stAkt = String(p.statusAktivasi || p.status_aktivasi || '').trim().toUpperCase();
+      const stIkr = String(p.statusIkr || p.status_ikr || '').trim().toUpperCase();
+      const stPart = String(p.statusPartner || p.status_partner || '').trim().toUpperCase();
+      const combined = `${stAkt} ${stIkr} ${stPart}`;
+
+      // Hanya izinkan 3 status: Aktif, Isolir / Suspend, dan Ready to Dismantle
+      const isAlreadyDismantled = stAkt === 'DISMANTLED' || stPart === 'DISMANTLED';
+      const isKendalaOrCancel =
+        combined.includes('KENDALA') ||
+        combined.includes('CANCEL') ||
+        combined.includes('BATAL');
+      const isAktif =
+        stAkt === 'AKTIF' ||
+        stAkt === 'ACTIVE' ||
+        stIkr === 'AKTIF' ||
+        stIkr === 'ACTIVE' ||
+        stPart === 'AKTIF' ||
+        stPart === 'ACTIVE';
+      const isSuspendOrIsolir =
+        combined.includes('SUSPEND') ||
+        combined.includes('ISOLIR');
+      const isReadyDismantle =
+        (combined.includes('READY') && combined.includes('DISMANTLE')) ||
+        combined.includes('DISMANTLING');
+
+      if (isAlreadyDismantled || isKendalaOrCancel || !(isAktif || isSuspendOrIsolir || isReadyDismantle)) {
+        continue;
+      }
+
       const idMatch = p.idPelanggan && String(p.idPelanggan).toLowerCase().includes(q);
       const nameMatch = p.namaPelanggan && String(p.namaPelanggan).toLowerCase().includes(q);
       if (idMatch || nameMatch) {
@@ -863,12 +926,20 @@ export default function DataGangguanView({
     setNewTicketIsSaving(true);
     setNewTicketError('');
 
-    let usernamePetugas = newTicketPetugas;
-    const listTeknisi = (petugasList && petugasList.length > 0) ? petugasList : (getCachedData('otas_teknisi_cache') || []);
-    if (newTicketPetugas && listTeknisi.length > 0) {
-      const tk = listTeknisi.find(t => t.nama === newTicketPetugas || t.username === newTicketPetugas);
-      if (tk && tk.username) {
-        usernamePetugas = tk.username.startsWith('@') ? tk.username : '@' + tk.username;
+    let usernamePetugas = String(newTicketPetugas || '').replace(/^@+/, '').trim();
+    const listTeknisi = masterPetugasList.length > 0
+      ? masterPetugasList
+      : ((petugasList && petugasList.length > 0) ? petugasList : (getCachedData('otas_teknisi_cache') || []));
+    if (usernamePetugas && listTeknisi.length > 0) {
+      const qTech = usernamePetugas.toLowerCase();
+      const tk = listTeknisi.find(t =>
+        String(t.nama || t.full_name || '').trim().toLowerCase() === qTech ||
+        String(t.username || '').replace(/^@+/, '').trim().toLowerCase() === qTech ||
+        String(t.nickName || t.nick_name || '').trim().toLowerCase() === qTech ||
+        String(t.akunIkr || t.akun_ikr || '').trim().toLowerCase() === qTech
+      );
+      if (tk && (tk.nama || tk.full_name)) {
+        usernamePetugas = String(tk.nama || tk.full_name).replace(/^@+/, '').trim();
       }
     }
 
@@ -905,6 +976,13 @@ export default function DataGangguanView({
       }
     }
 
+    const assignedByName = (() => {
+      try {
+        const u = JSON.parse(localStorage.getItem('otas_user') || '{}');
+        return String(u?.name || u?.username || '').replace(/^@/, '').trim();
+      } catch { return ''; }
+    })();
+
     const payload = {
       idPelanggan: p.idPelanggan || '',
       namaPelanggan: p.namaPelanggan || '',
@@ -918,6 +996,7 @@ export default function DataGangguanView({
       latitude: p.latitude || '',
       longitude: p.longitude || '',
       petugas: usernamePetugas,
+      assignedBy: usernamePetugas ? assignedByName : '',
       evidence: uploadedEvidence || '',
       fotoEvidence: uploadedEvidence || '',
       status: 'OPEN',
@@ -927,13 +1006,6 @@ export default function DataGangguanView({
       tipeVisit: cleanTipeVisit,
       tipe_visit: cleanTipeVisit
     };
-
-    // Kirim notifikasi DM Telegram langsung ke teknisi yang ditugaskan (non-blocking)
-    try {
-      sendTelegramVisitDM(payload, listTeknisi);
-    } catch (tgErr) {
-      console.warn("Telegram DM notification warning:", tgErr);
-    }
 
     try {
       if (onLocalVisitUpdate) {
@@ -954,6 +1026,7 @@ export default function DataGangguanView({
           latitude: payload.latitude,
           longitude: payload.longitude,
           petugas: payload.petugas,
+          assigned_by: payload.assignedBy || null,
           evidence: uploadedEvidence || '',
           no_wo: cleanNoWo || null,
           tipe_visit: cleanTipeVisit
@@ -985,6 +1058,7 @@ export default function DataGangguanView({
           longitude: payload.longitude ? String(payload.longitude).replace(/^'+/, '').trim() : null,
           petugas: payload.petugas,
           petugas_username: usernamePetugas,
+          assigned_by: payload.assignedBy || null,
           status_wo: 'DISPATCHED',
           foto_evidence: uploadedEvidence || null,
           catatan: `[${payload.keluhan}] ${payload.catatan}`
@@ -999,6 +1073,15 @@ export default function DataGangguanView({
         if (onLocalWoDispatchAdd) {
           onLocalWoDispatchAdd(woData && woData[0] ? woData[0] : woVisitPayload);
         }
+
+        sendDispatchPushNotification({
+          targetUsername: usernamePetugas,
+          tipeWo: 'VISIT',
+          idPelanggan: payload.idPelanggan,
+          namaPelanggan: payload.namaPelanggan,
+          alamat: p.alamat || '',
+          stasiun: payload.stasiun
+        });
 
         logActivity({
           module: 'Penugasan WO',
@@ -1086,21 +1169,29 @@ export default function DataGangguanView({
     return isNaN(parsed) ? 0 : parsed;
   };
 
-  // Map foto_evidence dari log_wo_dispatch (untuk memulihkan foto laporan awal bila log_visit.evidence tertimpa foto perbaikan saat close)
-  const woDispatchEvidenceMap = useMemo(() => {
-    const map = new Map();
+  // Map foto_evidence & assigned_by dari log_wo_dispatch
+  const { woDispatchEvidenceMap, woDispatchAssignedMap } = useMemo(() => {
+    const evMap = new Map();
+    const assignedMap = new Map();
     (woDispatchData || []).forEach(w => {
       if (!w) return;
       const tipe = String(w.tipe_wo || w.tipeWo || '').toUpperCase();
       if (tipe && tipe !== 'VISIT') return;
-      const ev = w.foto_evidence || w.fotoEvidence || '';
       const id = String(w.id_pelanggan || w.idPelanggan || '').trim().toUpperCase();
-      if (!id || !ev) return;
+      if (!id) return;
       const tgl = standardizeDate(w.tanggal_wo || w.tanggalWo || w.created_at || '');
-      if (tgl && !map.has(`${id}_${tgl}`)) map.set(`${id}_${tgl}`, ev);
-      if (!map.has(id)) map.set(id, ev);
+      const ev = w.foto_evidence || w.fotoEvidence || '';
+      if (ev) {
+        if (tgl && !evMap.has(`${id}_${tgl}`)) evMap.set(`${id}_${tgl}`, ev);
+        if (!evMap.has(id)) evMap.set(id, ev);
+      }
+      const actor = String(w.assigned_by || w.assignedBy || '').replace(/^@/, '').trim();
+      if (actor) {
+        if (tgl && !assignedMap.has(`${id}_${tgl}`)) assignedMap.set(`${id}_${tgl}`, actor);
+        if (!assignedMap.has(id)) assignedMap.set(id, actor);
+      }
     });
-    return map;
+    return { woDispatchEvidenceMap: evMap, woDispatchAssignedMap: assignedMap };
   }, [woDispatchData]);
 
   const enrichedVisitData = useMemo(() => {
@@ -1120,6 +1211,21 @@ export default function DataGangguanView({
         partnerNameMap.set(pName, pv);
       }
     });
+
+    const petugasNameMap = new Map();
+    const registerTechName = (t) => {
+      if (!t) return;
+      const fullName = String(t.nama || t.full_name || '').replace(/^@+/, '').trim();
+      if (!fullName) return;
+      [t.nama, t.full_name, t.nickName, t.nick_name, t.username, t.akunIkr, t.akun_ikr].forEach((alias) => {
+        const key = String(alias || '').replace(/^@+/, '').trim().toLowerCase();
+        if (key && !petugasNameMap.has(key)) {
+          petugasNameMap.set(key, fullName);
+        }
+      });
+    };
+    (masterPetugasList || []).forEach(registerTechName);
+    (petugasList || []).forEach(registerTechName);
 
     const cleanVisits = deduplicateVisitData(visitData);
     return cleanVisits.map(item => {
@@ -1147,9 +1253,15 @@ export default function DataGangguanView({
             : (rawTipe || 'PROAKTIF');
 
       const resolvedStation = normalizeStationName(item.stasiun || customer?.stasiun || '');
+      const rawPetugas = String(item.petugas || '').trim();
+      const cleanPetugasKey = rawPetugas.replace(/^@+/, '').trim().toLowerCase();
+      const resolvedPetugas = rawPetugas
+        ? (petugasNameMap.get(cleanPetugasKey) || rawPetugas.replace(/^@+/, '').trim())
+        : '';
 
       let res = {
         ...item,
+        petugas: resolvedPetugas,
         stasiun: resolvedStation || item.stasiun || '',
         noWo: resolvedNoWo,
         no_wo: resolvedNoWo,
@@ -1172,15 +1284,22 @@ export default function DataGangguanView({
       }
 
       // Pre-compute nilai untuk filtering & sorting instan tanpa overhead di render loop
-      res._stdDate = res.timestamp ? standardizeDate(res.timestamp) : '';
+      const visitStdDate = res.timestamp ? standardizeDate(res.timestamp) : '';
+      const idUpper = String(res.idPelanggan || '').trim().toUpperCase();
+      res.assignedBy =
+        res.assignedBy ||
+        (idUpper && visitStdDate ? woDispatchAssignedMap.get(`${idUpper}_${visitStdDate}`) : '') ||
+        (idUpper ? woDispatchAssignedMap.get(idUpper) : '') ||
+        (idUpper && visitStdDate ? activityAssignedMap.get(`${idUpper}_${visitStdDate}`) : '') ||
+        (idUpper ? activityAssignedMap.get(idUpper) : '') ||
+        '';
+      res._stdDate = visitStdDate;
       res._timeMs = parseTimestampMs(res.timestamp);
-      res._searchStr = `${res.namaPelanggan || ''} ${res.idPelanggan || ''} ${res.keluhan || ''} ${res.petugas || ''} ${res.odpAktual || ''}`.toLowerCase();
+      res._searchStr = `${res.namaPelanggan || ''} ${res.idPelanggan || ''} ${res.keluhan || ''} ${res.petugas || ''} ${res.assignedBy || ''} ${res.odpAktual || ''}`.toLowerCase();
       res._isDone = ['DONE', 'SELESAI', 'CLOSED', 'CLOSE'].includes(String(res.status || '').toUpperCase());
       res._isWo = Boolean(res.noWo || res.no_wo) || String(res.tipeVisit || '').toUpperCase().includes('WO');
 
       // Menentukan bukti foto: Evidence Laporan Pelanggan vs Evidence Perbaikan Teknisi
-      const visitStdDate = res.timestamp ? standardizeDate(res.timestamp) : '';
-      const idUpper = String(res.idPelanggan || '').trim().toUpperCase();
       const woDispatchEvidence =
         (idUpper && visitStdDate ? woDispatchEvidenceMap.get(`${idUpper}_${visitStdDate}`) : '') ||
         (idUpper ? woDispatchEvidenceMap.get(idUpper) : '') ||
@@ -1189,11 +1308,19 @@ export default function DataGangguanView({
       const rawEvidence = item.evidence || '';
 
       if (res._isDone) {
-        // Tiket Selesai:
-        // Foto di kolom Perbaikan adalah Evidence Perbaikan (hasil perbaikan teknisi di lapangan)
-        res.evidencePerbaikan = rawEvidence;
-        // Jika ada foto laporan awal yang berbeda dari evidence perbaikan
-        res.evidenceLaporan = (rawFotoEvidence && rawFotoEvidence !== rawEvidence) ? rawFotoEvidence : '';
+        const isSameAsReportPhoto =
+          (rawFotoEvidence && rawEvidence === rawFotoEvidence) ||
+          String(rawEvidence).includes('/evidence_laporan/');
+
+        if (isSameAsReportPhoto) {
+          // Belum ada foto perbaikan terpisah; foto yang tersimpan adalah evidence laporan awal
+          res.evidenceLaporan = rawFotoEvidence || rawEvidence;
+          res.evidencePerbaikan = '';
+        } else {
+          // Tiket Selesai dengan foto perbaikan terpisah dari teknisi
+          res.evidencePerbaikan = rawEvidence;
+          res.evidenceLaporan = rawFotoEvidence || '';
+        }
       } else {
         // Tiket Belum Selesai (Aktif/Open):
         // Foto yang terlampir saat ini adalah Evidence Laporan (kendala/laporan pelanggan saat tiket dibuat)
@@ -1203,7 +1330,7 @@ export default function DataGangguanView({
 
       return res;
     });
-  }, [visitData, customerMap, partnerVisits, woDispatchEvidenceMap]);
+  }, [visitData, customerMap, partnerVisits, woDispatchEvidenceMap, woDispatchAssignedMap, activityAssignedMap, masterPetugasList, petugasList]);
 
   const baseFilteredData = useMemo(() => {
     if (!enrichedVisitData || !Array.isArray(enrichedVisitData)) return [];
@@ -2862,9 +2989,16 @@ export default function DataGangguanView({
                     <Icon name="clock" size={10} className="text-blue-500" />
                     <span>{displayDate} {displayTime && `\u2022 ${displayTime}`}</span>
                   </div>
-                  <div className="flex items-center gap-1">
-                    <Icon name="user" size={10} className="text-purple-500" />
-                    <span className="font-semibold text-slate-700">{item.petugas || 'Belum Ada'}</span>
+                  <div className="flex flex-col items-end gap-0.5 text-right">
+                    <div className="flex items-center gap-1">
+                      <Icon name="user" size={10} className="text-purple-500" />
+                      <span className="font-semibold text-slate-700">{item.petugas || 'Belum Ada'}</span>
+                    </div>
+                    {item.assignedBy && (
+                      <span className="text-[8.5px] text-slate-400">
+                        Assigned by: <span className="font-medium text-slate-600">{item.assignedBy}</span>
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -3195,6 +3329,11 @@ export default function DataGangguanView({
                             {String(item.petugas).charAt(0).toUpperCase()}
                           </div>
                           <span className="text-[11.5px] font-medium text-slate-700">{item.petugas}</span>
+                          {item.assignedBy && (
+                            <span className="text-[10px] text-slate-400 mt-0.5">
+                              Assigned by: <span className="font-medium text-slate-600">{item.assignedBy}</span>
+                            </span>
+                          )}
                         </div>
                       ) : (
                         <span className="text-[11.5px] text-slate-400">-</span>

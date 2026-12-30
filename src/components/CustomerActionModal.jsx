@@ -16,11 +16,7 @@ import {
   extractPendingData,
   extractSuspendData
 } from '../utils/customerHelpers.js';
-import {
-  sendTelegramVisitDM,
-  sendTelegramAktivasiDM,
-  sendTelegramDismantleDM
-} from '../services/telegramNotificationService.js';
+import { sendDispatchPushNotification } from '../services/pushNotificationService.js';
 import {
   fetchWorkOrderByCustomer,
   reassignPartnerWorkOrder
@@ -1488,10 +1484,10 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
             });
           }
           const teknisiTerpilih = matches.find(t => Boolean(t.chatId || t.chat_id)) || matches[0];
-          if (teknisiTerpilih && teknisiTerpilih.username) {
-            usernamePetugas = teknisiTerpilih.username.startsWith('@')
-              ? teknisiTerpilih.username
-              : '@' + teknisiTerpilih.username;
+          if (teknisiTerpilih && (teknisiTerpilih.nama || teknisiTerpilih.full_name || teknisiTerpilih.username)) {
+            usernamePetugas = String(teknisiTerpilih.nama || teknisiTerpilih.full_name || teknisiTerpilih.username).replace(/^@+/, '').trim();
+          } else {
+            usernamePetugas = String(usernamePetugas || '').replace(/^@+/, '').trim();
           }
         }
 
@@ -1544,6 +1540,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
             sn_ont: custSn || null,
             petugas: usernamePetugas,
             petugas_username: usernamePetugas,
+            assigned_by: (activeUser?.name || activeUser?.username || '').replace(/^@/, '').trim() || null,
             status_wo: 'DISPATCHED',
             ...extraFields
           };
@@ -1653,7 +1650,15 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
             }]);
           }
 
-          sendTelegramVisitDM(payload, listTeknisi);
+          sendDispatchPushNotification({
+            targetUsername: usernamePetugas,
+            tipeWo: 'VISIT',
+            idPelanggan: woVisitPayload.id_pelanggan,
+            namaPelanggan: woVisitPayload.nama_pelanggan,
+            alamat: woVisitPayload.alamat || '',
+            stasiun: woVisitPayload.stasiun,
+            assignedBy: activeUser?.name || activeUser?.username || ''
+          });
 
           // Audit Trail Log ke activity_logs
           logActivity({
@@ -1777,21 +1782,15 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                 });
               }
 
-              const telePayload = {
+              sendDispatchPushNotification({
+                targetUsername: usernamePetugas,
+                tipeWo: 'IKR',
                 idPelanggan: woAktivasiPayload.id_pelanggan,
                 namaPelanggan: woAktivasiPayload.nama_pelanggan,
-                stasiun: woAktivasiPayload.stasiun,
                 alamat: woAktivasiPayload.alamat || '',
-                latitude: woAktivasiPayload.latitude || '',
-                longitude: woAktivasiPayload.longitude || '',
-                nomorHp: woAktivasiPayload.nomor_hp || '',
-                odpAktual: woAktivasiPayload.odp || '',
-                portOdp: woAktivasiPayload.port || '',
-                tglIkr: formData.tglIkr || '',
-                catatan: finalCatatanAktivasi || '',
-                petugas: usernamePetugas
-              };
-              sendTelegramAktivasiDM(telePayload, listTeknisi);
+                stasiun: woAktivasiPayload.stasiun,
+                assignedBy: activeUser?.name || activeUser?.username || ''
+              });
 
               // Audit Trail Log ke activity_logs
               logActivity({
@@ -1922,21 +1921,15 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                 });
               }
 
-              const telePayload = {
+              sendDispatchPushNotification({
+                targetUsername: usernamePetugas,
+                tipeWo: 'DISMANTLE',
                 idPelanggan: woDismantlePayload.id_pelanggan,
                 namaPelanggan: woDismantlePayload.nama_pelanggan,
-                stasiun: woDismantlePayload.stasiun,
                 alamat: woDismantlePayload.alamat || '',
-                latitude: woDismantlePayload.latitude || '',
-                longitude: woDismantlePayload.longitude || '',
-                nomorHp: woDismantlePayload.nomor_hp || '',
-                snOnt: woDismantlePayload.sn_ont || '',
-                tanggalDismantle: tglDismantle,
-                reasonDismantle: formData.alasanDismantle || 'Permintaan Berhenti Langganan',
-                catatan: formData.catatanDismantle || '',
-                petugas: usernamePetugas
-              };
-              sendTelegramDismantleDM(telePayload, listTeknisi);
+                stasiun: woDismantlePayload.stasiun,
+                assignedBy: activeUser?.name || activeUser?.username || ''
+              });
 
               // Audit Trail Log ke activity_logs
               logActivity({

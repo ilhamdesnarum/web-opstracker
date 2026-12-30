@@ -1232,7 +1232,7 @@ export default function GangguanCalendarTable({ visitData = [], onFilterTicketLi
                               <Icon name="user" size={11} className="text-purple-500 shrink-0" />
                               <span className="text-slate-500 shrink-0">Teknisi:</span>
                               <span className="font-bold text-slate-700 truncate">
-                                {ticket.petugas ? String(ticket.petugas).replace(/^@/, '') : '-'}
+                                {ticket.petugas ? String(ticket.petugas).replace(/^@+/, '') : '-'}
                               </span>
                             </div>
                             {displayTime && (
@@ -1350,7 +1350,7 @@ export default function GangguanCalendarTable({ visitData = [], onFilterTicketLi
                           <td className="px-3 py-2.5 whitespace-nowrap">
                             {ticket.petugas ? (
                               <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-100 inline-flex items-center gap-1">
-                                @{String(ticket.petugas).replace(/^@/, '')}
+                                {String(ticket.petugas).replace(/^@+/, '')}
                               </span>
                             ) : (
                               <span className="text-slate-400 italic text-[11px]">-</span>

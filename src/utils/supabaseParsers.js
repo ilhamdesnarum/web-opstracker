@@ -116,6 +116,7 @@ const parseSupabaseVisitDocument = (fields) => {
     material: fields.used_materials || fields.material || "",
     usedMaterials: fields.used_materials || fields.material || "",
     petugas: fields.petugas || "",
+    assignedBy: fields.assigned_by || fields.assignedBy || "",
     evidence: fields.evidence || "",
     fotoEvidence: fields.foto_evidence || fields.fotoEvidence || fields.evidence_laporan || "",
     waktuClose: fields.waktu_close || "",

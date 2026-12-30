@@ -655,6 +655,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
           perbaikan: payload.tindakan || payload.perbaikan || '',
           used_materials: payload.material || payload.usedMaterials || '',
           petugas: payload.petugas || '',
+          assigned_by: payload.assignedBy || payload.assigned_by || null,
           evidence: payload.evidence || payload.fotoEvidence || '',
           no_wo: payload.noWo || payload.no_wo || null,
           tipe_visit: payload.tipeVisit || payload.tipe_visit || (payload.noWo ? 'WO_VISIT' : 'PROAKTIF')
