@@ -21,6 +21,7 @@ import {
 } from '../services/aiChatService';
 import { captureActiveScreenContext } from '../utils/screenContextReader';
 import { downloadAiPdfReport, downloadAiExcelReport } from '../utils/aiReportExporter';
+import { tryBuildCustomerListExport } from '../utils/aiCustomerExportHelper';
 
 const DEFAULT_PROMPTS = [
   { label: 'Briefing hari ini', prompt: 'Buatkan briefing operasional OpsTracker hari ini per 3 sektor, gamas, visit open, dan BAST partner' },
@@ -574,7 +575,7 @@ function AiChartCard({ chartSpec }) {
   );
 }
 
-export default function OpsAiChatWidget({ currentUser = null, activeTab = '', pageContext = null }) {
+export default function OpsAiChatWidget({ currentUser = null, activeTab = '', pageContext = null, pelangganData = [], odpData = [] }) {
   const [isOpen, setIsOpen] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const [sessionId, setSessionId] = useState(null);
@@ -705,7 +706,8 @@ export default function OpsAiChatWidget({ currentUser = null, activeTab = '', pa
         baseContext: pageContext
       });
 
-      const aiRes = await sendAiChatMessage({
+      const localExportRes = tryBuildCustomerListExport(text, pelangganData, livePageContext, odpData, historySnapshot);
+      const aiRes = localExportRes || await sendAiChatMessage({
         message: text,
         history: historySnapshot,
         user: currentUser,

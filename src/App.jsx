@@ -2286,6 +2286,8 @@ function App({ currentUser: propCurrentUser, onLogout }) {
       <OpsAiChatWidget
         currentUser={currentUser}
         activeTab={activeTab}
+        pelangganData={data.pelangganData}
+        odpData={data.odpData}
         pageContext={{
           openPartnerVisitCount,
           activeGamasCount,

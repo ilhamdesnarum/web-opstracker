@@ -8,6 +8,7 @@ const parseSupabaseDocument = (fields) => {
     alamat: fields.alamat || fields.alamat_pelanggan || fields.alamat_pemasangan || "",
     stasiun: (fields.stasiun === "Tawang" || fields.stasiun === "TAWANG") ? "Semarang Tawang" : (fields.stasiun || ""),
     tahapPembangunan: fields.tahap_pembangunan || fields.tahap || "",
+    odc: fields.odc || "",
     odpAktual: fields.odp || fields.odp_aktual || fields.kode_odp || "",
     portOdp: fields.port_odp || "",
     latitude: fields.latitude || "",

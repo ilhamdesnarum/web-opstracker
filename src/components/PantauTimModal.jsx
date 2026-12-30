@@ -56,6 +56,7 @@ export default function PantauTimModal({
   }, []);
   const mapInstance = useRef(null);
   const bodyScrollRef = useRef(null);
+  const hasInitialFitRef = useRef(false);
   const coverageLayerRef = useRef(null);
   const teknisiLayerRef = useRef(null);
   const markersMapRef = useRef(new Map());
@@ -116,7 +117,7 @@ export default function PantauTimModal({
         .from('teknisi_locations')
         .select('*')
         .order('recorded_at', { ascending: false })
-        .limit(500);
+        .limit(2500);
 
       if (error) {
         console.error('Error fetching teknisi_locations:', error);
@@ -159,7 +160,19 @@ export default function PantauTimModal({
       });
 
       const uniqueList = Array.from(latestPerPetugas.values());
-      setLocations(uniqueList);
+      // Pertahankan petugas yang sudah ada di state jika ping terakhirnya tergeser keluar dari limit query
+      setLocations(prev => {
+        const merged = new Map();
+        (prev || []).forEach(p => {
+          const k = p.petugas_id || p.nama_petugas;
+          if (k) merged.set(k, p);
+        });
+        uniqueList.forEach(p => {
+          const k = p.petugas_id || p.nama_petugas;
+          if (k) merged.set(k, p);
+        });
+        return Array.from(merged.values());
+      });
       setLastFetchTime(new Date());
     } catch (err) {
       console.error('Fetch locations error:', err);
@@ -551,10 +564,22 @@ export default function PantauTimModal({
       markersMapRef.current.set(tech.petugas_id || tech.nama_petugas, marker);
     });
 
-    if (bounds.length > 0 && mapInstance.current) {
+    if (bounds.length > 0 && mapInstance.current && !hasInitialFitRef.current) {
+      hasInitialFitRef.current = true;
       mapInstance.current.fitBounds(bounds, { padding: [50, 50], maxZoom: 15 });
     }
   }, [filteredLocations, petugasDetailsMap, isMapReady]);
+
+  // Reset flag fit peta awal saat modal ditutup atau filter stasiun diubah
+  useEffect(() => {
+    if (!isOpen) {
+      hasInitialFitRef.current = false;
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    hasInitialFitRef.current = false;
+  }, [selectedStation]);
 
   // Handler klik pada list teknisi: FlyTo dan Buka Popup
   const handleFocusTeknisi = (tech) => {

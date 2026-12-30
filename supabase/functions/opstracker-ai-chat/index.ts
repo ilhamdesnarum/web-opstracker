@@ -2280,7 +2280,7 @@ async function executeTool(
               const rows = Array.isArray(s.table.rows)
                 ? s.table.rows
                     .filter((r: any) => Array.isArray(r) && r.length > 0)
-                    .slice(0, 250)
+                    .slice(0, 3000)
                     .map((r: any) => headers.map((_: any, idx: number) => String(r[idx] ?? '').trim()))
                 : [];
               table = { headers, rows };
@@ -2327,6 +2327,202 @@ async function executeTool(
       table_count: tableCount,
       row_count: totalRows,
       note: 'Dokumen sudah siap dan kartu tombol unduh otomatis tampil di bawah pesan chat user.',
+    };
+  }
+
+  if (name === 'ekspor_daftar_pelanggan') {
+    const rawFormat = String(args.format || 'xlsx').trim().toLowerCase();
+    const format = ['pdf', 'xlsx', 'both'].includes(rawFormat) ? rawFormat : 'xlsx';
+    const stasiun = String(args.stasiun || '').trim();
+    const query = String(args.query || '').trim();
+
+    const normStatusToken = (raw: string): string => {
+      const s = String(raw || '').trim().toUpperCase().replace(/\s+/g, ' ');
+      if (!s) return '';
+      if (s === 'BELUM' || s === 'WAIT') return 'WAITING';
+      if (s === 'SUDAH' || s === 'ACTIVE') return 'AKTIF';
+      if (s === 'READY TO DISMANTLED' || s === 'READY DISMANTLE' || s === 'DISMANTLING' || s.includes('READY')) {
+        return 'READY TO DISMANTLE';
+      }
+      if (s === 'DISMANTLE' || s === 'DISMANTLED') return 'DISMANTLED';
+      if (s === 'SUDAH_IKR' || s === 'IKR') return 'SUDAH IKR';
+      return s;
+    };
+
+    const rawStatuses = Array.isArray(args.statuses)
+      ? args.statuses
+      : (args.status ? [args.status] : []);
+    const targetStatuses = rawStatuses.map(normStatusToken).filter(Boolean);
+
+    const selectCols = 'id_pelanggan,nama_pelanggan,nomor_hp,stasiun,alamat,odp,port_odp,odc,sn_ont,brand_ont,pppoe_username,kabel_precon,nama_sales,petugas_ikr,petugas_aktivasi,ikr_partner,status_ikr,status_aktivasi,tanggal_registrasi,tgl_ikr,tgl_aktivasi,tanggal_berakhir,telat_bayar_hari,catatan,issue_kendala,catatan_pending,catatan_suspend,tahap_pembangunan,nama_paket,kecepatan_paket,status_partner';
+
+    let allRows: any[] = [];
+    const pageSize = 1000;
+    const maxFetch = 5000;
+    for (let from = 0; from < maxFetch; from += pageSize) {
+      let req = opsDb
+        .from('data_pelanggan')
+        .select(selectCols)
+        .order('id_pelanggan', { ascending: true })
+        .range(from, from + pageSize - 1);
+
+      if (stasiun) {
+        const stQ = stasiun.toLowerCase().includes('tawang') ? 'Tawang' : stasiun;
+        req = req.ilike('stasiun', `%${stQ}%`);
+      }
+      if (query) {
+        const safeQ = query.replace(/[,()]/g, ' ').trim();
+        req = req.or(`id_pelanggan.ilike.%${safeQ}%,nama_pelanggan.ilike.%${safeQ}%,nomor_hp.ilike.%${safeQ}%,alamat.ilike.%${safeQ}%,odp.ilike.%${safeQ}%,odc.ilike.%${safeQ}%,nama_sales.ilike.%${safeQ}%,petugas_ikr.ilike.%${safeQ}%,petugas_aktivasi.ilike.%${safeQ}%,issue_kendala.ilike.%${safeQ}%,catatan.ilike.%${safeQ}%`);
+      }
+
+      const { data, error } = await req;
+      if (error) return { success: false, error: error.message };
+      const batch = Array.isArray(data) ? data : [];
+      allRows = allRows.concat(batch);
+      if (batch.length < pageSize) break;
+    }
+
+    const matched = allRows.filter((d: any) => {
+      if (targetStatuses.length > 0) {
+        const st = classifyGlobalStatus(d);
+        if (!targetStatuses.includes(st)) return false;
+      }
+      return true;
+    });
+
+    const maxExportRows = format === 'pdf' ? 400 : 3000;
+    const exportRows = matched.slice(0, maxExportRows);
+
+    const statusCounts: Record<string, number> = {};
+    for (const r of matched) {
+      const st = classifyGlobalStatus(r);
+      statusCounts[st] = (statusCounts[st] || 0) + 1;
+    }
+
+    const COL_DEFS: Record<string, { label: string; get: (r: any) => string }> = {
+      id_pelanggan: { label: 'ID Pelanggan', get: (r) => String(r.id_pelanggan || '-') },
+      nama_pelanggan: { label: 'Nama Pelanggan', get: (r) => String(r.nama_pelanggan || '-') },
+      stasiun: { label: 'Stasiun', get: (r) => normalizeStation(r.stasiun) },
+      status: { label: 'Status', get: (r) => classifyGlobalStatus(r) },
+      status_aktivasi: { label: 'Status Aktivasi', get: (r) => String(r.status_aktivasi || classifyGlobalStatus(r)) },
+      odc: { label: 'ODC', get: (r) => String(r.odc || '-') },
+      odp: { label: 'ODP', get: (r) => String(r.odp || '-') },
+      port_odp: { label: 'Port ODP', get: (r) => String(r.port_odp || '-') },
+      nomor_hp: { label: 'No. HP', get: (r) => String(r.nomor_hp || '-') },
+      alamat: { label: 'Alamat', get: (r) => String(r.alamat || '-') },
+      sn_ont: { label: 'SN ONT', get: (r) => String(r.sn_ont || '-') },
+      brand_ont: { label: 'Brand ONT', get: (r) => String(r.brand_ont || '-') },
+      nama_paket: { label: 'Paket', get: (r) => String(r.nama_paket || '-') },
+      kecepatan_paket: { label: 'Kecepatan', get: (r) => String(r.kecepatan_paket || '-') },
+      nama_sales: { label: 'Sales', get: (r) => String(r.nama_sales || '-') },
+      petugas_ikr: { label: 'Petugas IKR', get: (r) => String(r.petugas_ikr || '-') },
+      petugas_aktivasi: { label: 'Petugas Aktivasi', get: (r) => String(r.petugas_aktivasi || '-') },
+      tanggal_registrasi: { label: 'Tgl Registrasi', get: (r) => String(r.tanggal_registrasi || '-') },
+      tgl_ikr: { label: 'Tgl IKR', get: (r) => String(r.tgl_ikr || '-') },
+      tgl_aktivasi: { label: 'Tgl Aktivasi', get: (r) => String(r.tgl_aktivasi || '-') },
+      catatan: { label: 'Catatan / Kendala', get: (r) => String(r.issue_kendala || r.catatan_pending || r.catatan_suspend || r.catatan || '-') },
+      status_partner: { label: 'Status Partner', get: (r) => String(r.status_partner || '-') },
+    };
+
+    const resolveColKey = (raw: string): string | null => {
+      const k = String(raw || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
+      if (!k) return null;
+      if (COL_DEFS[k]) return k;
+      if (k === 'id' || k === 'id_cust' || k === 'idpelanggan') return 'id_pelanggan';
+      if (k === 'nama' || k === 'pelanggan' || k === 'namapelanggan') return 'nama_pelanggan';
+      if (k.includes('odc')) return 'odc';
+      if (k.includes('port')) return 'port_odp';
+      if (k.includes('odp')) return 'odp';
+      if (k === 'hp' || k === 'no_hp' || k === 'telepon' || k === 'wa') return 'nomor_hp';
+      if (k.includes('alamat')) return 'alamat';
+      if (k.includes('stasiun')) return 'stasiun';
+      if (k.includes('status_partner')) return 'status_partner';
+      if (k.includes('status')) return 'status';
+      if (k.includes('sn')) return 'sn_ont';
+      if (k.includes('paket')) return 'nama_paket';
+      if (k.includes('sales')) return 'nama_sales';
+      if (k.includes('ikr')) return 'petugas_ikr';
+      if (k.includes('catatan') || k.includes('kendala') || k.includes('issue')) return 'catatan';
+      return null;
+    };
+
+    const requestedCols = Array.isArray(args.columns)
+      ? args.columns.map(resolveColKey).filter((c: any): c is string => Boolean(c))
+      : [];
+    const activeCols = requestedCols.length > 0
+      ? Array.from(new Set(requestedCols))
+      : ['id_pelanggan', 'nama_pelanggan', 'stasiun', 'status', 'odc', 'odp', 'port_odp', 'nomor_hp', 'alamat'];
+
+    const headers = ['No', ...activeCols.map((c) => COL_DEFS[c].label)];
+    const tableRows = exportRows.map((r: any, idx: number) => [
+      String(idx + 1),
+      ...activeCols.map((c) => COL_DEFS[c].get(r)),
+    ]);
+
+    const filterDescParts: string[] = [];
+    if (stasiun) filterDescParts.push(`Stasiun ${normalizeStation(stasiun)}`);
+    if (targetStatuses.length > 0) filterDescParts.push(`Status: ${targetStatuses.join(', ')}`);
+    if (query) filterDescParts.push(`Kata kunci: "${query}"`);
+    const filterDesc = filterDescParts.length > 0 ? filterDescParts.join(' | ') : 'Semua Pelanggan';
+
+    const title = String(args.title || `Daftar Data Pelanggan ${stasiun ? normalizeStation(stasiun) : 'OpsTracker'}`).trim().slice(0, 160);
+    const rawFilename = String(args.filename || `Data_Pelanggan_${stasiun || 'Semua'}_${getTodayWibDate()}`)
+      .replace(/\.(pdf|xlsx|xls|csv)$/i, '')
+      .replace(/[^a-zA-Z0-9_\-\s]/g, '')
+      .trim()
+      .replace(/\s+/g, '_')
+      .slice(0, 64);
+    const filename = rawFilename || `Data_Pelanggan_${getTodayWibDate()}`;
+
+    const highlights = [
+      { label: 'Total Pelanggan', value: `${matched.length} data` },
+      ...Object.entries(statusCounts)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3)
+        .map(([st, cnt]) => ({ label: st, value: `${cnt} pelanggan` })),
+    ];
+
+    const docId = `doc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const docSpec = {
+      id: docId,
+      format,
+      filename,
+      title,
+      subtitle: 'Starlite by Desnarum - PT Desnarum Jaya Akasha',
+      period: `Per ${getWibNowString()} (${filterDesc})`,
+      summary: `Ekspor data pelanggan untuk filter ${filterDesc}. Total ditemukan ${matched.length} pelanggan${matched.length > exportRows.length ? ` (ditampilkan ${exportRows.length} baris pertama)` : ''}.`,
+      highlights,
+      sections: [
+        {
+          heading: `Daftar Pelanggan (${exportRows.length} Baris)`,
+          paragraphs: [],
+          bullets: [],
+          table: {
+            headers,
+            rows: tableRows,
+          },
+        },
+      ],
+      table_count: 1,
+      row_count: tableRows.length,
+      generated_at: getWibNowString(),
+    };
+
+    if (Array.isArray(generatedDocuments)) {
+      generatedDocuments.push(docSpec);
+    }
+
+    return {
+      success: true,
+      document_id: docId,
+      format,
+      filename,
+      title,
+      total_ditemukan: matched.length,
+      total_baris_diekspor: tableRows.length,
+      ringkasan_status: statusCounts,
+      kolom_diekspor: headers,
+      note: 'File daftar pelanggan sudah berhasil dibuat di server dan kartu tombol unduh otomatis tampil di chat user.',
     };
   }
 
@@ -3060,6 +3256,46 @@ const TOOL_DECLARATIONS = [
         status: { type: 'string', description: 'Opsional filter status global: AKTIF, SUDAH IKR, WAITING, PENDING, KENDALA, SUSPEND, READY TO DISMANTLE, DISMANTLED' },
         limit: { type: 'integer', description: 'Maksimal baris ditampilkan per halaman (default 25, max 50)' },
         offset: { type: 'integer', description: 'Mulai dari urutan index ke-N (default 0). Wajib diisi saat user meminta "lanjut data berikutnya" (mis. offset: 25).' },
+      },
+    },
+  },
+  {
+    name: 'ekspor_daftar_pelanggan',
+    description: 'Langsung mengekspor SELURUH daftar pelanggan dari tabel data_pelanggan ke file Excel (.xlsx), PDF (.pdf), atau keduanya tanpa terpotong limit 50 baris. WAJIB digunakan setiap kali user meminta file Excel/PDF berisi daftar/list data pelanggan berdasarkan stasiun, satu atau beberapa status sekaligus (mis. READY TO DISMANTLE dan DISMANTLED), ODC/ODP, maupun kolom pilihan (ID Pelanggan, Nama, ODC, ODP, Status, dll.).',
+    parameters: {
+      type: 'object',
+      properties: {
+        format: {
+          type: 'string',
+          enum: ['xlsx', 'pdf', 'both'],
+          description: 'Format file yang diminta user (default: xlsx untuk daftar pelanggan)',
+        },
+        stasiun: {
+          type: 'string',
+          description: 'Opsional filter nama stasiun, mis. Kradenan, Alastua, Weleri, Semarang Tawang',
+        },
+        statuses: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Opsional filter satu atau beberapa status sekaligus: AKTIF, SUDAH IKR, WAITING, PENDING, KENDALA, SUSPEND, READY TO DISMANTLE, DISMANTLED',
+        },
+        query: {
+          type: 'string',
+          description: 'Opsional kata kunci filter bebas (ODC, ODP, nama, ID, alamat, sales, teknisi)',
+        },
+        columns: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Opsional daftar kolom yang diminta user, mis. ["id_pelanggan", "nama_pelanggan", "odc", "odp", "status"]. Jika tidak disebut, gunakan default lengkap.',
+        },
+        title: {
+          type: 'string',
+          description: 'Judul dokumen laporan yang rapi',
+        },
+        filename: {
+          type: 'string',
+          description: 'Nama file singkat tanpa ekstensi, mis. Pelanggan_Kradenan_Dismantle',
+        },
       },
     },
   },
@@ -3892,6 +4128,7 @@ KAMUS & LOGIKA RESMI OPSTRACKER (WAJIB 1 SUARA DENGAN UI WEB):
   - **BATASAN DATA KEUANGAN (WAJIB DIPATUHI):** **DILARANG KERAS** menghitung, menampilkan, atau memperkirakan data keuangan perusahaan seperti **omzet bulanan, pendapatan, revenue, ARPU, nilai Rupiah tagihan, maupun margin keuangan**. Jika ada user menanyakan omzet, pendapatan, atau laporan keuangan perusahaan, sampaikan dengan sopan bahwa OpsTracker AI hanya melayani informasi operasional dan teknis lapangan, bukan data keuangan.
   - **Audit Aktivitas & Daftar User**: melacak siapa yang mengubah data tertentu di OpsTracker berdasarkan modul/user/tanggal (jangan pernah menampilkan password).
   - **Pembacaan Layar Aktif Real-Time**: Kamu **SUDAH BISA** membaca halaman OpsTracker yang sedang dibuka user melalui blok \`KONTEKS LAYAR AKTIF PENGGUNA\` di bawah (judul halaman, URL, filter/pencarian aktif, kartu ringkasan, baris tabel yang sedang tampil, pagination, hingga isi modal/pop-up yang sedang terbuka). Jika user bertanya tentang *"layar ini"*, *"halaman ini"*, *"baris yang tampil"*, *"filter sekarang"*, atau *"pop-up/modal ini"*, jawab **langsung berdasarkan blok \`KONTEKS LAYAR AKTIF PENGGUNA\`** (jangan malah hanya membacakan total database global). Tetap abaikan/jangan sebut nilai nominal harga yang disensor.
+  - **Ekspor Daftar Pelanggan Lengkap ke Excel/PDF (\`ekspor_daftar_pelanggan\`)**: Setiap kali user meminta file Excel (.xlsx) atau PDF berisi **daftar/list data pelanggan** (mis. semua pelanggan di stasiun tertentu, atau filter beberapa status seperti \`READY TO DISMANTLE\` & \`DISMANTLED\`, dengan kolom pilihan seperti ID Pelanggan, Nama, ODC, ODP), **WAJIB langsung panggil \`ekspor_daftar_pelanggan\`**! Tool ini menarik seluruh data langsung di server tanpa batas 50 baris dan langsung memunculkan tombol unduh Excel/PDF di chat (jangan memanggil \`cari_pelanggan\` berulang kali atau mengetik ratusan baris ke \`buat_dokumen_laporan\`).
   - **Ekspor Dokumen PDF & Excel Siap Unduh (\`buat_dokumen_laporan\`)**: Kamu **SUDAH BISA** membuat file **PDF (.pdf)** dan **Excel (.xlsx)** resmi siap unduh! Setiap kali user meminta dibuatkan file PDF, Excel, atau dokumen laporan dari hasil analisa maupun data OpsTracker, **WAJIB panggil \`buat_dokumen_laporan\`** dengan struktur lengkap (\`title\`, \`period\`, \`summary\`, \`highlights\`, dan \`sections\` berisi tabel angka asli & poin rekomendasi, tetap patuh larangan data keuangan & larangan kata GPS). Setelah tool berhasil dipanggil, cukup jawab singkat dan natural bahwa file laporan sudah siap diunduh lewat tombol di bawah (jangan pernah lagi menjawab "belum bisa ekspor PDF/Excel" atau menyuruh copy-paste ke Word).
   - **Cross-Check Live API Web Partner Starlite (\`cek_starlite_pelanggan\`)**: bila user meminta cek/bandingkan status pelanggan di Web Partner Starlite vs OpsTracker, menanyakan apakah ID tertentu sudah masuk active/suspend/new/fasum di Starlite, **ATAU saat mengecek 1-3 pelanggan yang terlihat memiliki anomali/ketidaksinkronan** (mis. \`status_aktivasi\` sudah \`Sudah/Aktif\` tetapi \`status_partner\` masih \`Menunggu Pembayaran Pertama\`/kosong, atau user menanyakan penyebab anomali status pelanggan), **WAJIB langsung panggil \`cek_starlite_pelanggan\`** terlebih dahulu! **DILARANG** menebak atau berasumsi penyebab anomali (mis. mengira mutasi pembayaran masih antre) sebelum memverifikasi status live-nya di Starlite.
   - **Audit Anomali & Kesehatan Operasional (\`audit_kesehatan_operasional\`)**: bila user menanyakan *"ada anomali apa?"*, *"cek kebocoran operasional"*, *"SLA instalasi tertahan"*, *"tiket backlog >24 jam"*, *"ODP over-capacity"*, *"churn cepat"*, atau *"kebersihan data"*, **WAJIB panggil \`audit_kesehatan_operasional\`**.
