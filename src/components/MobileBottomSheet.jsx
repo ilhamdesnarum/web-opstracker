@@ -110,6 +110,8 @@ export default function MobileBottomSheet({
     ? Math.max(0.1, 1 - Math.max(0, dragY) / 420)
     : undefined;
 
+  const hasExplicitDesktopHeight = /\bsm:h-/.test(desktopMaxHeightClass || '');
+
   return ReactDOM.createPortal(
     <div className={`fixed inset-0 ${zIndexClass} flex items-end sm:items-center justify-center p-0 sm:p-6 overflow-hidden`}>
       <div
@@ -119,7 +121,7 @@ export default function MobileBottomSheet({
       />
 
       <div
-        className={`bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border ${borderClass} w-full ${maxWidthClass} relative z-10 flex flex-col ${mobileHeightClass || (isExpanded ? 'h-[94dvh]' : 'h-[82dvh]')} sm:h-auto ${desktopMaxHeightClass} overflow-hidden ${isClosing ? 'animate-sheet-down' : (shouldAnimateEnter ? 'animate-sheet-up' : '')}`}
+        className={`bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border ${borderClass} w-full ${maxWidthClass} relative z-10 flex flex-col ${mobileHeightClass || (isExpanded ? 'h-[94dvh]' : 'h-[82dvh]')} ${hasExplicitDesktopHeight ? '' : 'sm:h-auto'} ${desktopMaxHeightClass} overflow-hidden ${isClosing ? 'animate-sheet-down' : (shouldAnimateEnter ? 'animate-sheet-up' : '')}`}
         onAnimationEnd={(e) => {
           if (e.target !== e.currentTarget) return;
           if (shouldAnimateEnter) setShouldAnimateEnter(false);
