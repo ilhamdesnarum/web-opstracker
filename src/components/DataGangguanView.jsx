@@ -1185,7 +1185,20 @@ export default function DataGangguanView({
         if (tgl && !evMap.has(`${id}_${tgl}`)) evMap.set(`${id}_${tgl}`, ev);
         if (!evMap.has(id)) evMap.set(id, ev);
       }
-      const actor = String(w.assigned_by || w.assignedBy || '').replace(/^@/, '').trim();
+      let actor = String(w.assigned_by || w.assignedBy || '').replace(/^@/, '').trim();
+      if (!actor && w.catatan) {
+        const noteStr = String(w.catatan);
+        const mDispatch = noteStr.match(/\[?Ditugaskan oleh\s+([^\]•]+)\]?/i);
+        if (mDispatch && mDispatch[1]) {
+          actor = mDispatch[1].replace(/^@/, '').trim();
+        } else {
+          const mPickup = noteStr.match(/\[Pickup Mandiri\]\s*(?:Diambil alih oleh\s+([^•\]]+))?/i);
+          if (mPickup) {
+            const pName = mPickup[1] ? mPickup[1].replace(/^@/, '').trim() : '';
+            actor = pName ? `${pName} (Pickup Mandiri)` : 'Pickup Mandiri';
+          }
+        }
+      }
       if (actor) {
         if (tgl && !assignedMap.has(`${id}_${tgl}`)) assignedMap.set(`${id}_${tgl}`, actor);
         if (!assignedMap.has(id)) assignedMap.set(id, actor);
