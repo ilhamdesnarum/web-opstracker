@@ -2,6 +2,8 @@ import React, { useState, useMemo, useEffect, useRef, useDeferredValue } from 'r
 import * as fflate from 'fflate';
 import XLSX from 'xlsx-js-style';
 import Icon from './Icon';
+import WoProgressSummary from './WoProgressSummary';
+import { indexProgressWorkOrders, getCustomerProgress } from '../utils/woProgress.mjs';
 import ActionModal from './CustomerActionModal';
 import MassUpdateModal from './MassUpdateModal';
 import MassDeleteModal from './MassDeleteModal';
@@ -19,8 +21,10 @@ import { syncCanceledCustomersFast } from '../services/partnerCancelService';
 import { syncSuspendCustomersFast } from '../services/partnerSuspendService';
 import { fetchBroadcastData, getCustomerBroadcastSummary } from '../services/partnerBroadcastService';
 
-export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData = [], poReleaseData = [], onRefresh, onGoToCoverage, onGoToHistory, onLocalPelangganUpdate, onLocalVisitUpdate, onLocalPelangganDelete, onLocalWoDispatchAdd, onLocalWoDispatchDelete, petugasList, initialStatusFilter = '', initialStationFilter = '', isLoading = false, currentUser }) {
+export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData = [], woDispatchLoadError = '', poReleaseData = [], onRefresh, onGoToCoverage, onGoToHistory, onLocalPelangganUpdate, onLocalVisitUpdate, onLocalPelangganDelete, onLocalWoDispatchAdd, onLocalWoDispatchDelete, petugasList, initialStatusFilter = '', initialStationFilter = '', isLoading = false, currentUser }) {
   const isPageLoading = Boolean(isLoading || !pelangganData || (Array.isArray(pelangganData) && pelangganData.length === 0 && isLoading));
+
+  const progressWoIndex = useMemo(() => indexProgressWorkOrders(woDispatchData), [woDispatchData]);
 
   // Map WO Dispatch aktif (belum selesai) per ID Pelanggan
   const activeWoMap = useMemo(() => {
@@ -39,7 +43,15 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
           tipe: w.tipe_wo || w.tipeWo,
           status: status,
           alasanDismantle: w.alasan_dismantle,
-          catatan: w.catatan
+          catatan: w.catatan,
+          id_pelanggan: w.id_pelanggan || w.idPelanggan,
+          tipe_wo: w.tipe_wo || w.tipeWo,
+          status_wo: status,
+          tindakan: w.tindakan,
+          foto_evidence: w.foto_evidence,
+          last_progress_at: w.last_progress_at,
+          last_progress_type: w.last_progress_type,
+          updated_at: w.updated_at
         });
       }
     });
@@ -1700,6 +1712,12 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
         <div className="fixed inset-0 z-40" onClick={() => setIsFilterModalOpen(false)}></div>
       )}
 
+      {woDispatchLoadError && (
+        <div role="status" className="mb-3 px-3 py-2 border border-amber-200 bg-amber-50 rounded-lg text-xs text-amber-800">
+          Data WO gagal disegarkan. Informasi terakhir tetap ditampilkan; progres terbaru belum dapat dipastikan.
+        </div>
+      )}
+
       {/* SUMMARY CARDS */}
       <div className="flex overflow-x-auto no-scrollbar sm:grid sm:grid-cols-4 lg:grid-cols-7 gap-2 sm:gap-3.5 mb-2 sm:mb-4 shrink-0">
         {isPageLoading ? (
@@ -2869,6 +2887,10 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
 
                 {/* UNIFIED STATUS CARD (MOBILE) */}
                 {(() => {
+                  const progress = getCustomerProgress(item, progressWoIndex);
+                  if (!['none', 'completed'].includes(progress.state)) {
+                    return <WoProgressSummary progress={progress} mobile />;
+                  }
                   // 1. PENDING
                   if (displayStatusStr === 'PENDING') {
                     const notePending = pendingNote || item.catatanPending || (item.issueKendala && item.issueKendala !== item.alamat ? item.issueKendala : '');
@@ -3039,42 +3061,16 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
 
                   // 6. READY TO DISMANTLE
                   if (displayStatusStr === 'READY TO DISMANTLE') {
-                    const woDismantle = getWoDismantleInfo(item);
-                    const tglExp = getExpDateDisplay(item);
-                    const isSudahRilisWo = Boolean(woDismantle?.hasWo);
-                    const noteRtd = isSudahRilisWo ? 'Sudah Rilis WO' : 'Belum Rilis WO';
-                    const repRtd = isSudahRilisWo ? (woDismantle.teknisi || '-') : '-';
-
+                    const { note, reporter: reminderReporter, date: reminderDate } = extractSuspendData(item);
+                    const hasReminder = Boolean(note) && note !== 'Belum ada catatan reminder';
                     return (
-                      <div className="flex flex-col gap-1 text-[9px] font-medium text-amber-950 bg-amber-50 border border-amber-200 p-2 rounded-md ml-6 shadow-2xs" title={noteRtd}>
-                        <div className="flex items-start justify-between gap-1.5">
-                          <div className="flex items-start gap-1.5 min-w-0 flex-1">
-                            <Icon name="package-minus" size={10} className="text-amber-700 shrink-0 mt-0.5" />
-                            <span className="flex-1 min-w-0 whitespace-normal leading-tight italic pr-1 text-amber-950 font-medium">
-                              {noteRtd}
-                            </span>
-                          </div>
-                          {Number(item.telatBayarHari) > 0 && (
-                            <span className="shrink-0 px-1 py-0.5 rounded text-[8px] font-bold bg-rose-100/90 text-rose-700 border border-rose-200 flex items-center gap-0.5 shadow-2xs" title={`Telat bayar ${item.telatBayarHari} hari`}>
-                              <Icon name="clock" size={8} className="text-rose-600" />
-                              Telat {item.telatBayarHari}h
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-amber-200/70 text-[8.5px] text-amber-800 font-medium not-italic">
-                          <span className="flex items-center gap-1 truncate max-w-[130px]" title={`Petugas / Teknisi: ${repRtd}`}>
-                            <Icon name="user" size={10} className="text-amber-600 shrink-0" />
-                            <span className="truncate">{repRtd}</span>
-                          </span>
-                          <span className="flex items-center gap-1 shrink-0 font-semibold text-amber-800" title={`Tanggal Jatuh Tempo: ${tglExp || '-'}`}>
-                            <Icon name="calendar" size={10} className="text-amber-600 shrink-0" />
-                            <span>{tglExp ? `Exp: ${tglExp}` : '-'}</span>
-                          </span>
-                        </div>
+                      <div className="ml-6 flex flex-col gap-1 text-[11px] text-slate-700">
+                        <div><span className="text-slate-400">Follow Up: </span>{hasReminder ? note : 'Belum ada catatan reminder'}</div>
+                        {hasReminder && reminderReporter && <div className="flex items-center gap-1 text-slate-500"><Icon name="user" size={11} />{reminderReporter}</div>}
+                        {hasReminder && reminderDate && <div className="text-slate-500">Tgl: {formatDateDisplay(reminderDate)}</div>}
                       </div>
                     );
                   }
-
                   // 7. WAITING
                   const rawReg = item.tanggalRegistrasi || item.createdAt;
                   const tglReg = formatDateDisplay(rawReg);
@@ -3114,8 +3110,10 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                 {(() => {
                   const activeDispatch = item.activeWo || (activeWoMap && activeWoMap.get(String(item.idPelanggan || '').trim().toUpperCase()));
                   if (activeDispatch) {
-                    const rawTech = String(activeDispatch.petugas || activeDispatch.username || '').trim();
-                    const techLabel = rawTech ? (rawTech.includes(' ') ? rawTech.replace(/^@/, '') : rawTech) : '-';
+                    const rawTech = String(activeDispatch.petugas || activeDispatch.username || '').replace(/^@/, '').trim();
+                    const techLabel = rawTech || '-';
+                    const woType = String(activeDispatch.tipe || activeDispatch.tipe_wo || '').toUpperCase();
+                    const woLabel = woType === 'DISMANTLE' ? 'WO Dismantle' : woType === 'VISIT' ? 'WO Visit' : 'WO';
                     const confirmMatch = String(activeDispatch.catatan || activeDispatch.catatan_kendala || '').match(/\[Terkonfirmasi\s*[:•\-]\s*([^\]]+)\]/i);
                     const rawConfirm = confirmMatch ? confirmMatch[1].trim() : '';
                     const confirmedSchedule = rawConfirm
@@ -3126,7 +3124,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                       return (
                         <div className="flex flex-col gap-1 ml-6">
                           <div className={`inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-md w-fit border ${badgeProps.badgeClass}`} title={badgeProps.title}>
-                            <span>WO: {techLabel}</span>
+                            <span>{woLabel}: {techLabel}</span>
                           </div>
                           {confirmedSchedule && (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200/80 w-fit" title={`Jadwal terkonfirmasi: ${confirmedSchedule}`}>
@@ -3777,6 +3775,29 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                         {(() => {
                           const activeDispatch = item.activeWo || (activeWoMap && activeWoMap.get(String(item.idPelanggan || '').trim().toUpperCase()));
                           const badgeProps = activeDispatch ? getWoDispatchBadgeProps(activeDispatch, item) : null;
+                          const woType = String(activeDispatch?.tipe || activeDispatch?.tipe_wo || '').toUpperCase();
+                          const separateAssignment = woType === 'VISIT' || woType === 'DISMANTLE';
+                          const rawIkrDisplay = String(item.ikrPartner || item.ikr_partner || '').trim();
+                          const cleanIkrDisplay = /^desnarum\s+jaya\s+akasha/i.test(rawIkrDisplay) ? '' : rawIkrDisplay;
+
+                          if (badgeProps && separateAssignment) {
+                            const rawTech = String(activeDispatch.petugas || activeDispatch.username || '').replace(/^@/, '').trim();
+                            const techLabel = rawTech || '-';
+                            return (
+                              <>
+                                <div className="truncate" title={cleanIkrDisplay || '-'}>
+                                  <span className="text-slate-400">IKR: </span>
+                                  <span className="text-slate-700 font-medium">{cleanIkrDisplay || '-'}</span>
+                                </div>
+                                <div className="mt-0.5 flex items-center gap-1 flex-wrap">
+                                  <span className="text-slate-400">{woType === 'DISMANTLE' ? 'WO Dismantle:' : 'WO Visit:'}</span>
+                                  <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold border ${badgeProps.badgeClass}`} title={badgeProps.title}>
+                                    <span>{techLabel}</span>
+                                  </span>
+                                </div>
+                              </>
+                            );
+                          }
 
                           if (badgeProps) {
                             const rawTech = String(activeDispatch.petugas || activeDispatch.username || '').trim();
@@ -3790,8 +3811,7 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
                               </div>
                             );
                           }
-                          const rawIkrDisplay = String(item.ikrPartner || item.ikr_partner || '').trim();
-                          const cleanIkrDisplay = /^desnarum\s+jaya\s+akasha/i.test(rawIkrDisplay) ? '' : rawIkrDisplay;
+
                           return (
                             <div className="truncate" title={cleanIkrDisplay || '-'}>
                               <span className="text-slate-400">IKR: </span>
@@ -3824,6 +3844,10 @@ export function DatabaseView({ pelangganData, visitData, odpData, woDispatchData
 
                         {/* BARIS 2: KETERANGAN BERSIH (TANPA KOTAK CARD & TANPA ODP) */}
                         {(() => {
+                          const progress = getCustomerProgress(item, progressWoIndex);
+                          if (!['none', 'completed'].includes(progress.state)) {
+                            return <WoProgressSummary progress={progress} />;
+                          }
                           if (displayStatusStr === 'AKTIF' || displayStatusStr.includes('AKTIF') || displayStatusStr === 'DONE') {
                             const repAkt = item.petugasAktivasi || item.petugasIkr || (item.namaSales && item.namaSales !== '-' ? item.namaSales : '-');
                             return (

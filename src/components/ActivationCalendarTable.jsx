@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import XLSX from 'xlsx-js-style';
 import MobileBottomSheet from './MobileBottomSheet';
-import { toProperCase, getGlobalStatusStr } from '../utils';
+import { toProperCase, getGlobalStatusStr, getCustomerDismantleDate } from '../utils';
 
 import Icon from './Icon';
 
@@ -50,7 +50,7 @@ const standardizeDate = (dateStr) => {
     if (!isNaN(d.getTime())) {
       try {
         return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(d);
-      } catch (_e) {}
+      } catch (_e) { }
     }
   }
 
@@ -95,7 +95,7 @@ const standardizeDate = (dateStr) => {
     if (!isNaN(d.getTime()) && d.getFullYear() > 2000) {
       return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(d);
     }
-  } catch (_e) {}
+  } catch (_e) { }
 
   return datePart;
 };
@@ -108,6 +108,13 @@ const isCustomerActive = (item) => {
   return akt.includes('sudah') || akt === 'aktif';
 };
 
+// Cek apakah pelanggan sudah dismantled
+const isCustomerDismantled = (item) => {
+  const akt = String(item?.aktivasi || item?.statusAktivasi || item?.status_aktivasi || '').trim().toUpperCase();
+  if (akt === 'DISMANTLED' || akt === 'DISMANTLE') return true;
+  return getGlobalStatusStr(item) === 'DISMANTLED';
+};
+
 const MONTH_NAMES = [
   'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
   'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
@@ -115,7 +122,9 @@ const MONTH_NAMES = [
 
 const DAY_NAMES = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 
-export default function ActivationCalendarTable({ pelangganData = [], onGoToDatabase }) {
+export default function ActivationCalendarTable({ pelangganData = [], woDispatchData = [], onGoToDatabase }) {
+  const [calendarMode, setCalendarMode] = useState('aktivasi'); // 'aktivasi' | 'dismantle'
+  const isDismantleMode = calendarMode === 'dismantle';
   const [currentYear, setCurrentYear] = useState(() => new Date().getFullYear());
   const [currentMonth, setCurrentMonth] = useState(() => new Date().getMonth()); // 0-11
   const [selectedCell, setSelectedCell] = useState(null); // Modal detail sel
@@ -199,7 +208,7 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
 
       result.push({
         raw: item,
-        tAkt,
+        tDate: tAkt,
         monthPrefix: tAkt.slice(0, 7),
         st
       });
@@ -207,7 +216,59 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
     return result;
   }, [pelangganData, stationsSet]);
 
-  // Kalkulasi matriks aktivasi per stasiun per tanggal (O(M) di mana M hanya data aktif pada bulan berjalan)
+  const preIndexedDismantledCustomers = useMemo(() => {
+    const result = [];
+    (pelangganData || []).forEach(item => {
+      if (!isCustomerDismantled(item)) return;
+      const rawDis = getCustomerDismantleDate(item);
+      const tDis = standardizeDate(rawDis);
+      if (!tDis) return;
+
+      const st = normalizeStation(item.stasiun);
+      if (!stationsSet.has(st)) return;
+
+      result.push({
+        raw: item,
+        tDate: tDis,
+        monthPrefix: tDis.slice(0, 7),
+        st
+      });
+    });
+    return result;
+  }, [pelangganData, stationsSet]);
+
+  const dismantlePetugasMap = useMemo(() => {
+    const map = new Map();
+    (woDispatchData || []).forEach(w => {
+      if (!w) return;
+      const tipe = String(w.tipe_wo || w.tipeWo || '').toUpperCase();
+      if (!tipe.includes('DISMANTLE')) return;
+      const id = String(w.id_pelanggan || w.idPelanggan || '').trim().toUpperCase();
+      if (!id) return;
+      const rawPetugas = String(w.petugas || w.petugas_username || '').replace(/^@+/, '').trim();
+      if (!rawPetugas || rawPetugas === '-') return;
+      const isDone = String(w.status_wo || '').toUpperCase() === 'DONE';
+      const existing = map.get(id);
+      if (!existing || (isDone && !existing.isDone)) {
+        map.set(id, { name: rawPetugas, isDone });
+      }
+    });
+    return map;
+  }, [woDispatchData]);
+
+  const getDismantlePetugas = (cust) => {
+    const idUpper = String(cust?.idPelanggan || '').trim().toUpperCase();
+    const fromDispatch = idUpper ? dismantlePetugasMap.get(idUpper)?.name : '';
+    if (fromDispatch) return fromDispatch;
+    const woStr = String(cust?.woDismantle || '');
+    const m = woStr.match(/Teknisi:\s*([^|\n]+)/i);
+    if (m && m[1] && m[1].trim() !== '-') return m[1].trim();
+    return String(cust?.petugasDismantle || '').replace(/^@+/, '').trim();
+  };
+
+  const activeIndexedCustomers = isDismantleMode ? preIndexedDismantledCustomers : preIndexedActiveCustomers;
+
+  // Kalkulasi matriks per stasiun per tanggal (O(M) di mana M hanya data pada bulan berjalan)
   const { matrixData, stationTotals, dailyTotals, grandTotal, maxCellCount } = useMemo(() => {
     const matrix = {};
     const stTotals = {};
@@ -229,21 +290,21 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
 
     const targetMonthPrefix = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}`;
 
-    for (let i = 0; i < preIndexedActiveCustomers.length; i++) {
-      const item = preIndexedActiveCustomers[i];
+    for (let i = 0; i < activeIndexedCustomers.length; i++) {
+      const item = activeIndexedCustomers[i];
       if (item.monthPrefix !== targetMonthPrefix) continue;
 
       const st = item.st;
-      const tAkt = item.tAkt;
+      const tDate = item.tDate;
 
-      if (matrix[st] && matrix[st][tAkt]) {
-        matrix[st][tAkt].push(item.raw);
+      if (matrix[st] && matrix[st][tDate]) {
+        matrix[st][tDate].push(item.raw);
         stTotals[st] = (stTotals[st] || 0) + 1;
-        dayTotals[tAkt] = (dayTotals[tAkt] || 0) + 1;
+        dayTotals[tDate] = (dayTotals[tDate] || 0) + 1;
         totalAll++;
 
-        if (matrix[st][tAkt].length > maxCell) {
-          maxCell = matrix[st][tAkt].length;
+        if (matrix[st][tDate].length > maxCell) {
+          maxCell = matrix[st][tDate].length;
         }
       }
     }
@@ -255,7 +316,7 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
       grandTotal: totalAll,
       maxCellCount: maxCell
     };
-  }, [preIndexedActiveCustomers, daysList, currentYear, currentMonth]);
+  }, [activeIndexedCustomers, daysList, currentYear, currentMonth]);
 
   // Sinkronkan tanggal terpilih mobile saat bulan/tahun diganti
   useEffect(() => {
@@ -353,9 +414,11 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
       ws['!cols'] = [{ wch: 18 }, ...daysList.map(() => ({ wch: 6 })), { wch: 10 }];
 
       const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, `Aktivasi ${MONTH_NAMES[currentMonth]}`);
+      const sheetPrefix = isDismantleMode ? 'Dismantle' : 'Aktivasi';
+      XLSX.utils.book_append_sheet(wb, ws, `${sheetPrefix} ${MONTH_NAMES[currentMonth]}`);
 
-      const fileName = `Rekap_Aktivasi_${MONTH_NAMES[currentMonth]}_${currentYear}.xlsx`;
+      const filePrefix = isDismantleMode ? 'Rekap_Dismantle_ONT' : 'Rekap_Aktivasi';
+      const fileName = `${filePrefix}_${MONTH_NAMES[currentMonth]}_${currentYear}.xlsx`;
       XLSX.writeFile(wb, fileName);
     } catch (err) {
       console.error('Gagal export excel:', err);
@@ -363,9 +426,18 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
     }
   };
 
-  // Helper pewarnaan cell badge aktivasi
+  // Helper pewarnaan cell badge aktivasi / dismantle
   const getBadgeStyle = (count) => {
     if (count === 0) return '';
+    if (isDismantleMode) {
+      if (count <= 2) {
+        return 'bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200 hover:border-slate-300 font-bold';
+      }
+      if (count <= 5) {
+        return 'bg-slate-300/80 text-slate-800 border border-slate-400/70 hover:bg-slate-300 font-bold';
+      }
+      return 'bg-slate-700 text-white font-black shadow-xs hover:bg-slate-800';
+    }
     if (count <= 2) {
       return 'bg-blue-50 text-blue-700 border border-blue-200/90 hover:bg-blue-100 hover:border-blue-300 font-bold';
     }
@@ -432,41 +504,66 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
     if (!searchQuery) return selectedCell.items;
     const q = searchQuery.toLowerCase().trim();
     return selectedCell.items.filter(cust => {
+      const ptgDis = isDismantleMode ? getDismantlePetugas(cust) : '';
       return (
         String(cust.idPelanggan || '').toLowerCase().includes(q) ||
         String(cust.namaPelanggan || '').toLowerCase().includes(q) ||
         String(cust.petugasAktivasi || '').toLowerCase().includes(q) ||
         String(cust.petugasIkr || '').toLowerCase().includes(q) ||
+        String(ptgDis || '').toLowerCase().includes(q) ||
         String(cust.odpAktual || '').toLowerCase().includes(q) ||
         String(cust.alamat || '').toLowerCase().includes(q) ||
+        String(cust.reasonDismantle || cust.reason_dismantle || '').toLowerCase().includes(q) ||
         String(cust.kabelPrecon || '').toLowerCase().includes(q)
       );
     });
-  }, [selectedCell, searchQuery]);
+  }, [selectedCell, searchQuery, isDismantleMode, dismantlePetugasMap]);
 
-  // Ekspor rincian aktivasi tanggal tersebut ke Excel
+  // Ekspor rincian tanggal tersebut ke Excel
   const handleExportModalExcel = () => {
     if (!selectedCell || !selectedCell.items || !selectedCell.items.length) return;
     try {
-      const headers = ['NO', 'ID PELANGGAN', 'NAMA PELANGGAN', 'STASIUN', 'TANGGAL AKTIVASI', 'ODP', 'KABEL PRECON', 'ALAMAT', 'PETUGAS AKTIVASI', 'STATUS'];
-      const rows = selectedCell.items.map((cust, idx) => [
-        idx + 1,
-        cust.idPelanggan || '-',
-        cust.namaPelanggan || 'Tanpa Nama',
-        selectedCell.station,
-        selectedCell.date,
-        cust.odpAktual || '-',
-        cust.kabelPrecon || '-',
-        cust.alamat || '-',
-        cust.petugasAktivasi ? `@${String(cust.petugasAktivasi).replace(/^@/, '')}` : '-',
-        'AKTIF'
-      ]);
-      const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-      ws['!cols'] = [{ wch: 6 }, { wch: 15 }, { wch: 25 }, { wch: 18 }, { wch: 16 }, { wch: 22 }, { wch: 14 }, { wch: 35 }, { wch: 20 }, { wch: 12 }];
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Rincian Aktivasi');
+      const cellDate = selectedCell.date || selectedCell.dateStr || '';
       const cleanStation = String(selectedCell.station).replace(/[^a-zA-Z0-9]/g, '_');
-      XLSX.writeFile(wb, `Rincian_Aktivasi_${cleanStation}_${selectedCell.date}.xlsx`);
+      if (isDismantleMode) {
+        const headers = ['NO', 'ID PELANGGAN', 'NAMA PELANGGAN', 'STASIUN', 'TANGGAL DISMANTLE', 'ODP', 'ALASAN / CATATAN', 'ALAMAT', 'PETUGAS DISMANTLE', 'STATUS'];
+        const rows = selectedCell.items.map((cust, idx) => [
+          idx + 1,
+          cust.idPelanggan || '-',
+          cust.namaPelanggan || 'Tanpa Nama',
+          selectedCell.station,
+          cellDate,
+          cust.odpAktual || '-',
+          cust.reasonDismantle || cust.reason_dismantle || '-',
+          cust.alamat || '-',
+          getDismantlePetugas(cust) || '-',
+          'DISMANTLED'
+        ]);
+        const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+        ws['!cols'] = [{ wch: 6 }, { wch: 15 }, { wch: 25 }, { wch: 18 }, { wch: 18 }, { wch: 22 }, { wch: 28 }, { wch: 35 }, { wch: 22 }, { wch: 14 }];
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Rincian Dismantle');
+        XLSX.writeFile(wb, `Rincian_Dismantle_${cleanStation}_${cellDate}.xlsx`);
+      } else {
+        const headers = ['NO', 'ID PELANGGAN', 'NAMA PELANGGAN', 'STASIUN', 'TANGGAL AKTIVASI', 'ODP', 'KABEL PRECON', 'ALAMAT', 'PETUGAS AKTIVASI', 'STATUS'];
+        const rows = selectedCell.items.map((cust, idx) => [
+          idx + 1,
+          cust.idPelanggan || '-',
+          cust.namaPelanggan || 'Tanpa Nama',
+          selectedCell.station,
+          cellDate,
+          cust.odpAktual || '-',
+          cust.kabelPrecon || '-',
+          cust.alamat || '-',
+          cust.petugasAktivasi ? `@${String(cust.petugasAktivasi).replace(/^@/, '')}` : '-',
+          'AKTIF'
+        ]);
+        const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+        ws['!cols'] = [{ wch: 6 }, { wch: 15 }, { wch: 25 }, { wch: 18 }, { wch: 16 }, { wch: 22 }, { wch: 14 }, { wch: 35 }, { wch: 20 }, { wch: 12 }];
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Rincian Aktivasi');
+        XLSX.writeFile(wb, `Rincian_Aktivasi_${cleanStation}_${cellDate}.xlsx`);
+      }
     } catch (err) {
       console.error('Gagal export excel modal:', err);
     }
@@ -475,30 +572,54 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
   return (
     <div className="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden flex flex-col mb-6">
       {/* HEADER CARD KALENDER */}
-      <div className="p-3.5 sm:p-5 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
-        <div className="flex items-center gap-2.5 sm:gap-3">
-          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shrink-0 shadow-xs">
-            <Icon name="calendar" size={18} />
+      <div className="p-3.5 sm:p-5 border-b border-slate-100 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+          <div className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl border flex items-center justify-center shrink-0 shadow-xs transition-colors ${isDismantleMode ? 'bg-slate-100 border-slate-200 text-slate-700' : 'bg-blue-50 border-blue-100 text-blue-600'}`}>
+            <Icon name={isDismantleMode ? 'x-circle' : 'calendar'} size={18} />
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-sm sm:text-base font-bold text-slate-800 tracking-tight truncate">
-                Rekap Aktivasi Harian per Stasiun
+                {isDismantleMode ? 'Rekap Dismantle ONT Harian per Stasiun' : 'Rekap Aktivasi Harian per Stasiun'}
               </h2>
+              <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold border shrink-0 ${isDismantleMode ? 'bg-slate-100 text-slate-700 border-slate-200' : 'bg-blue-50 text-blue-700 border-blue-200/80'}`}>
+                {grandTotal} {isDismantleMode ? 'Dismantle' : 'Aktivasi'}
+              </span>
             </div>
-            <p className="hidden sm:block text-xs text-slate-500 mt-0.5">
-              Matriks sebaran aktivasi harian untuk seluruh stasiun di sepanjang jalur operasional
+            <p className="hidden sm:block text-xs text-slate-500 mt-0.5 truncate">
+              {isDismantleMode
+                ? 'Matriks sebaran pengambilan ONT (dismantle) harian untuk seluruh stasiun'
+                : 'Matriks sebaran aktivasi harian untuk seluruh stasiun'}
             </p>
           </div>
         </div>
 
-        {/* KONTROL BULAN, TAHUN & EKSPOR */}
-        <div className="flex items-center flex-wrap gap-2 self-start md:self-auto">
-          {/* Total Bulan Terpilih */}
-          <div className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700">
-            <span className="text-slate-400">Total:</span>
-            <span className="font-bold text-blue-600">{grandTotal}</span>
-            <span className="text-[10px] text-slate-400 uppercase font-medium">Aktivasi</span>
+        {/* KONTROL TAB, BULAN, TAHUN & EKSPOR (SEBARIS RAPI) */}
+        <div className="flex items-center flex-wrap sm:flex-nowrap gap-2 shrink-0">
+          {/* TAB SWITCHER: AKTIVASI vs DISMANTLE */}
+          <div className="inline-flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200/70 shrink-0">
+            <button
+              type="button"
+              onClick={() => { setCalendarMode('aktivasi'); setSelectedCell(null); }}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${!isDismantleMode
+                  ? 'bg-white text-blue-700 shadow-xs border border-slate-200/60'
+                  : 'text-slate-500 hover:text-slate-800'
+                }`}
+            >
+              <Icon name="check-circle" size={13} className={!isDismantleMode ? 'text-blue-600' : 'text-slate-400'} />
+              <span>Aktivasi</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { setCalendarMode('dismantle'); setSelectedCell(null); }}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${isDismantleMode
+                  ? 'bg-white text-slate-800 shadow-xs border border-slate-200/60'
+                  : 'text-slate-500 hover:text-slate-800'
+                }`}
+            >
+              <Icon name="x-circle" size={13} className={isDismantleMode ? 'text-slate-700' : 'text-slate-400'} />
+              <span>Dismantle</span>
+            </button>
           </div>
 
           {/* Navigator Bulan */}
@@ -572,15 +693,15 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
         </div>
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-1">
-            <span className="w-3 h-3 rounded bg-blue-50 border border-blue-200 inline-block"></span>
+            <span className={`w-3 h-3 rounded inline-block ${isDismantleMode ? 'bg-slate-100 border border-slate-300' : 'bg-blue-50 border border-blue-200'}`}></span>
             <span className="text-[10px]">1-2</span>
           </div>
           <div className="flex items-center gap-1">
-            <span className="w-3 h-3 rounded bg-emerald-50 border border-emerald-200 inline-block"></span>
+            <span className={`w-3 h-3 rounded inline-block ${isDismantleMode ? 'bg-slate-300 border border-slate-400' : 'bg-emerald-50 border border-emerald-200'}`}></span>
             <span className="text-[10px]">3-5</span>
           </div>
           <div className="flex items-center gap-1">
-            <span className="w-3 h-3 rounded bg-emerald-600 inline-block"></span>
+            <span className={`w-3 h-3 rounded inline-block ${isDismantleMode ? 'bg-slate-700' : 'bg-emerald-600'}`}></span>
             <span className="text-[10px]">&gt;5</span>
           </div>
           <span className="text-[10px] text-slate-400 italic">| Klik angka untuk rincian</span>
@@ -627,24 +748,29 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
                   const isSelected = mobileSelectedDate === d.dateStr;
                   const badgeClass = count === 0
                     ? 'text-slate-300'
-                    : count <= 10
-                      ? 'bg-blue-50 text-blue-700 border border-blue-200/80'
-                      : count <= 25
-                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
-                        : 'bg-emerald-600 text-white';
+                    : isDismantleMode
+                      ? (count <= 5
+                        ? 'bg-slate-100 text-slate-700 border border-slate-200'
+                        : count <= 15
+                          ? 'bg-slate-300/80 text-slate-800 border border-slate-400/70'
+                          : 'bg-slate-700 text-white')
+                      : (count <= 10
+                        ? 'bg-blue-50 text-blue-700 border border-blue-200/80'
+                        : count <= 25
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
+                          : 'bg-emerald-600 text-white');
 
                   return (
                     <button
                       key={d.day}
                       type="button"
                       onClick={() => setMobileSelectedDate(d.dateStr)}
-                      className={`h-12 rounded-lg flex flex-col items-center justify-between py-1 px-0.5 transition-all cursor-pointer border ${
-                        isSelected
+                      className={`h-12 rounded-lg flex flex-col items-center justify-between py-1 px-0.5 transition-all cursor-pointer border ${isSelected
                           ? 'bg-blue-50/90 border-blue-500 ring-2 ring-blue-500/20 shadow-2xs'
                           : d.isToday
                             ? 'bg-white border-blue-300'
                             : 'bg-white border-slate-100 hover:border-slate-300'
-                      }`}
+                        }`}
                     >
                       <span className={`text-[10px] font-bold leading-none ${isSelected ? 'text-blue-700' : d.isSunday ? 'text-rose-600' : 'text-slate-700'}`}>
                         {d.day}
@@ -676,14 +802,14 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
                     <span className="text-xs font-bold text-slate-800">
                       {selectedDayObj ? `${selectedDayObj.dayName}, ${selectedDayObj.day} ${MONTH_NAMES[currentMonth]} ${currentYear}` : mobileSelectedDate}
                     </span>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-100 text-blue-700">
-                      {dayTotal} Aktivasi
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${isDismantleMode ? 'bg-slate-200 text-slate-700' : 'bg-blue-100 text-blue-700'}`}>
+                      {dayTotal} {isDismantleMode ? 'Dismantle' : 'Aktivasi'}
                     </span>
                   </div>
 
                   {activeStations.length === 0 ? (
                     <div className="py-6 text-center text-xs text-slate-400">
-                      Belum ada aktivasi pada tanggal ini.
+                      {isDismantleMode ? 'Belum ada dismantle ONT pada tanggal ini.' : 'Belum ada aktivasi pada tanggal ini.'}
                     </div>
                   ) : (
                     <div className="divide-y divide-slate-100">
@@ -777,16 +903,16 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
           <defs>
             {/* Gradient untuk Bar Harian Standar */}
             <linearGradient id="bgBarGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.16" />
-              <stop offset="70%" stopColor="#60a5fa" stopOpacity="0.08" />
-              <stop offset="100%" stopColor="#93c5fd" stopOpacity="0.02" />
+              <stop offset="0%" stopColor={isDismantleMode ? '#64748b' : '#3b82f6'} stopOpacity="0.16" />
+              <stop offset="70%" stopColor={isDismantleMode ? '#94a3b8' : '#60a5fa'} stopOpacity="0.08" />
+              <stop offset="100%" stopColor={isDismantleMode ? '#cbd5e1' : '#93c5fd'} stopOpacity="0.02" />
             </linearGradient>
 
             {/* Gradient untuk Bar Hari Ini */}
             <linearGradient id="bgBarTodayGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#2563eb" stopOpacity="0.25" />
-              <stop offset="70%" stopColor="#3b82f6" stopOpacity="0.14" />
-              <stop offset="100%" stopColor="#60a5fa" stopOpacity="0.04" />
+              <stop offset="0%" stopColor={isDismantleMode ? '#475569' : '#2563eb'} stopOpacity="0.25" />
+              <stop offset="70%" stopColor={isDismantleMode ? '#64748b' : '#3b82f6'} stopOpacity="0.14" />
+              <stop offset="100%" stopColor={isDismantleMode ? '#94a3b8' : '#60a5fa'} stopOpacity="0.04" />
             </linearGradient>
           </defs>
 
@@ -839,12 +965,12 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
                   <th
                     key={d.day}
                     className={`sticky top-0 z-20 px-1 py-2 min-w-[42px] max-w-[42px] text-center border-b border-r border-slate-200 transition-colors select-none ${d.isToday
-                        ? 'bg-blue-600 text-white font-black'
-                        : isSun
-                          ? 'bg-rose-50/80 text-rose-600 font-bold'
-                          : isSat
-                            ? 'bg-amber-50/70 text-amber-700 font-semibold'
-                            : 'bg-slate-50 text-slate-600 font-semibold'
+                      ? 'bg-blue-600 text-white font-black'
+                      : isSun
+                        ? 'bg-rose-50/80 text-rose-600 font-bold'
+                        : isSat
+                          ? 'bg-amber-50/70 text-amber-700 font-semibold'
+                          : 'bg-slate-50 text-slate-600 font-semibold'
                       }`}
                     title={`${d.dayName}, ${d.day} ${MONTH_NAMES[currentMonth]} ${currentYear}${d.isToday ? ' (Hari Ini)' : ''}`}
                   >
@@ -858,7 +984,10 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
 
               {/* Kolom Total Stasiun (STICKY RIGHT - SOLID OPAQUE) */}
               <th
-                className="sticky right-0 top-0 z-30 bg-[#eff6ff] text-blue-900 font-extrabold px-2 sm:px-3 py-3 min-w-[54px] sm:min-w-[70px] text-center border-l-2 border-blue-200"
+                className={`sticky right-0 top-0 z-30 font-extrabold px-2 sm:px-3 py-3 min-w-[54px] sm:min-w-[70px] text-center border-l-2 ${isDismantleMode
+                    ? 'bg-slate-100 text-slate-800 border-slate-300'
+                    : 'bg-[#eff6ff] text-blue-900 border-blue-200'
+                  }`}
                 style={{
                   boxShadow: 'inset 0 -1px 0 #cbd5e1, -4px 0 6px -2px rgba(0,0,0,0.1)'
                 }}
@@ -922,12 +1051,15 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
 
                   {/* TOTAL BARIS STASIUN (STICKY RIGHT - SOLID OPAQUE DENGAN GARIS PERBARIS) */}
                   <td
-                    className="sticky right-0 z-20 bg-[#eff6ff] group-hover:bg-[#dbeafe] font-bold text-blue-800 text-center px-3 py-2 border-l-2 border-blue-200 transition-colors"
+                    className={`sticky right-0 z-20 font-bold text-center px-3 py-2 border-l-2 transition-colors ${isDismantleMode
+                        ? 'bg-slate-50 group-hover:bg-slate-100 text-slate-800 border-slate-200'
+                        : 'bg-[#eff6ff] group-hover:bg-[#dbeafe] text-blue-800 border-blue-200'
+                      }`}
                     style={{
                       boxShadow: 'inset 0 -1px 0 #cbd5e1, -4px 0 6px -2px rgba(0,0,0,0.08)'
                     }}
                   >
-                    <span className={rowTotal > 0 ? 'text-blue-700 font-black' : 'text-slate-400'}>
+                    <span className={rowTotal > 0 ? (isDismantleMode ? 'text-slate-800 font-black' : 'text-blue-700 font-black') : 'text-slate-400'}>
                       {rowTotal}
                     </span>
                   </td>
@@ -961,7 +1093,7 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
               })}
 
               {/* GRAND TOTAL CELL (STICKY RIGHT & BOTTOM) */}
-              <td className="sticky right-0 bottom-0 z-40 bg-blue-600 text-white text-center py-2.5 px-3 font-black text-xs sm:text-sm border-l border-blue-700 shadow-[-3px_0_6px_-2px_rgba(0,0,0,0.18)]">
+              <td className={`sticky right-0 bottom-0 z-40 text-white text-center py-2.5 px-3 font-black text-xs sm:text-sm border-l shadow-[-3px_0_6px_-2px_rgba(0,0,0,0.18)] ${isDismantleMode ? 'bg-slate-700 border-slate-800' : 'bg-blue-600 border-blue-700'}`}>
                 {grandTotal}
               </td>
             </tr>
@@ -981,7 +1113,9 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
           </span>
         </div>
         <div className="text-[10px] sm:text-[11px] text-slate-400">
-          *Data bersumber dari pelanggan berstatus AKTIF pada tanggal aktivasi terkait.
+          {isDismantleMode
+            ? '*Data bersumber dari pelanggan berstatus DISMANTLED pada tanggal dismantle terkait.'
+            : '*Data bersumber dari pelanggan berstatus AKTIF pada tanggal aktivasi terkait.'}
         </div>
       </div>
 
@@ -998,23 +1132,23 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
             {/* Modal Header */}
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/90">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-emerald-100/90 border border-emerald-200 text-emerald-700 flex items-center justify-center font-bold shadow-xs shrink-0">
-                  <Icon name="check-circle" size={20} />
+                <div className={`w-10 h-10 rounded-xl border flex items-center justify-center font-bold shadow-xs shrink-0 ${isDismantleMode ? 'bg-slate-200/80 border-slate-300 text-slate-700' : 'bg-emerald-100/90 border-emerald-200 text-emerald-700'}`}>
+                  <Icon name={isDismantleMode ? 'x-circle' : 'check-circle'} size={20} />
                 </div>
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="font-bold text-base text-slate-800">
-                      Rincian Aktivasi: {selectedCell.station}
+                      {isDismantleMode ? 'Rincian Dismantle ONT' : 'Rincian Aktivasi'}: {selectedCell.station}
                     </h3>
-                    <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800 border border-blue-200">
+                    <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${isDismantleMode ? 'bg-slate-100 text-slate-700 border-slate-300' : 'bg-blue-100 text-blue-800 border border-blue-200'}`}>
                       {selectedCell.dayName}, {selectedCell.dayNumber} {MONTH_NAMES[currentMonth]} {currentYear}
                     </span>
                   </div>
                   <div className="flex items-center gap-3 mt-1 text-xs text-slate-500 flex-wrap">
                     <span>
-                      Total Selesai: <strong className="text-emerald-700 font-bold">{selectedCell.items.length} Pelanggan</strong>
+                      Total {isDismantleMode ? 'Dismantle' : 'Selesai'}: <strong className={`font-bold ${isDismantleMode ? 'text-slate-800' : 'text-emerald-700'}`}>{selectedCell.items.length} Pelanggan</strong>
                     </span>
-                    {totalCableMeters > 0 && (
+                    {!isDismantleMode && totalCableMeters > 0 && (
                       <>
                         <span className="text-slate-300">•</span>
                         <span>
@@ -1083,8 +1217,8 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
                     <th className="px-4 py-3">ID PELANGGAN</th>
                     <th className="px-4 py-3">NAMA PELANGGAN</th>
                     <th className="px-4 py-3">ALAMAT / ODP</th>
-                    <th className="px-4 py-3 text-center">KABEL</th>
-                    <th className="px-4 py-3">PETUGAS AKTIVASI</th>
+                    <th className="px-4 py-3 text-center">{isDismantleMode ? 'ALASAN / CATATAN' : 'KABEL'}</th>
+                    <th className="px-4 py-3">{isDismantleMode ? 'PETUGAS DISMANTLE' : 'PETUGAS AKTIVASI'}</th>
                     <th className="px-4 py-3 text-center">STATUS</th>
                   </tr>
                 </thead>
@@ -1096,58 +1230,80 @@ export default function ActivationCalendarTable({ pelangganData = [], onGoToData
                       </td>
                     </tr>
                   ) : (
-                    filteredModalItems.map((cust, idx) => (
-                      <tr key={cust.idPelanggan || idx} className="hover:bg-blue-50/40 transition-colors">
-                        <td className="px-4 py-3 text-center text-slate-400 font-bold">
-                          {idx + 1}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="font-mono font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
-                            {cust.idPelanggan || '-'}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 font-bold text-slate-800">
-                          {cust.namaPelanggan || 'Tanpa Nama'}
-                        </td>
-                        <td className="px-4 py-3 text-slate-600">
-                          {cust.odpAktual && (
-                            <div className="font-semibold text-blue-600">
-                              {cust.odpAktual}
-                            </div>
-                          )}
-                          {cust.alamat ? (
-                            <span className="text-[11px] text-slate-400 block truncate max-w-[280px]" title={cust.alamat}>
-                              {cust.alamat}
+                    filteredModalItems.map((cust, idx) => {
+                      const disPetugas = isDismantleMode ? getDismantlePetugas(cust) : '';
+                      return (
+                        <tr key={cust.idPelanggan || idx} className="hover:bg-blue-50/40 transition-colors">
+                          <td className="px-4 py-3 text-center text-slate-400 font-bold">
+                            {idx + 1}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className="font-mono font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
+                              {cust.idPelanggan || '-'}
                             </span>
-                          ) : (
-                            <span className="text-slate-300">-</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-center">
-                          {cust.kabelPrecon ? (
-                            <span className="px-2 py-1 bg-slate-100 text-slate-700 rounded text-xs font-bold border border-slate-200">
-                              {cust.kabelPrecon}
-                            </span>
-                          ) : (
-                            <span className="text-slate-300">-</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3">
-                          {cust.petugasAktivasi ? (
-                            <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-blue-50 text-blue-700 border border-blue-100 inline-flex items-center gap-1">
-                              @{String(cust.petugasAktivasi).replace(/^@/, '')}
-                            </span>
-                          ) : (
-                            <span className="text-slate-400 italic">Petugas -</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-center">
-                          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-700 border border-emerald-200">
-                            AKTIF
-                          </span>
-                        </td>
-                      </tr>
-                    ))
+                          </td>
+                          <td className="px-4 py-3 font-bold text-slate-800">
+                            {cust.namaPelanggan || 'Tanpa Nama'}
+                          </td>
+                          <td className="px-4 py-3 text-slate-600">
+                            {cust.odpAktual && (
+                              <div className="font-semibold text-blue-600">
+                                {cust.odpAktual}{cust.portOdp ? ` (P.${cust.portOdp})` : ''}
+                              </div>
+                            )}
+                            {cust.alamat ? (
+                              <span className="text-[11px] text-slate-400 block truncate max-w-[280px]" title={cust.alamat}>
+                                {cust.alamat}
+                              </span>
+                            ) : (
+                              <span className="text-slate-300">-</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            {isDismantleMode ? (
+                              <span className="text-xs text-slate-600 block truncate max-w-[220px] mx-auto" title={cust.reasonDismantle || cust.reason_dismantle || ''}>
+                                {cust.reasonDismantle || cust.reason_dismantle || '-'}
+                              </span>
+                            ) : cust.kabelPrecon ? (
+                              <span className="px-2 py-1 bg-slate-100 text-slate-700 rounded text-xs font-bold border border-slate-200">
+                                {cust.kabelPrecon}
+                              </span>
+                            ) : (
+                              <span className="text-slate-300">-</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3">
+                            {isDismantleMode ? (
+                              disPetugas ? (
+                                <div className="inline-flex items-center gap-1.5 font-semibold text-slate-700 text-xs">
+                                  <Icon name="user" size={12} className="text-slate-400 shrink-0" />
+                                  <span>{disPetugas}</span>
+                                </div>
+                              ) : (
+                                <span className="text-slate-400">-</span>
+                              )
+                            ) : cust.petugasAktivasi ? (
+                              <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-blue-50 text-blue-700 border border-blue-100 inline-flex items-center gap-1">
+                                @{String(cust.petugasAktivasi).replace(/^@/, '')}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400 italic">Petugas -</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            {isDismantleMode ? (
+                              <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-700 border border-slate-300">
+                                DISMANTLED
+                              </span>
+                            ) : (
+                              <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-700 border border-emerald-200">
+                                AKTIF
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>

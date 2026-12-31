@@ -191,7 +191,7 @@ export async function syncDismantlingFast({
       if (!idUp) return;
       const statUp = String(p?.statusAktivasi || p?.status_aktivasi || p?.aktivasi || '').trim().toUpperCase();
       const fotoDis = String(p?.fotoDismantle || p?.foto_dismantle || '').trim();
-      if (statUp === 'DISMANTLED' || (fotoDis && fotoDis !== '-')) {
+      if (['DISMANTLED', 'DISMANTLE'].includes(statUp) || (fotoDis && fotoDis !== '-')) {
         protectedIds.add(idUp);
       }
     });
@@ -211,6 +211,9 @@ export async function syncDismantlingFast({
             signal: AbortSignal.timeout(15000)
           }
         );
+        if (!checkRes.ok) {
+          throw new Error(`Pemeriksaan laporan dismantle gagal (HTTP ${checkRes.status}). Sinkronisasi dibatalkan.`);
+        }
         if (checkRes.ok) {
           const existingRows = await checkRes.json();
           (existingRows || []).forEach(row => {
@@ -218,13 +221,13 @@ export async function syncDismantlingFast({
             if (!idUp) return;
             const statUp = String(row?.status_aktivasi || '').trim().toUpperCase();
             const fotoDis = String(row?.foto_dismantle || '').trim();
-            if (statUp === 'DISMANTLED' || (fotoDis && fotoDis !== '-')) {
+            if (['DISMANTLED', 'DISMANTLE'].includes(statUp) || (fotoDis && fotoDis !== '-')) {
               protectedIds.add(idUp);
             }
           });
         }
       } catch (checkErr) {
-        console.warn('[FAST DISMANTLE GUARD] Gagal cek status eksisting di Supabase:', checkErr);
+        throw new Error(checkErr.message || 'Gagal memeriksa laporan dismantle. Sinkronisasi dibatalkan.');
       }
     }
 
@@ -255,6 +258,8 @@ export async function syncDismantlingFast({
 
     const CHUNK_SIZE = 50;
     let updatedCount = 0;
+    const savedIds = new Set();
+    const errors = [];
 
     for (let i = 0; i < rowsToUpsert.length; i += CHUNK_SIZE) {
       const chunk = rowsToUpsert.slice(i, i + CHUNK_SIZE);
@@ -271,28 +276,12 @@ export async function syncDismantlingFast({
         });
         if (res.ok) {
           updatedCount += chunk.length;
+          chunk.forEach(row => savedIds.add(row.id_pelanggan));
         } else {
-          // Fallback jika kolom wo_dismantle belum dibuat di database oleh user
-          const fallbackChunk = chunk.map(row => {
-            const { wo_dismantle, ...rest } = row;
-            return {
-              ...rest,
-              reason_dismantle: wo_dismantle
-            };
-          });
-          const fbRes = await fetch(`${SUPABASE_URL}/rest/v1/data_pelanggan`, {
-            method: 'POST',
-            headers: {
-              'apikey': SUPABASE_KEY,
-              'Authorization': `Bearer ${SUPABASE_KEY}`,
-              'Content-Type': 'application/json',
-              'Prefer': 'resolution=merge-duplicates'
-            },
-            body: JSON.stringify(fallbackChunk)
-          });
-          if (fbRes.ok) updatedCount += chunk.length;
+          errors.push(`Gagal menyimpan batch WO Dismantle (HTTP ${res.status}). Data alasan tidak diubah.`);
         }
       } catch (err) {
+        errors.push(err.message || 'Gagal menyimpan batch WO Dismantle.');
         console.warn('[FAST DISMANTLE SYNC] Gagal upsert batch:', err);
       }
     }
@@ -321,11 +310,12 @@ export async function syncDismantlingFast({
     }
 
     return {
-      success: true,
+      success: errors.length === 0,
       count: dedupedList.length,
       skippedDismantledCount,
       updatedCount,
-      dismantlingList: eligibleList
+      ...(errors.length ? { error: errors.join(' ') } : {}),
+      dismantlingList: eligibleList.filter(c => savedIds.has(c.id_pelanggan))
     };
 
   } catch (err) {

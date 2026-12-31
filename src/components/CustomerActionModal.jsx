@@ -377,7 +377,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
     tanggalKendala: (data?.tanggalKendala || data?.tanggal_kendala || initialKendalaInfo.date) ? (String(data?.tanggalKendala || data?.tanggal_kendala || initialKendalaInfo.date).includes('T') ? String(data?.tanggalKendala || data?.tanggal_kendala || initialKendalaInfo.date).split('T')[0] : String(data?.tanggalKendala || data?.tanggal_kendala || initialKendalaInfo.date).split(' ')[0]) : todayDateStr,
     keluhan: 'Modem LOS / Nyala Merah',
     catatanKendala: '',
-    petugas: activeDispatch?.petugas || data?.activeWo?.petugas || data?.petugasIkr || data?.petugasAktivasi || '',
+    petugas: activeDispatch?.petugas || data?.activeWo?.petugas || '',
     petugasIkr: data?.petugasIkr || '',
     ikrPartner: data?.ikrPartner || data?.ikr_partner || '',
     petugasAktivasi: data?.petugasAktivasi || '',
@@ -754,9 +754,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
       if (activeDispatch?.tipe === 'DISMANTLE') {
         try {
           const { error: resetErr } = await supabase.from('data_pelanggan').update({ wo_dismantle: null }).eq('id_pelanggan', targetId);
-          if (resetErr && resetErr.code === '42703') {
-            await supabase.from('data_pelanggan').update({ reason_dismantle: null }).eq('id_pelanggan', targetId);
-          }
+          if (resetErr) throw resetErr;
         } catch (_e) { }
       }
 
@@ -1131,6 +1129,8 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
     return currentNormStatus === 'READY TO DISMANTLE' || currentNormStatus === 'DISMANTLED';
   }, [currentNormStatus]);
 
+  const isCompletedDismantleStatus = currentNormStatus === 'DISMANTLED';
+
   const riwayatSelesai = useMemo(() => {
     if (!visitData || !Array.isArray(visitData)) return [];
     return visitData.filter(v => String(v.idPelanggan) === String(data?.idPelanggan) && v.status === 'DONE');
@@ -1279,8 +1279,10 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
         issue_kendala: isKendalaStatus ? (payload.issueKendala || null) : (isWaitingStatus ? null : (payload.issueKendala || null)),
         tanggal_kendala: isKendalaStatus ? cleanDbDate(finalInlineTglKendala || todayDateStr) : null,
         reporter_kendala: finalInlineRepKendala,
-        tanggal_dismantle: isDismantleStatus ? cleanDbDate(payload.tanggalDismantle || todayDateStr) : null,
-        reason_dismantle: isDismantleStatus ? (payload.reasonDismantle || null) : null,
+        ...(isCompletedDismantleStatus ? {
+          tanggal_dismantle: cleanDbDate(payload.tanggalDismantle || todayDateStr),
+          reason_dismantle: payload.reasonDismantle || null,
+        } : {}),
         catatan_suspend: isSuspendStatus ? (payload.catatanSuspend || null) : null,
         reporter_suspend: isSuspendStatus ? finalInlineRepSuspend : null,
         tanggal_suspend: isSuspendStatus ? cleanDbDate(finalInlineTglSuspend || todayDateStr) : null
@@ -1836,9 +1838,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
 
           const updateData = {
             status_aktivasi: 'Ready To Dismantle',
-            tanggal_dismantle: tglDismantle,
-            wo_dismantle: woStr,
-            reason_dismantle: reasonPure
+            wo_dismantle: woStr
           };
           if (formData.snOnt && formData.snOnt.trim()) {
             updateData.sn_ont = formData.snOnt.trim();
@@ -1859,29 +1859,15 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
               if (onLocalWoDispatchAdd) onLocalWoDispatchAdd(woDismantlePayload);
 
               // 2. Update status data_pelanggan
-              let { error: sbErr } = await supabase.from('data_pelanggan').update(updateData).eq('id_pelanggan', data.idPelanggan);
-              if (sbErr && sbErr.code === '42703' && updateData.wo_dismantle) {
-                const fallbackUpdate = {
-                  ...updateData,
-                  reason_dismantle: `${updateData.wo_dismantle} | Alasan: ${updateData.reason_dismantle}`
-                };
-                delete fallbackUpdate.wo_dismantle;
-                const { error: fbErr } = await supabase.from('data_pelanggan').update(fallbackUpdate).eq('id_pelanggan', data.idPelanggan);
-                if (fbErr) throw fbErr;
-              } else if (sbErr) {
-                throw sbErr;
-              }
+              const { error: sbErr } = await supabase.from('data_pelanggan').update(updateData).eq('id_pelanggan', data.idPelanggan);
+              if (sbErr) throw sbErr;
 
               const localUpdated = {
                 ...data,
                 aktivasi: 'Ready To Dismantle',
                 statusAktivasi: 'Ready To Dismantle',
                 status_aktivasi: 'Ready To Dismantle',
-                tanggalDismantle: tglDismantle,
-                tanggal_dismantle: tglDismantle,
                 woDismantle: woStr,
-                reasonDismantle: reasonPure,
-                reason_dismantle: reasonPure,
                 ...(formData.snOnt && formData.snOnt.trim() ? { snOnt: formData.snOnt.trim(), sn_ont: formData.snOnt.trim() } : {}),
                 activeWo: {
                   petugas: usernamePetugas,
@@ -1995,8 +1981,8 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
           issue_kendala: isKendalaAdd ? (formData.issueKendala || '') : (isPendingAdd ? null : (formData.issueKendala || '')),
           reporter_kendala: isKendalaAdd ? (formData.reporterKendala || activeReporter) : null,
           tanggal_kendala: isKendalaAdd ? (formData.tanggalKendala || todayDateStr) : null,
-          tanggal_dismantle: isDismantleStatus ? (formData.tanggalDismantle || null) : null,
-          reason_dismantle: isDismantleStatus ? (formData.reasonDismantle || null) : null,
+          tanggal_dismantle: isCompletedDismantleStatus ? (formData.tanggalDismantle || null) : null,
+          reason_dismantle: isCompletedDismantleStatus ? (formData.reasonDismantle || null) : null,
           created_at: nowIso,
           updated_at: nowIso
         };
@@ -2232,8 +2218,10 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
             issue_kendala: isKendalaUpdate ? (updatePayload.issueKendala || null) : (isWaitingUpdate ? null : (updatePayload.issueKendala || null)),
             tanggal_kendala: isKendalaUpdate ? cleanDbDate(finalTanggalKendala || todayDateStr) : null,
             reporter_kendala: finalReporterKendala,
-            tanggal_dismantle: isDismantleStatus ? cleanDbDate(updatePayload.tanggalDismantle || todayDateStr) : null,
-            reason_dismantle: isDismantleStatus ? (updatePayload.reasonDismantle || null) : null,
+            ...(isCompletedDismantleStatus ? {
+              tanggal_dismantle: cleanDbDate(updatePayload.tanggalDismantle || todayDateStr),
+              reason_dismantle: updatePayload.reasonDismantle || null,
+            } : {}),
             catatan_suspend: isSuspendUpdate ? (updatePayload.catatanSuspend || null) : null,
             reporter_suspend: isSuspendUpdate ? finalReporterSuspend : null,
             tanggal_suspend: isSuspendUpdate ? cleanDbDate(finalTanggalSuspend || todayDateStr) : null,
@@ -3049,7 +3037,7 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
 
                 {/* Dismantle Fields (HANYA MUNCUL JIKA STATUS DISMANTLE / SUSPEND) */}
-                {isDismantleStatus && (
+                {isCompletedDismantleStatus && (
                   <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 mb-2 animate-fade">
                     <label className="block relative z-[80]">
                       <span className="text-[11px] font-bold text-rose-500 mb-1.5 flex items-center gap-1 uppercase tracking-wider"><Icon name="calendar" size={14} /> Tanggal Dismantle</span>
@@ -4278,16 +4266,15 @@ function ActionModal({ type, data, initialTask = null, onClose, onGoToCoverage, 
                           className="w-full p-3 bg-white border border-slate-200 rounded-xl text-sm font-semibold text-slate-700 focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition-all shadow-sm"
                         >
                           <option value="Permintaan Berhenti Langganan">Permintaan Berhenti Langganan</option>
-                          <option value="Tunggakan Pembayaran">Tunggakan Pembayaran</option>
+                          <option value="Ready to Dismantle">Ready to Dismantle</option>
                           <option value="Pindah Domisili / Relokasi">Pindah Domisili / Relokasi</option>
-                          <option value="Kendala Jaringan / LOS Permanen">Kendala Jaringan / LOS Permanen</option>
                           <option value="Lainnya">Lainnya</option>
                         </select>
                       </div>
 
                       <div>
                         <label className="text-[11px] font-bold text-slate-500 mb-1.5 block uppercase tracking-wider">
-                          Catatan / Instruksi Penarikan <span className="text-slate-400 font-normal text-[10px] normal-case">(Opsional)</span>
+                          Catatan <span className="text-slate-400 font-normal text-[10px] normal-case">(Opsional)</span>
                         </label>
                         <textarea
                           rows="3"

@@ -681,8 +681,8 @@ function OverviewView({ data, onGoToDatabase }) {
         </div>
       </div>
 
-      {/* --- KALENDER AKTIVASI PER STASIUN (WADU S/D KRENGSENG) --- */}
-      <ActivationCalendarTable pelangganData={data.pelangganData} onGoToDatabase={onGoToDatabase} />
+      {/* --- KALENDER AKTIVASI & DISMANTLE PER STASIUN (WADU S/D KRENGSENG) --- */}
+      <ActivationCalendarTable pelangganData={data.pelangganData} woDispatchData={data.woDispatchData} onGoToDatabase={onGoToDatabase} />
 
       {/* --- MENAMPILKAN PAPAN PERINGKAT DI SINI --- */}
       <OfficerAchievementBoard data={aktivasiList} />

@@ -403,6 +403,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
   const [loadingMessage, setLoadingMessage] = useState('Menghubungkan ke Server...');
   const [showForceClose, setShowForceClose] = useState(false);
   const [fetchError, setFetchError] = useState(null);
+  const [woDispatchLoadError, setWoDispatchLoadError] = useState('');
 
   const [data, setData] = useState({
     dailyProgress: [], petugasData: [], odpData: [],
@@ -910,7 +911,10 @@ function App({ currentUser: propCurrentUser, onLogout }) {
           cachedDetailPo ? Promise.resolve(null) : fetchAllSupabaseData('po_release', '*', 'id'),
           cachedTeknisi ? Promise.resolve(null) : fetchAllSupabaseData('petugas', '*', 'nama').catch(() => fetchAllSupabaseData('list_petugas', '*', 'full_name')).catch(() => null),
           cachedStation ? Promise.resolve(null) : fetchAllSupabaseData('starlite_station_counts', '*', 'stasiun').catch(() => null),
-          fetchAllSupabaseData('log_wo_dispatch', '*', 'id').catch(() => null)
+          fetchAllSupabaseData('log_wo_dispatch', '*', 'id').catch(() => {
+            setWoDispatchLoadError('Gagal memuat WO');
+            return null;
+          })
         ]);
 
         if (supabasePelanggan) {
@@ -951,6 +955,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
           setCachedData('otas_station_cache', cachedStation);
         }
         if (supabaseWoDispatch) {
+          setWoDispatchLoadError('');
           cachedWoDispatch = supabaseWoDispatch;
           setCachedData('otas_wo_dispatch_cache', cachedWoDispatch);
         }
@@ -1275,8 +1280,11 @@ function App({ currentUser: propCurrentUser, onLogout }) {
       }
 
       if (woRes.status === 'fulfilled' && woRes.value) {
+        setWoDispatchLoadError('');
         scheduleCachedData('otas_wo_dispatch_cache', woRes.value);
         updates.woDispatchData = woRes.value;
+      } else {
+        setWoDispatchLoadError('Gagal menyegarkan WO');
       }
 
       if (Object.keys(updates).length > 0) {
@@ -2040,7 +2048,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
         <MobileBottomSheet
           isOpen={showLogoutConfirm}
           onClose={() => setShowLogoutConfirm(false)}
-          maxWidthClass="max-w-sm sm:max-w-md"
+          maxWidthClass="sm:max-w-md"
           mobileHeightClass="h-auto max-h-[85dvh]"
           borderClass="border-slate-200"
           zIndexClass="z-[10000]"
@@ -2133,6 +2141,7 @@ function App({ currentUser: propCurrentUser, onLogout }) {
                   petugasList={data.teknisiData}
                   odpData={data.odpData}
                   woDispatchData={data.woDispatchData}
+                  woDispatchLoadError={woDispatchLoadError}
                   poReleaseData={data.detailPoData}
                   isLoading={isLoading || (isBackgroundSyncing && (!data.pelangganData || data.pelangganData.length === 0))}
                   onRefresh={() => fetchData(true)}

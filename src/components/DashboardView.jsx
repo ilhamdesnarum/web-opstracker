@@ -1121,6 +1121,35 @@ export function DashboardView({
 
   const activeDismantledList = dismantledDailyList;
 
+  const dismantlePetugasMap = useMemo(() => {
+    const map = new Map();
+    (data.woDispatchData || []).forEach(w => {
+      if (!w) return;
+      const tipe = String(w.tipe_wo || w.tipeWo || '').toUpperCase();
+      if (!tipe.includes('DISMANTLE')) return;
+      const id = String(w.id_pelanggan || w.idPelanggan || '').trim().toUpperCase();
+      if (!id) return;
+      const rawPetugas = String(w.petugas || w.petugas_username || '').replace(/^@+/, '').trim();
+      if (!rawPetugas || rawPetugas === '-') return;
+      const isDone = String(w.status_wo || '').toUpperCase() === 'DONE';
+      const existing = map.get(id);
+      if (!existing || (isDone && !existing.isDone)) {
+        map.set(id, { name: rawPetugas, isDone });
+      }
+    });
+    return map;
+  }, [data.woDispatchData]);
+
+  const getDismantlePetugas = (cust) => {
+    const idUpper = String(cust?.idPelanggan || '').trim().toUpperCase();
+    const fromDispatch = idUpper ? dismantlePetugasMap.get(idUpper)?.name : '';
+    if (fromDispatch) return fromDispatch;
+    const woStr = String(cust?.woDismantle || '');
+    const m = woStr.match(/Teknisi:\s*([^|\n]+)/i);
+    if (m && m[1] && m[1].trim() !== '-') return m[1].trim();
+    return String(cust?.petugasDismantle || '').replace(/^@+/, '').trim();
+  };
+
   const filteredDismantledList = useMemo(() => {
     if (!dismantledSearchTerm.trim()) return activeDismantledList;
     const term = dismantledSearchTerm.toLowerCase();
@@ -1129,9 +1158,10 @@ export function DashboardView({
       const nama = String(c.namaPelanggan || '').toLowerCase();
       const st = String(c.stasiun || '').toLowerCase();
       const odp = String(c.odpAktual || c.odp || '').toLowerCase();
-      return id.includes(term) || nama.includes(term) || st.includes(term) || odp.includes(term);
+      const ptg = getDismantlePetugas(c).toLowerCase();
+      return id.includes(term) || nama.includes(term) || st.includes(term) || odp.includes(term) || ptg.includes(term);
     });
-  }, [activeDismantledList, dismantledSearchTerm]);
+  }, [activeDismantledList, dismantledSearchTerm, dismantlePetugasMap]);
 
   // --- LIST DAFTAR REGISTRASI UNTUK POP-UP (DIFILTER BERDASARKAN STASIUN YANG DIKLIK) ---
   const registrasiList = useMemo(() => {
@@ -2781,6 +2811,7 @@ export function DashboardView({
                   <div className="sm:hidden space-y-1.5">
                     {filteredDismantledList.map((cust, idx) => {
                       const disDate = getCustomerDismantleDate(cust);
+                      const disPetugas = getDismantlePetugas(cust);
                       return (
                         <div key={idx} className="bg-white p-2.5 rounded-xl border border-slate-100 shadow-xs flex gap-2">
                           <div className="w-7 h-7 rounded-lg bg-rose-50 text-rose-500 flex items-center justify-center shrink-0">
@@ -2813,6 +2844,12 @@ export function DashboardView({
                               </div>
                             </div>
 
+                            <div className="flex items-center gap-1 text-[9.5px] text-slate-600 mt-1">
+                              <Icon name="user" size={10} className="text-purple-500 shrink-0" />
+                              <span className="text-slate-400">Petugas:</span>
+                              <span className="font-semibold text-slate-700 truncate">{disPetugas || '-'}</span>
+                            </div>
+
                             {cust.catatan && (
                               <div className="mt-1.5 text-[10px] text-slate-600 bg-slate-50 p-2 rounded-lg border border-slate-100 leading-snug break-words">
                                 <span className="font-bold mr-1 text-slate-700 text-[9px] uppercase">Dismantle:</span>
@@ -2834,6 +2871,7 @@ export function DashboardView({
                         <th className="px-4 py-2">Nama & Stasiun</th>
                         <th className="px-4 py-2">ODP & Port</th>
                         <th className="px-4 py-2">Tanggal Dismantle</th>
+                        <th className="px-4 py-2">Petugas Dismantle</th>
                         <th className="px-4 py-2">Alamat / Catatan</th>
                         <th className="px-4 py-2 w-24 text-center">Status</th>
                       </tr>
@@ -2841,6 +2879,7 @@ export function DashboardView({
                     <tbody className="divide-y divide-slate-100">
                       {filteredDismantledList.map((cust, idx) => {
                         const disDate = getCustomerDismantleDate(cust);
+                        const disPetugas = getDismantlePetugas(cust);
                         return (
                           <tr key={idx} className="hover:bg-slate-50 transition-colors">
                             <td className="px-4 py-2 text-center text-slate-400 font-medium">{idx + 1}</td>
@@ -2854,6 +2893,16 @@ export function DashboardView({
                             </td>
                             <td className="px-4 py-2 text-[11px] text-slate-700 font-semibold">
                               {disDate || '-'}
+                            </td>
+                            <td className="px-4 py-2 text-[11px] text-slate-700 font-semibold">
+                              {disPetugas ? (
+                                <div className="flex items-center gap-1.5">
+                                  <Icon name="user" size={12} className="text-slate-400 shrink-0" />
+                                  <span>{disPetugas}</span>
+                                </div>
+                              ) : (
+                                <span className="text-slate-400 font-normal">-</span>
+                              )}
                             </td>
                             <td className="px-4 py-2 text-[11px] text-slate-500 max-w-xs truncate">
                               {cust.catatan || cust.alamat || '-'}
