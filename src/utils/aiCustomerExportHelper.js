@@ -1,4 +1,4 @@
-import { getGlobalStatusStr } from './customerHelpers';
+import { getGlobalStatusStr, standardizeDate } from './customerHelpers';
 
 const KNOWN_STATIONS = [
   { key: 'alastua', label: 'Alastua', aliases: ['alastua', 'ata'] },
@@ -136,6 +136,150 @@ const detectRequestedColumns = (msg, statuses) => {
 
   return ['idPelanggan', 'namaPelanggan', 'stasiun', 'status', 'odc', 'odp', 'portOdp', 'nomorHp', 'alamat'];
 };
+
+export function tryBuildAnomalyExport(message, pelangganData = [], odpData = [], history = []) {
+  const msg = String(message || '').trim();
+  if (!msg || !Array.isArray(pelangganData) || pelangganData.length === 0) return null;
+
+  const lastAssistantMsg = [...(history || [])]
+    .reverse()
+    .find((m) => m && m.role === 'assistant' && typeof m.content === 'string')?.content || '';
+
+  const combinedCtx = `${msg}\n${lastAssistantMsg}`;
+  const hasExportVerb = /\b(kirim|kirimkan|buat|buatkan|bikin|bikinkan|ekspor|export|unduh|download|cetak|file|dokumen|rekap|semua\s*data)\b/i.test(msg);
+  const hasAnomalyIntent =
+    /\b(anomali|kebersihan\s*data|tanpa\s*tanggal\s*aktivasi|tanpa\s*tgl\s*aktivasi|tanpa\s*tanggal\s*ikr|tanpa\s*tgl\s*ikr|tanpa\s*odp|tanpa\s*sn\s*ont)\b/i.test(combinedCtx);
+
+  if (!hasExportVerb || !hasAnomalyIntent) return null;
+
+  const format = detectFormat(msg) || detectFormat(lastAssistantMsg) || 'xlsx';
+  const stationFilter = detectStationFilter(msg);
+
+  const wantNoTglAkt = /\btanpa\s*(?:tanggal|tgl)\s*aktivasi\b/i.test(msg);
+  const wantNoTglIkr = /\btanpa\s*(?:tanggal|tgl)\s*ikr\b/i.test(msg);
+  const wantNoOdpSn = /\btanpa\s*odp|\btanpa\s*sn/i.test(msg);
+  const includeAll = (!wantNoTglAkt && !wantNoTglIkr && !wantNoOdpSn) || (wantNoTglAkt && wantNoTglIkr && wantNoOdpSn);
+
+  const scoped = stationFilter
+    ? pelangganData.filter((c) => normalizeStationName(c.stasiun).toLowerCase().includes(stationFilter.toLowerCase()))
+    : pelangganData;
+
+  const isBlankVal = (v) => {
+    const s = String(v || '').trim();
+    return !s || s === '-' || s.toLowerCase() === 'null' || s.toLowerCase() === 'undefined';
+  };
+
+  const noTglAktRows = [];
+  const noTglIkrRows = [];
+  const noOdpSnRows = [];
+
+  for (const c of scoped) {
+    const ikrUp = String(c.ikr || c.statusIkr || c.status_ikr || '').trim().toUpperCase();
+    const aktUp = String(c.aktivasi || c.statusAktivasi || c.status_aktivasi || '').trim().toUpperCase();
+    const gStatus = getGlobalStatusStr(c);
+    const isSudahIkr = ikrUp === 'SUDAH' || ['AKTIF', 'SUSPEND', 'READY TO DISMANTLE', 'DISMANTLED'].includes(gStatus);
+
+    const stdAkt = standardizeDate(c.tglAktivasi || c.timestampAktivasi || '');
+    const stdIkr = standardizeDate(c.tglIkr || '');
+
+    // 1. Sudah IKR / Sudah Aktif-Suspend-Dismantle tetapi Tanggal Aktivasi kosong
+    if (isSudahIkr && !stdAkt && ['AKTIF', 'SUSPEND', 'READY TO DISMANTLE', 'DISMANTLED', 'SUDAH IKR'].includes(gStatus)) {
+      noTglAktRows.push(c);
+    }
+    // 2. Sudah IKR tetapi Tanggal IKR kosong
+    if (ikrUp === 'SUDAH' && !stdIkr) {
+      noTglIkrRows.push(c);
+    }
+    // 3. Pelanggan Aktif tanpa ODP atau tanpa SN ONT
+    if (gStatus === 'AKTIF' && (isBlankVal(c.odpAktual || c.kodeOdp || c.odp) || isBlankVal(c.snOnt || c.sn_ont))) {
+      noOdpSnRows.push(c);
+    }
+  }
+
+  const headers = ['No', 'ID Pelanggan', 'Nama Pelanggan', 'Stasiun', 'Status IKR', 'Status Aktivasi', 'Tgl IKR', 'Tgl Aktivasi', 'ODP', 'SN ONT'];
+  const mapRow = (c, idx) => [
+    String(idx + 1),
+    String(c.idPelanggan || c.id_pelanggan || '-'),
+    String(c.namaPelanggan || c.nama_pelanggan || '-'),
+    normalizeStationName(c.stasiun),
+    String(c.ikr || c.statusIkr || '-'),
+    String(c.aktivasi || c.statusAktivasi || getGlobalStatusStr(c) || '-'),
+    standardizeDate(c.tglIkr || '') || String(c.tglIkr || '-').trim() || '-',
+    standardizeDate(c.tglAktivasi || c.timestampAktivasi || '') || '-',
+    String(c.odpAktual || c.kodeOdp || c.odp || '-').replace(/[\u200B-\u200F\uFEFF]/g, '').trim() || '-',
+    String(c.snOnt || c.sn_ont || '-'),
+  ];
+
+  const maxPerSection = format === 'pdf' ? 250 : 5000;
+  const sections = [];
+
+  if ((includeAll || wantNoTglAkt) && noTglAktRows.length > 0) {
+    sections.push({
+      heading: `1. Sudah IKR Tanpa Tgl Aktivasi (${noTglAktRows.length})`,
+      paragraphs: [],
+      bullets: [],
+      table: { headers, rows: noTglAktRows.slice(0, maxPerSection).map(mapRow) },
+    });
+  }
+  if ((includeAll || wantNoTglIkr) && noTglIkrRows.length > 0) {
+    sections.push({
+      heading: `2. Sudah IKR Tanpa Tgl IKR (${noTglIkrRows.length})`,
+      paragraphs: [],
+      bullets: [],
+      table: { headers, rows: noTglIkrRows.slice(0, maxPerSection).map(mapRow) },
+    });
+  }
+  if ((includeAll || wantNoOdpSn) && noOdpSnRows.length > 0) {
+    sections.push({
+      heading: `3. Aktif Tanpa ODP atau SN ONT (${noOdpSnRows.length})`,
+      paragraphs: [],
+      bullets: [],
+      table: { headers, rows: noOdpSnRows.slice(0, maxPerSection).map(mapRow) },
+    });
+  }
+
+  const totalRows = sections.reduce((acc, s) => acc + (s.table?.rows?.length || 0), 0);
+  if (sections.length === 0) {
+    return {
+      reply: `Tidak ditemukan anomali data pelanggan${stationFilter ? ` di Stasiun ${stationFilter}` : ''}.`,
+      documents: [],
+      toolsUsed: ['ekspor_audit_anomali'],
+    };
+  }
+
+  const nowStr = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date()) + ' WIB';
+  const dateTag = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+
+  const docSpec = {
+    id: `doc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    format,
+    filename: `Audit_Anomali_Pelanggan${stationFilter ? `_${stationFilter.replace(/\s+/g, '_')}` : ''}_${dateTag}`.slice(0, 64),
+    title: `Laporan Lengkap Audit Anomali Data Pelanggan${stationFilter ? ` - ${stationFilter}` : ''}`,
+    subtitle: 'Starlite by Desnarum - PT Desnarum Jaya Akasha',
+    period: `Per ${nowStr}`,
+    summary: `Ekspor lengkap seluruh data anomali pelanggan${stationFilter ? ` di Stasiun ${stationFilter}` : ''}: Sudah IKR Tanpa Tgl Aktivasi (${noTglAktRows.length}), Sudah IKR Tanpa Tgl IKR (${noTglIkrRows.length}), dan Pelanggan Aktif Tanpa ODP/SN ONT (${noOdpSnRows.length}).`,
+    highlights: [
+      { label: 'Tanpa Tgl Aktivasi', value: `${noTglAktRows.length} pelanggan` },
+      { label: 'Tanpa Tgl IKR', value: `${noTglIkrRows.length} pelanggan` },
+      { label: 'Tanpa ODP/SN ONT', value: `${noOdpSnRows.length} pelanggan` },
+      { label: 'Total Baris Diekspor', value: `${totalRows} baris` },
+    ],
+    sections,
+    table_count: sections.length,
+    row_count: totalRows,
+    generated_at: nowStr,
+  };
+
+  return {
+    reply: `Siap! File ${format === 'pdf' ? 'PDF' : format === 'both' ? 'Excel & PDF' : 'Excel'} berisi **seluruh ${totalRows} data anomali** sudah dibuat lengkap per sheet:\n\n- **Sudah IKR Tanpa Tgl Aktivasi:** ${noTglAktRows.length} pelanggan\n- **Sudah IKR Tanpa Tgl IKR:** ${noTglIkrRows.length} pelanggan\n- **Aktif Tanpa ODP / SN ONT:** ${noOdpSnRows.length} pelanggan\n\nSilakan klik tombol unduh di bawah ini.`,
+    documents: [docSpec],
+    toolsUsed: ['ekspor_audit_anomali'],
+  };
+}
 
 export function tryBuildCustomerListExport(message, pelangganData = [], pageContext = null, odpData = [], history = []) {
   const msg = String(message || '').trim();

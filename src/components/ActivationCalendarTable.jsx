@@ -100,10 +100,10 @@ const standardizeDate = (dateStr) => {
   return datePart;
 };
 
-// Cek apakah pelanggan sudah aktif
+// Cek apakah pelanggan pernah/sudah aktivasi (historis aktivasi: Aktif, Suspend, Ready To Dismantle, Dismantled)
 const isCustomerActive = (item) => {
   const status = getGlobalStatusStr(item);
-  if (status.includes('AKTIF') || status === 'DONE') return true;
+  if (['AKTIF', 'SUSPEND', 'READY TO DISMANTLE', 'DISMANTLED', 'DONE'].includes(status) || status.includes('AKTIF')) return true;
   const akt = String(item.aktivasi || item.statusAktivasi || '').toLowerCase();
   return akt.includes('sudah') || akt === 'aktif';
 };
@@ -1115,7 +1115,7 @@ export default function ActivationCalendarTable({ pelangganData = [], woDispatch
         <div className="text-[10px] sm:text-[11px] text-slate-400">
           {isDismantleMode
             ? '*Data bersumber dari pelanggan berstatus DISMANTLED pada tanggal dismantle terkait.'
-            : '*Data bersumber dari pelanggan berstatus AKTIF pada tanggal aktivasi terkait.'}
+            : '*Data bersumber dari seluruh historis aktivasi (Aktif, Suspend, Ready to Dismantle, Dismantled) pada tanggal aktivasi terkait.'}
         </div>
       </div>
 

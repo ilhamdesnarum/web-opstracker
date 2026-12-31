@@ -21,7 +21,7 @@ import {
 } from '../services/aiChatService';
 import { captureActiveScreenContext } from '../utils/screenContextReader';
 import { downloadAiPdfReport, downloadAiExcelReport } from '../utils/aiReportExporter';
-import { tryBuildCustomerListExport } from '../utils/aiCustomerExportHelper';
+import { tryBuildAnomalyExport, tryBuildCustomerListExport } from '../utils/aiCustomerExportHelper';
 
 const DEFAULT_PROMPTS = [
   { label: 'Briefing hari ini', prompt: 'Buatkan briefing operasional OpsTracker hari ini per 3 sektor, gamas, visit open, dan BAST partner' },
@@ -706,7 +706,9 @@ export default function OpsAiChatWidget({ currentUser = null, activeTab = '', pa
         baseContext: pageContext
       });
 
-      const localExportRes = tryBuildCustomerListExport(text, pelangganData, livePageContext, odpData, historySnapshot);
+      const localExportRes =
+        tryBuildAnomalyExport(text, pelangganData, odpData, historySnapshot) ||
+        tryBuildCustomerListExport(text, pelangganData, livePageContext, odpData, historySnapshot);
       const aiRes = localExportRes || await sendAiChatMessage({
         message: text,
         history: historySnapshot,

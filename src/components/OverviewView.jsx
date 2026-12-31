@@ -201,9 +201,9 @@ function OverviewView({ data, onGoToDatabase }) {
     for (let i = 0; i < len; i++) {
       const item = list[i];
       const status = getGlobalStatusStr(item);
-      const _isActive = status.includes('AKTIF') || status === 'DONE';
+      const _isActive = ['AKTIF', 'SUSPEND', 'READY TO DISMANTLE', 'DISMANTLED', 'DONE'].includes(status) || status.includes('AKTIF');
       const _isWaiting = status === 'WAITING';
-      const _tAkt = _isActive ? standardizeDate(item.tglAktivasi || item.timestampAktivasi || item.tglIkr) : '';
+      const _tAkt = _isActive ? standardizeDate(item.tglAktivasi || item.timestampAktivasi) : '';
       const _st = String(item.stasiun || '').toLowerCase().trim();
 
       // Pre-kalkulasi kabel precon meter & kategori
