@@ -329,19 +329,13 @@ export default function WorkOrderView({
       lines.push(`*STASIUN ${stName.toUpperCase()} (${entries.length} WO)*`);
       lines.push('');
 
-      entries.forEach(({ item, isAssigned, techLabel, confirmed, cleanNote }) => {
+      entries.forEach(({ item, isAssigned, techLabel, confirmed }) => {
         const custName = String(item.namaPelanggan || 'Tanpa Nama').trim();
+        const waSuffix = item.nomorHp ? ` (${String(item.nomorHp).trim()})` : '';
         const techText = isAssigned ? techLabel : 'Belum Ditugaskan';
-        lines.push(`${globalIdx}. *${String(item.idPelanggan || '-').trim()} — ${custName}*`);
-        lines.push(`   • *Stasiun:* ${stName}`);
-        if (item.nomorHp) lines.push(`   • *WhatsApp:* ${String(item.nomorHp).trim()}`);
-        if (item.alamat) lines.push(`   • *Alamat:* ${String(item.alamat).trim()}`);
-        if (item.latitude && item.longitude) {
-          lines.push(`   • *Maps:* https://maps.google.com/?q=${String(item.latitude).trim()},${String(item.longitude).trim()}`);
-        }
+        lines.push(`${globalIdx}. *${String(item.idPelanggan || '-').trim()} — ${custName}*${waSuffix}`);
         lines.push(`   • *Jadwal:* ${confirmed.label}`);
         lines.push(`   • *Teknisi:* ${techText}`);
-        if (cleanNote) lines.push(`   • *Catatan:* ${cleanNote}`);
         lines.push('');
         globalIdx++;
       });

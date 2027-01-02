@@ -1273,17 +1273,32 @@ export default function TeamPerformanceView({
       }
     }
 
-    // Pre-filter log_wo_dispatch untuk selectedDateYMD
+    // Pre-filter log_wo_dispatch untuk selectedDateYMD (+ carry-over WO aktif dari hari sebelumnya saat melihat hari ini)
+    const isViewingToday = selectedDateYMD === todayYMD;
     const dayWos = [];
     const woLen = (woDispatchData || []).length;
     for (let i = 0; i < woLen; i++) {
       const wo = woDispatchData[i];
       const woDate = wo.tanggal_wo || wo.tanggalWo || wo.created_at || '';
-      if (woDate && standardizeDate(woDate) === selectedDateYMD) {
+      const stdWoDate = woDate ? standardizeDate(woDate) : '';
+      const statusWo = String(wo.status_wo || wo.statusWo || 'DISPATCHED').toUpperCase();
+      const tipeWo = String(wo.tipe_wo || wo.tipeWo || 'AKTIVASI').toUpperCase();
+      const isActiveStatus = statusWo === 'DISPATCHED' || statusWo === 'ON PROGRESS';
+      const isSameDate = Boolean(stdWoDate && stdWoDate === selectedDateYMD);
+      const isCarryOverActive = isViewingToday && isActiveStatus && (!stdWoDate || stdWoDate < selectedDateYMD);
+
+      if (isSameDate || isCarryOverActive) {
+        const idVal = cleanVal(wo.id_pelanggan || wo.idPelanggan);
+        if (isCarryOverActive && idVal !== '-') {
+          const linkedCust = custMap.get(idVal.toUpperCase());
+          if (linkedCust) {
+            const custAkt = String(linkedCust.statusAktivasi || linkedCust.status_aktivasi || linkedCust.aktivasi || '').trim().toUpperCase();
+            if (tipeWo === 'DISMANTLE' && (custAkt === 'DISMANTLED' || custAkt === 'DISMANTLE')) continue;
+            if (tipeWo === 'AKTIVASI' && (custAkt === 'AKTIF' || custAkt === 'SUDAH')) continue;
+          }
+        }
         const stationCode = resolveItemStationCode(wo);
         const woOfficer = wo.petugas || wo.petugas_username || '';
-        const statusWo = String(wo.status_wo || wo.statusWo || 'DISPATCHED').toUpperCase();
-        const tipeWo = String(wo.tipe_wo || wo.tipeWo || 'AKTIVASI').toUpperCase();
 
         dayWos.push({
           raw: wo,
@@ -1291,7 +1306,9 @@ export default function TeamPerformanceView({
           officer: woOfficer,
           statusWo,
           tipeWo,
-          idVal: cleanVal(wo.id_pelanggan || wo.idPelanggan),
+          stdWoDate,
+          isCarryOverActive,
+          idVal,
           namaVal: cleanVal(wo.nama_pelanggan || wo.namaPelanggan),
           stasiunVal: cleanVal(wo.stasiun),
           odpVal: cleanVal(wo.odp),
@@ -1598,6 +1615,9 @@ export default function TeamPerformanceView({
           // Status: DISPATCHED / ON PROGRESS
           if (!outstandingIdSet.has(idVal)) {
             outstandingIdSet.add(idVal);
+            const hasTechProgress = Boolean(item.raw?.last_progress_at && item.raw?.last_progress_type && item.tindakan);
+            const progNote = hasTechProgress ? `Update Lapangan: ${item.tindakan}` : 'Belum ada update lapangan';
+            const carryPrefix = item.isCarryOverActive && item.stdWoDate ? `[Order ${item.stdWoDate}] ` : '';
             outstandingList.push({
               id: idVal,
               tipe: `WO ${toProperCase(tipeWo)} (Proses)`,
@@ -1606,7 +1626,7 @@ export default function TeamPerformanceView({
               odp: item.odpVal,
               portOdp: item.portVal,
               snOnt: item.snVal,
-              keterangan: cleanVal(item.catatan, 'Dalam proses pengerjaan')
+              keterangan: `${carryPrefix}${progNote}`
             });
           }
         }
@@ -1650,7 +1670,7 @@ export default function TeamPerformanceView({
     });
 
     return map;
-  }, [allTeamsFlat, pelangganData, visitData, woDispatchData, selectedDateYMD, stationNameToCodeMap]);
+  }, [allTeamsFlat, pelangganData, visitData, woDispatchData, selectedDateYMD, todayYMD, stationNameToCodeMap]);
 
   // Grand Total Ringkasan Semua Stasiun
   const grandTotal = useMemo(() => {
