@@ -2962,8 +2962,11 @@ export default function DataGangguanView({
                         return (
                           <>
                             {isWo ? (
-                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[8.5px] font-bold font-mono bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
-                                {woNum ? `WO: ${woNum}` : 'WO'}
+                              <span
+                                className="inline-flex items-center px-1.5 py-0.5 rounded text-[8.5px] font-bold font-mono bg-blue-50 text-blue-700 border border-blue-200 max-w-[160px] truncate"
+                                title={woNum ? `WO: ${woNum}` : 'WO'}
+                              >
+                                {woNum ? `WO: ${woNum.length > 18 ? `${woNum.slice(0, 8)}...${woNum.slice(-4)}` : woNum}` : 'WO'}
                               </span>
                             ) : (
                               <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[8.5px] font-bold font-mono uppercase bg-purple-50 text-purple-700 border border-purple-200 shrink-0">
@@ -3186,8 +3189,11 @@ export default function DataGangguanView({
                           return (
                             <>
                               {isWo ? (
-                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-semibold tabular-nums bg-blue-50 text-blue-700 border border-blue-200/80">
-                                  {woNum ? `WO: ${woNum}` : 'WO'}
+                                <span
+                                  className="inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-semibold tabular-nums bg-blue-50 text-blue-700 border border-blue-200/80 max-w-[180px] truncate"
+                                  title={woNum ? `WO: ${woNum}` : 'WO'}
+                                >
+                                  {woNum ? `WO: ${woNum.length > 18 ? `${woNum.slice(0, 8)}...${woNum.slice(-4)}` : woNum}` : 'WO'}
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-semibold uppercase tracking-wide bg-purple-50 text-purple-700 border border-purple-200/80">
