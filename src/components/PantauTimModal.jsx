@@ -125,9 +125,10 @@ export default function PantauTimModal({
       }
 
       // Ambil ping terbaru per petugas_id (atau nama_petugas jika petugas_id kosong)
-      // serta pertahankan riwayat baterai terakhir jika ping terbaru bernilai null
+      // serta pertahankan riwayat baterai & jaringan terakhir jika ping terbaru bernilai null
       const latestPerPetugas = new Map();
       const lastKnownBattery = new Map();
+      const lastKnownNetwork = new Map();
 
       (data || []).forEach(row => {
         const key = row.petugas_id || row.nama_petugas;
@@ -141,6 +142,14 @@ export default function PantauTimModal({
           });
         }
 
+        // Catat riwayat jaringan & IP publik valid terakhir
+        if (!lastKnownNetwork.has(key) && (row.network_type || row.ip_address)) {
+          lastKnownNetwork.set(key, {
+            network_type: row.network_type || null,
+            ip_address: row.ip_address || null
+          });
+        }
+
         const lat = parseFloat(String(row.latitude || '').replace(',', '.'));
         const lng = parseFloat(String(row.longitude || '').replace(',', '.'));
         if (isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) return;
@@ -150,12 +159,17 @@ export default function PantauTimModal({
         }
       });
 
-      // Jika ping posisi terbaru belum memiliki data baterai (misal kirim dari browser), gunakan baterai terakhir yang valid
+      // Jika ping posisi terbaru belum memiliki data baterai / jaringan, gunakan riwayat terakhir yang valid
       latestPerPetugas.forEach((item, key) => {
         if ((item.battery_level === null || item.battery_level === undefined) && lastKnownBattery.has(key)) {
           const bat = lastKnownBattery.get(key);
           item.battery_level = bat.battery_level;
           item.is_charging = bat.is_charging;
+        }
+        if (lastKnownNetwork.has(key)) {
+          const net = lastKnownNetwork.get(key);
+          if (!item.network_type && net.network_type) item.network_type = net.network_type;
+          if (!item.ip_address && net.ip_address) item.ip_address = net.ip_address;
         }
       });
 
@@ -209,9 +223,19 @@ export default function PantauTimModal({
                   const isCharging = (row.is_charging !== null && row.is_charging !== undefined)
                     ? row.is_charging
                     : (existing ? existing.is_charging : null);
+                  const networkType = row.network_type || (existing ? existing.network_type : null);
+                  const ipAddress = row.ip_address || (existing ? existing.ip_address : null);
 
                   const filtered = prev.filter(p => (p.petugas_id || p.nama_petugas) !== key);
-                  return [{ ...row, latitude: lat, longitude: lng, battery_level: battery, is_charging: isCharging }, ...filtered];
+                  return [{
+                    ...row,
+                    latitude: lat,
+                    longitude: lng,
+                    battery_level: battery,
+                    is_charging: isCharging,
+                    network_type: networkType,
+                    ip_address: ipAddress
+                  }, ...filtered];
                 });
                 setLastFetchTime(new Date());
               }
@@ -495,16 +519,45 @@ export default function PantauTimModal({
       const waLink = cleanPhone ? `https://wa.me/62${cleanPhone.replace(/^0+|^62/, '')}` : null;
       const gmapsLink = `https://maps.google.com/?q=${lat},${lng}`;
 
+      const escHtml = (v) => String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+      const hasBattery = tech.battery_level !== null && tech.battery_level !== undefined && Number(tech.battery_level) >= 0;
+      const batteryNum = hasBattery ? Math.min(100, Math.max(0, Math.round(Number(tech.battery_level)))) : null;
+      const isCharging = tech.is_charging === true;
+      const batteryColor = !hasBattery
+        ? '#64748b'
+        : isCharging
+          ? '#0284c7'
+          : batteryNum <= 20
+            ? '#e11d48'
+            : batteryNum <= 45
+              ? '#d97706'
+              : '#059669';
+      const batterySub = !hasBattery
+        ? 'Belum ada data'
+        : isCharging
+          ? 'Sedang mengisi daya'
+          : batteryNum <= 20
+            ? 'Baterai lemah'
+            : 'Normal';
+
+      const networkLabel = tech.network_type ? escHtml(String(tech.network_type).trim().toUpperCase()) : '-';
+      const ipLabel = tech.ip_address ? escHtml(String(tech.ip_address).trim()) : '-';
+
       const popupHtml = `
-        <div style="font-family:'Inter',sans-serif; min-width:240px; max-width:280px; padding:2px;">
+        <div style="font-family:'Inter',sans-serif; min-width:248px; max-width:290px; padding:2px;">
           <!-- Header -->
           <div style="display: flex; justify-content: space-between; align-items: start; gap: 8px; margin-bottom: 8px; border-bottom: 1px solid #f1f5f9; padding-bottom: 6px;">
             <div>
               <div style="font-size: 13px; font-weight: 800; color: #0f172a; line-height: 1.2;">
-                ${tech.nama_petugas || displayName}
+                ${escHtml(tech.nama_petugas || displayName)}
               </div>
               <div style="font-size: 10.5px; font-weight: 600; color: #64748b; margin-top: 2px;">
-                ${tech.role || 'Teknisi FTTH'} • <strong style="color: #334155;">${tech.stasiun || '-'}</strong>
+                ${escHtml(tech.role || 'Teknisi FTTH')} • <strong style="color: #334155;">${escHtml(tech.stasiun || '-')}</strong>
               </div>
             </div>
             <span style="font-size: 9.5px; font-weight: 700; padding: 2px 6px; border-radius: 6px; background: ${isOnline ? '#dcfce7' : isIdle ? '#fef3c7' : '#f1f5f9'}; color: ${isOnline ? '#15803d' : isIdle ? '#b45309' : '#475569'}; border: 1px solid ${borderColor}40; white-space: nowrap;">
@@ -512,7 +565,7 @@ export default function PantauTimModal({
             </span>
           </div>
 
-          <!-- Metrik Info GPS -->
+          <!-- Metrik Info GPS & Perangkat -->
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px;">
             <div style="background: #f8fafc; padding: 6px 8px; border-radius: 8px; border: 1px solid #e2e8f0;">
               <div style="font-size: 8.5px; color: #64748b; text-transform: uppercase; font-weight: 700;">Update Terakhir</div>
@@ -531,6 +584,27 @@ export default function PantauTimModal({
               </div>
               <div style="font-size: 8.5px; color: #64748b;">
                 Sinyal: ${tech.accuracy && tech.accuracy <= 25 ? 'Sangat Kuat' : tech.accuracy && tech.accuracy <= 100 ? 'Sedang' : 'Standar'}
+              </div>
+            </div>
+
+            <div style="background: #f8fafc; padding: 6px 8px; border-radius: 8px; border: 1px solid #e2e8f0;">
+              <div style="font-size: 8.5px; color: #64748b; text-transform: uppercase; font-weight: 700;">Baterai HP</div>
+              <div style="font-size: 11px; font-weight: 800; color: ${batteryColor}; margin-top: 1px; display: flex; align-items: center; gap: 4px;">
+                <span>${hasBattery ? `${batteryNum}%` : '-'}</span>
+                ${isCharging ? '<span style="font-size: 8.5px; background: #e0f2fe; color: #0369a1; padding: 0.5px 4px; border-radius: 4px; border: 1px solid #bae6fd;">Charging</span>' : ''}
+              </div>
+              <div style="font-size: 8.5px; color: #64748b;">
+                ${batterySub}
+              </div>
+            </div>
+
+            <div style="background: #f8fafc; padding: 6px 8px; border-radius: 8px; border: 1px solid #e2e8f0; min-width: 0;">
+              <div style="font-size: 8.5px; color: #64748b; text-transform: uppercase; font-weight: 700;">Jaringan &amp; IP</div>
+              <div style="font-size: 11px; font-weight: 800; color: #1e293b; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${networkLabel}">
+                ${networkLabel}
+              </div>
+              <div style="font-size: 8.5px; color: #64748b; font-family: monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${ipLabel}">
+                ${ipLabel}
               </div>
             </div>
           </div>
